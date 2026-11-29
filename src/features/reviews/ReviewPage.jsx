@@ -12,6 +12,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { Icons } from '../../components/Icons.jsx';
 import EmptyNote from '../../components/EmptyNote.jsx';
 import { useTweaks } from '../../lib/tweaks.js';
+import { TermsNote } from '../../components/PrivacyNote.jsx';
 
 export default function ReviewPage() {
   const { token } = useParams();
@@ -178,6 +179,7 @@ export default function ReviewPage() {
             }}/>
         </div>
 
+        <TermsNote style={{ marginBottom: 14 }}/>
         <button type="submit" disabled={!rating || submitting}
           style={{
             width: '100%', padding: '14px', borderRadius: 10,

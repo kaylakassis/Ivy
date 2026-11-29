@@ -8,6 +8,7 @@ import EmptyNote from '../../components/EmptyNote.jsx';
 import { useTweaks } from '../../lib/tweaks.js';
 import { useViewport } from '../../lib/viewport.js';
 import { fmtDateOnly } from '../../lib/dateOnly.js';
+import { TermsNote } from '../../components/PrivacyNote.jsx';
 
 function fmtMoney(n) {
   return '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -250,6 +251,7 @@ export default function PublicQuote() {
               background: 'rgba(155,44,44,0.08)', border: '1px solid rgba(155,44,44,0.25)',
               color: 'var(--danger)', fontSize: 12.5, marginBottom: 14 }}>{submitErr}</div>
           )}
+          <TermsNote style={{ marginBottom: 14 }}/>
           {!showDeclineForm ? (
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <button onClick={() => setShowDeclineForm(true)} disabled={submitting}

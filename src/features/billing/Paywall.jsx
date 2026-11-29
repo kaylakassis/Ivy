@@ -578,11 +578,11 @@ export default function Paywall({ ctx, onRefresh }) {
                 </div>
                 {/* App Store rule 3.1.2: the subscription screen itself must
                     show the length, price, auto-renewal and links to the
-                    Terms of Use and Privacy Policy. */}
+                    Terms of Service and Privacy Policy. */}
                 <div style={{ marginTop: compact ? 6 : 8, fontSize: compact ? 11 : 11.5, color: 'var(--muted)', lineHeight: 1.45 }}>
                   Auto-renews {plan === 'annual' ? 'every year' : 'every week'} until cancelled. Cancel any time in
                   {isNative() && isIos() ? ' your Apple ID subscriptions' : ' Account'}. By subscribing you agree to the{' '}
-                  <a href="/terms" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>Terms of Use</a> and{' '}
+                  <a href="/terms" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>Terms of Service</a> and{' '}
                   <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>Privacy Policy</a>.
                   {/* A free trial with a card: say the day the card is charged. */}
                   {canTrial && !winback && !(isNative() && isIos()) && (
@@ -793,7 +793,7 @@ export default function Paywall({ ctx, onRefresh }) {
               {!compact && <div style={{
                 textAlign: 'center', fontSize: 11, color: 'var(--muted-2)', marginTop: 2,
               }}>
-                <a href="/terms" style={{ color: 'inherit', textDecoration: 'underline' }}>Terms</a>
+                <a href="/terms" style={{ color: 'inherit', textDecoration: 'underline' }}>Terms of Service</a>
                 {'  ·  '}
                 <a href="/privacy" style={{ color: 'inherit', textDecoration: 'underline' }}>Privacy</a>
               </div>}

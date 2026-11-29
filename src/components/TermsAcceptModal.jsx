@@ -60,11 +60,11 @@ export default function TermsAcceptModal() {
   const docs = privacyAlsoUpdated ? 'Terms of Service and Privacy Policy' : 'Terms of Service';
   const heading = isFirstTime
     ? 'Before you continue: confirm a few things.'
-    : (privacyAlsoUpdated ? 'We updated our Terms and Privacy Policy.' : 'We updated our Terms.');
+    : (privacyAlsoUpdated ? 'We updated our Terms of Service and Privacy Policy.' : 'We updated our Terms of Service.');
   const intro = isFirstTime
     ? "Your account was created before we tracked acceptance explicitly. Take a minute to confirm the disclaimers below - we want every user to have seen them."
     : canDefer
-      ? `We updated our ${docs}. They take effect on ${terms.effectiveLabel}. Please read them, then accept.`
+      ? `We updated our ${docs}. The updated Terms take effect on ${terms.effectiveLabel}. Please read them, then accept.`
       : `We updated our ${docs}. Please read them, then accept to continue.`;
 
   return (
@@ -104,7 +104,7 @@ export default function TermsAcceptModal() {
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <LegalLink to="/terms" className="btn btn-outline"
             style={{ padding: '7px 14px', fontSize: 12.5 }}>
-            Read Terms <Icons.Arrow size={11} sw={2}/>
+            Read Terms of Service <Icons.Arrow size={11} sw={2}/>
           </LegalLink>
           <LegalLink to="/privacy" className="btn btn-outline"
             style={{ padding: '7px 14px', fontSize: 12.5 }}>

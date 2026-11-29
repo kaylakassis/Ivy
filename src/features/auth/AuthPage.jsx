@@ -85,7 +85,7 @@ export default function AuthPage({ mode = 'signin' }) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setErr('Please enter a valid email address'); return; }
       if (password.length < 8) { setErr('Password must be at least 8 characters'); return; }
       if (!acceptedTerms) {
-        setErr('You must accept the Terms and Privacy Policy to continue.');
+        setErr('You must accept the Terms of Service and Privacy Policy to continue.');
         return;
       }
       if (!acceptedEmails) {

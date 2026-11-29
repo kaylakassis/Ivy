@@ -39,7 +39,7 @@ function renderFooter(appUrl) {
                     <p style="margin:0;padding:0;font-size:12px;color:#9ca3af;line-height:1.55;margin-top:14px">
                       <a href="${appUrl}/privacy" style="color:#9ca3af;text-decoration:underline" target="_blank">Privacy</a>
                       &nbsp;&middot;&nbsp;
-                      <a href="${appUrl}/terms" style="color:#9ca3af;text-decoration:underline" target="_blank">Terms</a>
+                      <a href="${appUrl}/terms" style="color:#9ca3af;text-decoration:underline" target="_blank">Terms of Service</a>
                       &nbsp;&middot;&nbsp;
                       <a href="${appUrl}/account?tab=notifications" style="color:#9ca3af;text-decoration:underline" target="_blank">Email preferences</a>
                     </p>

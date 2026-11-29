@@ -46,7 +46,7 @@ export default function LegalPage({ title, lastUpdated, effectiveDate, path, des
           <Link to="/signin" style={{ color: 'inherit', textDecoration: 'none' }}>Sign in</Link>
           <Link to="/signup" style={{ color: 'inherit', textDecoration: 'none' }}>Create account</Link>
           <Link to="/privacy" style={{ color: 'inherit', textDecoration: 'none' }}>Privacy</Link>
-          <Link to="/terms" style={{ color: 'inherit', textDecoration: 'none' }}>Terms</Link>
+          <Link to="/terms" style={{ color: 'inherit', textDecoration: 'none' }}>Terms of Service</Link>
           <Link to="/accessibility" style={{ color: 'inherit', textDecoration: 'none' }}>Accessibility</Link>
           <Link to="/copyright" style={{ color: 'inherit', textDecoration: 'none' }}>Copyright</Link>
         </div>

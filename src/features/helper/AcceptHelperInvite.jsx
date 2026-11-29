@@ -85,7 +85,7 @@ export default function AcceptHelperInvite() {
     if (!info.hasAccount) {
       if (!name.trim()) { setErr('Your name is required'); return; }
       if (password.length < 8) { setErr('Password must be at least 8 characters'); return; }
-      if (!agree) { setErr('You must accept the Terms and Privacy Policy to continue.'); return; }
+      if (!agree) { setErr('You must accept the Terms of Service and Privacy Policy to continue.'); return; }
       if (!agreeEmails) { setErr('Please agree to receive emails about your account and the service to continue.'); return; }
     }
     setBusy(true);
@@ -194,7 +194,7 @@ export default function AcceptHelperInvite() {
                 </label>
                 <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.45 }}>
                   <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} style={{ marginTop: 3 }}/>
-                  <span>I agree to the <Link to="/terms" style={{ color: 'var(--accent)' }}>Terms</Link> and <Link to="/privacy" style={{ color: 'var(--accent)' }}>Privacy Policy</Link>.</span>
+                  <span>I agree to the <Link to="/terms" style={{ color: 'var(--accent)' }}>Terms of Service</Link> and <Link to="/privacy" style={{ color: 'var(--accent)' }}>Privacy Policy</Link>.</span>
                 </label>
                 <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.45 }}>
                   <input type="checkbox" checked={agreeEmails} onChange={(e) => setAgreeEmails(e.target.checked)} style={{ marginTop: 3 }}/>

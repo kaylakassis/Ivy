@@ -20,7 +20,7 @@ export default function AuthShell({ children }) {
         display: 'flex', gap: 14, fontSize: 11.5, color: 'var(--muted)',
       }}>
         <Link to="/privacy" style={{ color: 'inherit', textDecoration: 'none' }}>Privacy</Link>
-        <Link to="/terms" style={{ color: 'inherit', textDecoration: 'none' }}>Terms</Link>
+        <Link to="/terms" style={{ color: 'inherit', textDecoration: 'none' }}>Terms of Service</Link>
       </div>
     </div>
   );

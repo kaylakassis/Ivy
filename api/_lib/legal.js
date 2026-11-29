@@ -10,16 +10,20 @@
 // IMPORTANT: have a real attorney review the actual policy text before
 // charging anyone. The text here is best-effort template language, not
 // legal advice.
-export const CURRENT_TERMS_VERSION = '2026-11-24';
+export const CURRENT_TERMS_VERSION = '2026-11-28';
 
-// When the current Terms and Privacy Policy take effect. Both documents
-// promise at least 14 days' notice of a material change, so between the day
-// they are published and this moment a person who already accepted an
-// earlier version is shown the update and may put off answering ("Remind me
-// later"). From this moment on, accepting is required to keep using Ivy.
-// Midnight in California at the start of December 8, 2026.
-export const LEGAL_EFFECTIVE_AT = '2026-12-08T08:00:00Z';
-export const LEGAL_EFFECTIVE_LABEL = 'December 8, 2026';
+// When the current Terms take effect. The Terms promise at least 14 days'
+// notice of a material change, so between the day they are published and
+// this moment a person who already accepted an earlier version is shown the
+// update and may put off answering ("Remind me later"). From this moment on,
+// accepting is required to keep using Ivy.
+//
+// The Terms dated November 28, 2026 were published on November 29, so the
+// earliest date that honours the 14 days is December 13. Midnight in
+// California at the start of that day. (The Privacy Policy, version
+// 2026-11-24, took effect on December 8, 2026 and is not changed here.)
+export const LEGAL_EFFECTIVE_AT = '2026-12-13T08:00:00Z';
+export const LEGAL_EFFECTIVE_LABEL = 'December 13, 2026';
 
 // True while the notice period for the current documents is still running.
 export function inLegalNoticePeriod(now = Date.now()) {
@@ -32,7 +36,7 @@ export function inLegalNoticePeriod(now = Date.now()) {
 // people update. We record exactly the version the person accepted. They
 // are asked to accept the current Terms the first time they open a copy of
 // the app (or the website) that can show them (api/auth/me.js).
-export const PRIOR_TERMS_VERSIONS = ['2026-11-19', '2026-05-05'];
+export const PRIOR_TERMS_VERSIONS = ['2026-11-24', '2026-11-19', '2026-05-05'];
 
 // The version to record for a sign-up, or null when it is not one we accept.
 export function acceptableTermsVersion(v) {

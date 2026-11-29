@@ -88,7 +88,7 @@ export default function WelcomePage() {
       </div>
       <div className="legal">
         <LegalLink to="/privacy">Privacy</LegalLink>
-        <LegalLink to="/terms">Terms</LegalLink>
+        <LegalLink to="/terms">Terms of Service</LegalLink>
       </div>
     </div>
   );

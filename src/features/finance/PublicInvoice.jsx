@@ -14,6 +14,7 @@ import { fmtMoney as fmtMoneyShared } from '../../lib/money.js';
 import InvoiceDocument, { printInvoice } from './InvoiceDocument.jsx';
 import { invoiceMoney, invoiceStatusLine } from '../../lib/invoiceRules.js';
 import { paymentErrorMessage } from '../../lib/paymentErrors.js';
+import { TermsNote } from '../../components/PrivacyNote.jsx';
 
 const MANUAL_LABELS = { zelle: 'Zelle', venmo: 'Venmo', cashapp: 'Cash App', cash: 'Cash', check: 'Check', other: 'Other' };
 const manualLabel = (t) => MANUAL_LABELS[t] || 'Other';
@@ -453,6 +454,7 @@ export default function PublicInvoice() {
             Gift card{inv.giftCardCodeLast4 ? ` ending ${inv.giftCardCodeLast4}` : ''} applied: <strong>−{fmtMoney(giftCredit)}</strong>
           </div>
         )}
+        {!paidFlag && !bankProcessing && !showClaimThanks && <TermsNote style={{ marginBottom: 14 }}/>}
         {paidFlag ? (
           <div>
             <div style={{

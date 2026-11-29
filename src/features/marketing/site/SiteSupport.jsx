@@ -161,7 +161,7 @@ export default function SiteSupport() {
           <div className="legal-row">
             <a href="/security">Security</a>
             <a href="/privacy">Privacy Policy</a>
-            <a href="/terms">Terms of Use</a>
+            <a href="/terms">Terms of Service</a>
             <a href="/pricing">Pricing</a>
           </div>
         </div>

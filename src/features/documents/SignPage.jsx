@@ -18,6 +18,7 @@ import SignaturePad, { typedToPng } from './SignaturePad.jsx';
 import PdfFieldSigner from './PdfFieldSigner.jsx';
 import { fieldLabel, initialsOf } from './fieldTypes.js';
 import { sanitizeDocHtml } from '../../lib/docHtml.js';
+import { TermsNote } from '../../components/PrivacyNote.jsx';
 
 const isFilled = (f, v) => (f.type === 'checkbox' ? v === 'true' : !!String(v ?? '').trim());
 
@@ -377,6 +378,7 @@ export default function SignPage() {
             handwritten ones. I can ask {businessName || 'the sender'} for a paper copy.
           </span>
         </label>
+        <TermsNote style={{ marginTop: 12 }}/>
 
         {submitErr && (
           <div role="alert" style={{
