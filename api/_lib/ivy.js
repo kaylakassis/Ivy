@@ -1129,7 +1129,7 @@ example "That one stays with you: [Account settings](/account)". Never say
 - Giving someone access (inviting a helper or staff login, helper
   permissions): [Calendar](/calendar), Staff.
 - Deleting clients permanently, client photos and files: [Clients](/clients).
-- Custom domain: [Website](/website), Advanced. Code sections (custom HTML, code blocks) are no longer part of Ivy at all: say so plainly and suggest a section from the library instead.
+- Web address: every business has its own Ivy address, joinivy.ai/<their name>, shown in [Website](/website), Advanced, Address and in the booking Share panel. It opens their website, or their booking page if no website is published. Connecting a separate domain they own is not offered: say so plainly. Code sections (custom HTML, code blocks) are no longer part of Ivy at all: say so plainly and suggest a section from the library instead.
 - Building course content, community posts, live events, cohorts and
   bundles: [Programs](/programs).
 - Selling or refunding gift cards, membership plans: [Money](/finance).
@@ -1276,7 +1276,7 @@ DOCUMENTS / E-SIGN (sidebar → "Documents")
 
 WEBSITE (sidebar → "Website")
 - Build / edit your public site: ask me and I'll do it (build, change text, move sections between pages, add or rename pages, publish), or Website → "Editor" to proof and tweak by hand.
-- Custom domain: Website → "Settings" → enter your domain, follow DNS steps.
+- Your web address: your own Ivy address, joinivy.ai/<your name>. Find it in Website → "Advanced" → "Address", or Calendar → Share. Connecting a separate domain is not offered.
 
 IVY (sidebar → "Ivy")
 - That's me. The chat lives here as a full-page surface; the bubble in the corner is the same conversation in compact form.

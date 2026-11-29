@@ -30,6 +30,7 @@ import { appUrl } from './tokens.js';
 import { notifyOwnerSafe } from './push.js';
 import { invalidateCalendarSettings, VALID_HANDLE } from './calendar.js';
 import { validateAvailability } from './settingsValidation.js';
+import { addressNameRefusal } from './ivyAddress.js';
 
 const DEFAULT_BIZ_NAME = 'My business';
 const WEEKDAYS = [
@@ -238,7 +239,8 @@ async function freeSlug(base, workspaceId) {
     const candidate = i === 0 ? root : `${root.slice(0, 36)}-${i + 1}`;
     // eslint-disable-next-line no-await-in-loop
     const clash = await sql`SELECT 1 FROM calendar_settings WHERE slug = ${candidate} AND workspace_id <> ${workspaceId} LIMIT 1`;
-    if (clash.rows.length === 0) return candidate;
+    // eslint-disable-next-line no-await-in-loop
+    if (clash.rows.length === 0 && !(await addressNameRefusal(candidate, workspaceId))) return candidate;
   }
   return null;
 }
@@ -249,7 +251,8 @@ async function freeHandle(base, workspaceId) {
     const candidate = i === 0 ? root : `${root.slice(0, 36)}-${i + 1}`;
     // eslint-disable-next-line no-await-in-loop
     const clash = await sql`SELECT 1 FROM websites WHERE handle = ${candidate} AND workspace_id <> ${workspaceId} LIMIT 1`;
-    if (clash.rows.length === 0) return candidate;
+    // eslint-disable-next-line no-await-in-loop
+    if (clash.rows.length === 0 && !(await addressNameRefusal(candidate, workspaceId))) return candidate;
   }
   return null;
 }

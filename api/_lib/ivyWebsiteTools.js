@@ -31,6 +31,7 @@ import { cleanPagesCopy } from '../../src/lib/siteCopy.js';
 import { saveWebsiteVersion, restoreWebsiteVersion } from './websiteVersions.js';
 import { workspaceTimeZone } from './calendar.js';
 import { appUrl } from './tokens.js';
+import { addressNameRefusal } from './ivyAddress.js';
 
 const HANDLE_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const SLUG_RE = HANDLE_RE;
@@ -1040,6 +1041,8 @@ function planCreate(row, workspaceId, a) {
     apply: async () => {
       const clash = await sql`SELECT id FROM websites WHERE handle = ${handle} AND workspace_id <> ${workspaceId}`;
       if (clash.rows.length) throw new Error(`The handle "${handle}" is taken; pick another`);
+      const refusal = await addressNameRefusal(handle, workspaceId);
+      if (refusal) throw new Error(refusal);
       const pages = cleanPagesCopy(sanitizeSiteLinks(pack.build(biz)));
       await sql`
         UPDATE websites SET

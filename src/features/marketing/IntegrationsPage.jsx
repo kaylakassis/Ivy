@@ -19,7 +19,7 @@ const LIVE = [
   { name: 'Outlook Calendar', icon: 'Calendar', sub: 'Subscribe to your Ivy schedule via iCal feed (read-only view in Outlook).' },
   { name: 'Form webhooks',    icon: 'Globe',    sub: 'Route your website form submissions to Zapier or any URL you choose.' },
   { name: 'Embeddable widget', icon: 'Doc',     sub: 'One-line script to embed booking on any external site.' },
-  { name: 'Custom domain',    icon: 'Globe',    sub: 'Point your domain at Ivy; DNS verification built-in.' },
+  { name: 'Your Ivy address', icon: 'Globe',    sub: 'joinivy.ai/yourbusiness, live the moment you publish. One short link for your website and booking page, with nothing to buy or connect.' },
   { name: 'CSV import',       icon: 'FileIcon', sub: 'Bring your client list over from any other tool; duplicates are matched by email.' },
   { name: 'Email (Resend)',   icon: 'Mail',     sub: 'Transactional + reminder email sent from your branded domain when configured.' },
   { name: 'SMS (Twilio)',     icon: 'Phone',    sub: 'Booking reminders + automated SMS steps in your workflows.' },
@@ -28,7 +28,7 @@ const LIVE = [
 export default function IntegrationsPage() {
   usePageMeta({
     title: 'Ivy Integrations - Stripe, Calendars, SMS, Webhooks',
-    description: 'Ivy connects to Stripe, Google, Apple and Outlook calendars, Twilio SMS, webhooks and your custom domain, plus an embeddable booking widget for any site.',
+    description: 'Ivy connects to Stripe, Google, Apple and Outlook calendars, Twilio SMS and webhooks, plus an embeddable booking widget and your own joinivy.ai address.',
     canonical: siteUrl('/integrations'),
   });
   return (
@@ -50,7 +50,7 @@ export default function IntegrationsPage() {
             fontSize: 16, lineHeight: 1.6, color: 'var(--fg-2)',
           }}>
             We don't try to be every tool - we connect to the ones you'd otherwise
-            run alongside us. Payments, calendars, your domain, your email.
+            run alongside us. Payments, calendars, your web address, your email.
           </p>
         </header>
 

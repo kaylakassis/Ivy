@@ -1,0 +1,87 @@
+// GET /api/address/:name            joinivy.ai/<name>  (vercel.json sends it here)
+// GET /api/address/:name?json=1     the same answer as data, for the app
+//
+// A business's Ivy address (api/_lib/ivyAddress.js). When the name belongs
+// to a business the visitor is sent on to its website or booking page.
+// When it belongs to nobody, the visitor gets the normal app page, exactly
+// as before this route existed: the app then shows its own screen for that
+// path, or "we can't find that page".
+//
+// This sits in front of first-level paths, so it must never fail: any
+// problem at all ends in the normal app page.
+import fs from 'node:fs';
+import path from 'node:path';
+import { resolveIvyAddress, cleanAddressName, isReservedName } from '../_lib/ivyAddress.js';
+
+// Names are looked up often and change rarely: remember answers briefly.
+const CACHE = new Map();
+const TTL_MS = 60 * 1000;
+const MAX = 500;
+async function lookup(name) {
+  const hit = CACHE.get(name);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const value = await resolveIvyAddress(name);
+  if (CACHE.size >= MAX) CACHE.delete(CACHE.keys().next().value);
+  CACHE.set(name, { value, until: Date.now() + TTL_MS });
+  return value;
+}
+
+let shell = null;
+async function appShell(req) {
+  if (shell) return shell;
+  for (const p of [path.join(process.cwd(), 'dist', 'index.html'), path.join(process.cwd(), '..', 'dist', 'index.html')]) {
+    try { shell = fs.readFileSync(p, 'utf8'); return shell; } catch { /* try the next place */ }
+  }
+  // Not packaged with this function: fetch the same file the site serves.
+  try {
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    if (host) {
+      const r = await fetch(`https://${host}/index.html`, { headers: { accept: 'text/html' } });
+      if (r.ok) { shell = await r.text(); return shell; }
+    }
+  } catch { /* fall through */ }
+  return null;
+}
+
+async function sendApp(req, res) {
+  const html = await appShell(req).catch(() => null);
+  if (!html) {
+    // Last resort: the home page, which always exists.
+    res.statusCode = 302; res.setHeader('Location', '/'); res.setHeader('Cache-Control', 'no-store');
+    return res.end();
+  }
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  return res.end(html);
+}
+
+export default async function handler(req, res) {
+  const wantsJson = String(req.query?.json || '') === '1';
+  try {
+    const name = cleanAddressName(req.query?.name);
+    const found = name && !isReservedName(name) ? await lookup(name) : null;
+    if (wantsJson) {
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      return res.end(JSON.stringify(found ? { found: true, kind: found.kind, path: found.path } : { found: false }));
+    }
+    if (found) {
+      // Temporary on purpose: a name can move to a new business, or the
+      // business can publish a website later and the target changes.
+      res.statusCode = 302;
+      res.setHeader('Location', found.path);
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      return res.end();
+    }
+    return await sendApp(req, res);
+  } catch (err) {
+    console.error('[address] failed:', err?.message);
+    if (wantsJson) {
+      res.statusCode = 200; res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.end(JSON.stringify({ found: false }));
+    }
+    return sendApp(req, res).catch(() => { res.statusCode = 302; res.setHeader('Location', '/'); res.end(); });
+  }
+}

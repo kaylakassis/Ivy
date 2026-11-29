@@ -168,7 +168,7 @@ export default function SiteFeatures() {
             <h2>Look established. Instantly.</h2>
             <p className="section-sub">A real website and legally binding e-signature - the pieces that used to cost separate subscriptions and a weekend of setup.</p>
             <ul className="checks">
-              <li><b>Website builder + custom domain</b> - drag-and-drop pages, templates, gallery, product store</li>
+              <li><b>Website builder + your own Ivy address</b> - drag-and-drop pages at joinivy.ai/yourbusiness, templates, gallery, product store</li>
               <li><b>SEO built in</b> with traffic analytics; site forms turn visitors into leads automatically</li>
               <li><b>Documents + e-signature:</b> waivers, intakes, and agreements from rich text or your own PDFs</li>
               <li><b>iPhone app:</b> Face ID lock and push notifications, same account as the web</li>

@@ -21,6 +21,7 @@ import { removeProjectDomain } from '../_lib/vercelDomains.js';
 import { checkCustomDomainForWorkspace, isReservedDomain } from '../_lib/customDomains.js';
 import { sanitizeSiteLinks } from '../_lib/siteLinkSafety.js';
 import { serializeWebsite as serialize } from '../_lib/websiteSerialize.js';
+import { addressNameRefusal } from '../_lib/ivyAddress.js';
 
 // Normalize a domain for change-detection: lowercase, strip scheme,
 // trailing slashes/dots. Mirrors api/_lib/publicSite.js host handling.
@@ -259,6 +260,10 @@ export default async function handler(req, res) {
           WHERE handle = ${patch.handle} AND workspace_id <> ${workspaceId}
         `;
         if (clash.rows.length > 0) return badRequest(res, 'That site address is taken. Try another one.');
+        // One name, one business: also not another business's booking-page
+        // name, and not one of Ivy's own pages (api/_lib/ivyAddress.js).
+        const refusal = await addressNameRefusal(patch.handle, workspaceId);
+        if (refusal) return badRequest(res, refusal);
       }
 
       // Ensure a row exists, then apply patch.

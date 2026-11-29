@@ -161,6 +161,9 @@
     "api/site/**/*.js": {
       "includeFiles": "dist/**"
     },
+    "api/address/**/*.js": {
+      "includeFiles": "dist/index.html"
+    },
     "api/ivy/**/*.js": {
       "maxDuration": 60
     },
@@ -328,6 +331,11 @@
       "source": "/for/:slug",
       "has": [{ "type": "host", "value": "www.joinivy.ai" }],
       "destination": "/prerender/for/:slug.html"
+    },
+    {
+      "source": "/:name((?!about$|accessibility$|account$|account-recover$|admin$|api$|app$|assets$|automation$|badges$|billing$|blog$|book$|calendar$|campaigns$|clients$|compare$|connected$|contact$|copyright$|dashboard$|do-not-sell$|documents$|embed$|exit$|features$|finance$|fonts$|for$|forgot-password$|goals$|help$|helper$|home$|index$|integrations$|invite$|invoice$|ivy$|legal$|login$|logout$|marketing$|me$|messages$|mobile$|money$|more$|onboarding$|p$|prerender$|pricing$|privacy$|programs$|progress$|projects$|quote$|referrals$|reset-password$|review$|reviews$|rewards$|security$|settings$|shop$|shops$|sign$|signin$|signup$|site$|sitemap$|static$|status$|support$|terms$|tools$|tour$|verify-email$|video$|vs$|waitlist$|website$|welcome$|workflows$|www$)[a-z0-9][a-z0-9-]{0,39})",
+      "has": [{ "type": "host", "value": "www.joinivy.ai" }],
+      "destination": "/api/address/:name"
     },
     {
       "source": "/((?!api/|assets/|fonts/).*)",

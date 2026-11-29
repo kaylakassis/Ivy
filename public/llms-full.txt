@@ -54,13 +54,13 @@ Ivy, the assistant, sees the owner's real numbers (revenue this month, active cl
 
 ## Presence
 
-- Website builder with custom domain: drag-and-drop pages, templates, gallery and a product store. SEO built in with traffic analytics; site forms turn visitors into leads automatically.
+- Website builder with the business's own Ivy address (joinivy.ai/yourbusiness, one short link for its website and booking page; connecting a separate domain is not offered): drag-and-drop pages, templates, gallery and a product store. SEO built in with traffic analytics; site forms turn visitors into leads automatically.
 - Documents and legally binding e-signature: waivers, intakes and agreements from rich text or the owner's own PDFs, with multi-signer support.
 - An iPhone and iPad app on the App Store with Face ID lock and push notifications, on the same account as the web: https://apps.apple.com/us/app/ivy-for-solo-businesses/id6808542331. On Android, Ivy installs from the browser with Add to Home Screen.
 
 ## Integrations available today
 
-Stripe; in-person checkout by QR code; video meetings; Google Calendar (two-way sync); Apple Calendar (CalDAV subscription, read-only); Outlook Calendar (iCal feed, read-only); form webhooks to Zapier or any URL; an embeddable booking widget; custom domains with built-in DNS verification; CSV import; email sent from the owner's branded domain when configured (Resend); SMS booking reminders and automated SMS workflow steps (Twilio).
+Stripe; in-person checkout by QR code; video meetings; Google Calendar (two-way sync); Apple Calendar (CalDAV subscription, read-only); Outlook Calendar (iCal feed, read-only); form webhooks to Zapier or any URL; an embeddable booking widget; the business's own Ivy address (joinivy.ai/yourbusiness); CSV import; email sent from the owner's branded domain when configured (Resend); SMS booking reminders and automated SMS workflow steps (Twilio).
 
 ## Pricing
 

@@ -8,6 +8,7 @@ import { SITE_ORIGIN, OG_IMAGE } from '../../../lib/pageMeta.js';
 import ProductVideo, { playProductVideo } from './ProductVideo.jsx';
 import { SignupCta } from './Chrome.jsx';
 import { APP_STORE_URL } from './AppStoreBadge.jsx';
+import IvyAddressBand, { ADDRESS_CSS } from './IvyAddressBand.jsx';
 
 // Prices come from src/lib/pricing.js so the structured data can never
 // disagree with the pricing page or the paywall.
@@ -409,7 +410,7 @@ export default function SiteHome() {
 
   return (
     <div className="site-root" ref={rootRef}>
-      <style>{BASE_CSS + PAGE_CSS}</style>
+      <style>{BASE_CSS + PAGE_CSS + ADDRESS_CSS}</style>
       <SiteNav active="/" />
 
       <header className="hero">
@@ -624,13 +625,15 @@ export default function SiteHome() {
             <div className="feat"><div className="icon">👥</div><h3>Unlimited clients + pipeline</h3><p>Every client's bookings, invoices, documents, notes, and messages in one place. Import from CSV in minutes.</p></div>
             <div className="feat"><div className="icon">✍️</div><h3>Documents + e-signature</h3><p>Waivers, intakes, and agreements - built from templates or your own PDFs, auto-sent on booking, legally binding.</p></div>
             <div className="feat"><div className="icon">💬</div><h3>Two-way client messaging</h3><p>Direct and group threads with photos, voice memos, and auto-transcription. Replies land in your clients' free portal.</p></div>
-            <div className="feat"><div className="icon">🌐</div><h3>Website builder + custom domain</h3><p>Drag-and-drop pages published to your own domain, SEO built in. Site forms turn visitors into leads automatically.</p></div>
+            <div className="feat"><div className="icon">🌐</div><h3>Website builder + your own Ivy address</h3><p>Drag-and-drop pages live at joinivy.ai/yourbusiness, SEO built in. Site forms turn visitors into leads automatically.</p></div>
             <div className="feat"><div className="icon">⚡</div><h3>Workflows + automated reminders</h3><p>"When a booking completes, wait 2 days, then ask for a review." Describe the rule - Ivy builds the workflow.</p></div>
             <div className="feat"><div className="icon">💳</div><h3>Memberships, packages & gift cards</h3><p>Recurring revenue built in - plus in-person QR checkout, and reviews + rewards.</p></div>
             <div className="feat"><div className="icon">📊</div><h3>Goals + finance dashboard</h3><p>Revenue and goals at a glance, and a year-end income export that works with QuickBooks and Xero.</p></div>
           </div>
         </div>
       </section>
+
+      <IvyAddressBand/>
 
       <section className="alt">
         <div className="container center">

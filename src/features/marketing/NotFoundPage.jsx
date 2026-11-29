@@ -1,13 +1,40 @@
 // 404 catch-all. Reached when react-router can't match the URL to any
 // declared route. Renders a tiny page rather than an empty <Routes/>
 // outlet so users don't see a blank screen on bad URLs.
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Icons } from '../../components/Icons.jsx';
 import MarketingShell, { SimpleNav, SimpleFooter } from './MarketingShell.jsx';
+import { api } from '../../lib/api.js';
+import { isNative } from '../../lib/platform.js';
+import { isPlatformHost } from '../../lib/publicUrl.js';
+
+// joinivy.ai/<name>: a business's own Ivy address. The live site sends
+// these straight to the business's page before the app loads
+// (api/address/[name].js). This is the same look-up for the cases that
+// route does not cover, so the short address always works.
+const NAME_RE = /^\/([a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?)\/?$/;
 
 export default function NotFoundPage() {
   const loc = useLocation();
+  const name = (!isNative() && isPlatformHost(window.location.host) && NAME_RE.exec(loc.pathname)?.[1]) || null;
+  const [checking, setChecking] = useState(!!name);
+  useEffect(() => {
+    if (!name) { setChecking(false); return undefined; }
+    let live = true;
+    setChecking(true);
+    api.get(`/address/${encodeURIComponent(name)}?json=1`)
+      .then((r) => {
+        if (!live) return;
+        if (r?.found && typeof r.path === 'string' && /^\/(site|book)\/[a-z0-9-]+$/.test(r.path)) window.location.replace(r.path);
+        else setChecking(false);
+      })
+      .catch(() => { if (live) setChecking(false); });
+    return () => { live = false; };
+  }, [name]);
+  // While the name is being looked up, show nothing rather than a flash of
+  // "we can't find that page" in front of a page that does exist.
+  if (checking) return <MarketingShell style={{ minHeight: '100vh' }}><span data-address-lookup/></MarketingShell>;
   return (
     <MarketingShell style={{ display: 'flex', flexDirection: 'column' }}>
       <SimpleNav/>

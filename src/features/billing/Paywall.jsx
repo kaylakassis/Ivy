@@ -45,7 +45,7 @@ const PERKS = [
   'Cards, Apple Pay, Cash App Pay, ACH and more through your own Stripe',
   'Documents + legally-binding e-signatures',
   'Client messaging, all in one inbox',
-  'Your own booking site + custom domain',
+  'Your own website and booking page at joinivy.ai/yourbusiness',
 ];
 
 function useCompact() {

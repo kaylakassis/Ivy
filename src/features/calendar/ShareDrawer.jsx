@@ -11,6 +11,7 @@ import QRCodeModal from '../../components/QRCodeModal.jsx';
 import { CATEGORY_IDS } from '../../lib/categories.js';
 
 import { labelled } from '../../lib/labelled.js';
+import IvyAddressCard from '../../components/IvyAddress.jsx';
 const CATEGORIES = CATEGORY_IDS;
 
 export default function ShareDrawer({ settings, onSave, onClose }) {
@@ -340,6 +341,9 @@ export default function ShareDrawer({ settings, onSave, onClose }) {
             : 'Saved'}
         {!busy && dirty && <Icons.Check size={14} sw={2.2}/>}
       </button>
+
+      {/* The short address, when this business has one that leads to it. */}
+      {isPublished && <IvyAddressCard style={{ marginBottom: 14 }}/>}
 
       {/* Shareable link card - only fully active once we have a saved handle */}
       <div style={{

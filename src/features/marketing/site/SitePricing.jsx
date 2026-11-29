@@ -159,7 +159,7 @@ export default function SitePricing() {
               <li>Documents + e-signature</li>
               <li>Two-way client messaging</li>
               <li>Free client portal</li>
-              <li>Website builder + custom domain</li>
+              <li>Website builder + your own Ivy address</li>
               <li>Workflows + automated reminders</li>
               <li>Goals + finance dashboard</li>
               <li>Reviews + rewards</li>

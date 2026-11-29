@@ -42,6 +42,7 @@ import {
   scheduleByDay, fmtWindows, DAY_NAMES,
 } from './availabilityEdit.js';
 import crypto from 'node:crypto';
+import { addressNameRefusal } from './ivyAddress.js';
 
 // ── Tool schema (passed to Anthropic on every call) ──────────────────
 
@@ -3432,6 +3433,8 @@ async function update_settings({ workspaceId, args }) {
     if (!VALID_HANDLE.test(slug)) throw new Error('slug must be 1-40 chars: lowercase letters, digits, hyphens; no leading/trailing/double hyphen');
     const clash = await sql`SELECT 1 FROM calendar_settings WHERE slug = ${slug} AND workspace_id <> ${workspaceId} LIMIT 1`;
     if (clash.rows.length > 0) throw new Error('that slug is already taken by another business');
+    const refusal = await addressNameRefusal(slug, workspaceId);
+    if (refusal) throw new Error(refusal);
     patch.slug = slug;
   }
 

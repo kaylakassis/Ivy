@@ -1,5 +1,6 @@
 // Editor-toolbar modal that surfaces the "advanced" site features:
-//   • Domain - set a custom domain + verify the DNS
+//   • Address - the site's own Ivy address, joinivy.ai/<name>. (A site
+//     that connected its own domain in the past keeps the settings for it.)
 //   • Forms  - send contact/newsletter forms to an email or another app
 //   • Redirects - "old page address sends people to a new one" (301s)
 //   • Popups - exit-intent + sticky CTA
@@ -13,9 +14,10 @@ import { Icons } from '../../components/Icons.jsx';
 import { api } from '../../lib/api.js';
 import { EditorContext, LinkField } from './editorKit.jsx';
 import { confirmAction } from '../../lib/confirm.js';
+import { IvyAddressPill } from '../../components/IvyAddress.jsx';
 
 const TABS = [
-  { id: 'domain',    label: 'Domain',    icon: 'Globe' },
+  { id: 'domain',    label: 'Address',   icon: 'Globe' },
   { id: 'forms',     label: 'Forms',     icon: 'Mail' },
   { id: 'redirects', label: 'Redirects', icon: 'Arrow' },
   { id: 'popups',    label: 'Popups',    icon: 'Spark' },
@@ -93,6 +95,24 @@ function DomainTab({ site, set }) {
     catch (e) { setResult({ error: e.message }); }
     finally { setBusy(false); }
   };
+  // The site's address is its Ivy address. Connecting a separate domain is
+  // no longer offered; a site that already has one keeps its settings below.
+  if (!site.customDomain) {
+    return (
+      <div data-address-tab style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ fontSize: 13, color: 'var(--fg-2)', lineHeight: 1.55 }}>
+          Your website has its own Ivy address. It is yours for as long as your plan is active, and it is the
+          link to put in your bio, on your cards and anywhere clients find you.
+        </div>
+        <div><IvyAddressPill name={site.handle || null}/></div>
+        <div style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.55 }}>
+          {site.handle
+            ? (site.publishedAt ? 'Your site is live at this address.' : 'It starts working as soon as you publish your site.')
+            : 'Choose your site address in the editor to claim your name. Names are first come, first served.'}
+        </div>
+      </div>
+    );
+  }
   const status = site.domainStatus || (site.customDomain ? 'unverified' : null);
   const statusStyle = {
     verified:    { color: '#0E8A4D', label: 'Verified' },

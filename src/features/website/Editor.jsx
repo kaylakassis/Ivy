@@ -24,6 +24,7 @@ import { useViewport } from '../../lib/viewport.js';
 import { hapticTap, hapticSuccess } from '../../lib/haptics.js';
 import { useRatingWin } from '../../lib/ratingPrompt.js';
 import { confirmAction } from '../../lib/confirm.js';
+import { useUserContext } from '../../lib/userContext.jsx';
 
 export default function Editor({
   site, set, setSection, addSection, removeSection, moveSection, moveSectionTo,
@@ -211,7 +212,8 @@ export default function Editor({
   // Share the owner's verified custom domain when connected; otherwise
   // the platform /site/<handle> URL. The "Published - live at", Copy
   // button, and QR all read from this.
-  const publicUrl = siteShareUrl(site);
+  const { ctx: userCtx } = useUserContext();
+  const publicUrl = siteShareUrl(site, userCtx?.ivyAddress);
   const [moreOpen, setMoreOpen] = useState(false);
   const showSecondary = !isMobile || moreOpen;
 

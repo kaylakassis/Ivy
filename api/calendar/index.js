@@ -19,6 +19,7 @@ import { requireSameOrigin } from "../_lib/security.js";
 import { clientRemindersFrom } from '../_lib/reminderSettings.js';
 import { HOLD_HOURS_OPTIONS } from '../_lib/bookingRequests.js';
 import { OFFER_HOURS_OPTIONS } from '../_lib/waitlist.js';
+import { addressNameRefusal } from '../_lib/ivyAddress.js';
 
 export default async function handler(req, res) {
   if (!requireSameOrigin(req, res)) return;
@@ -143,6 +144,9 @@ export default async function handler(req, res) {
             WHERE slug = ${slug} AND workspace_id <> ${workspaceId} LIMIT 1
           `;
           if (clash.rows.length > 0) return badRequest(res, 'That handle is taken');
+          // One name, one business (api/_lib/ivyAddress.js).
+          const refusal = await addressNameRefusal(slug, workspaceId);
+          if (refusal) return badRequest(res, refusal);
         }
         push('slug', slug);
       }

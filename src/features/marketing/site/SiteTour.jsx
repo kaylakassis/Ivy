@@ -82,9 +82,9 @@ const STOPS = [
   },
   {
     id: 'website', act: 'look', area: 'Website',
-    title: 'A real website, on your domain.',
-    blurb: 'Pick a template, publish to yourname.com, and every visitor who fills the form lands in your client list as a lead.',
-    chips: ['6 templates', 'Drag-and-drop sections', 'Custom domain', 'Gallery & product store', 'Booking button built in', 'Contact form → new lead', 'SEO & sitemap automatic', 'Traffic analytics', 'Embeddable booking & contact widgets'],
+    title: 'A real website, at your own Ivy address.',
+    blurb: 'Pick a template, publish to joinivy.ai/yourbusiness, and every visitor who fills the form lands in your client list as a lead.',
+    chips: ['6 templates', 'Drag-and-drop sections', 'Your own Ivy address', 'Gallery & product store', 'Booking button built in', 'Contact form → new lead', 'SEO & sitemap automatic', 'Traffic analytics', 'Embeddable booking & contact widgets'],
     mock: 'website',
   },
   {
@@ -468,7 +468,7 @@ const MOCKS = {
         <div className="web-card st" style={st(2)}><b>Reviews</b><span className="stars"><b>★★★★★</b></span> “The best hour of my week”</div>
         <div className="web-card st" style={st(3)}><b>Contact</b>Form → your client list, automatically</div>
       </div>
-      <div className="mk-sub st" style={{ ...st(4), marginTop: 12, marginBottom: 0 }}>Published · custom domain connected · sitemap submitted · 214 visits this week</div>
+      <div className="mk-sub st" style={{ ...st(4), marginTop: 12, marginBottom: 0 }}>Published · live at joinivy.ai/riverstudio · sitemap submitted · 214 visits this week</div>
     </Frame>
   ),
   marketing: () => (

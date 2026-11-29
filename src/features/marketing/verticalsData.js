@@ -109,7 +109,7 @@ export const VERTICALS = {
     bullets: [
       { title: 'Multi-signer contracts', body: 'Send the contract from a template; client e-signs, you countersign. Stored beside their booking forever.' },
       { title: 'Deposit + balance flow', body: '50% on contract, balance after delivery. Stripe handles both; Ivy chases the balance automatically.' },
-      { title: 'Branded gallery page', body: 'Build a gallery page on your own custom domain that mirrors your brand - clients see your name, not ours.' },
+      { title: 'Branded gallery page', body: 'Build a gallery page at your own Ivy address that mirrors your brand, with your name right in the link.' },
       { title: 'Lead capture from your site', body: 'Embed an inquiry form on any site; new leads land in your CRM with their wedding date already populated.' },
     ],
     use: [

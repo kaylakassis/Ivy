@@ -39,15 +39,23 @@ export function isPlatformHost(host) {
 
 // The URL a business owner should share for their site:
 //   • their VERIFIED custom domain when connected (https://theirdomain.com)
+//   • otherwise their Ivy address (https://joinivy.ai/<handle>) once the
+//     site is published and the name is confirmed theirs
 //   • otherwise the platform URL (https://joinivy.ai/site/<handle>)
 // `site` is the website-builder state object (has customDomain,
 // domainStatus, handle).
-export function siteShareUrl(site) {
+// `ivyAddress` (from /api/me) is the business's short address when the
+// server has confirmed the name leads to it; the short form is used only
+// when it is this very site's name.
+export function siteShareUrl(site, ivyAddress = null) {
   if (!site) return null;
   const verified = site.customDomain && site.domainStatus === 'verified';
   if (verified) {
     const clean = String(site.customDomain).replace(/^https?:\/\//, '').replace(/\/+$/, '');
     return `https://${clean}`;
+  }
+  if (site.handle && ivyAddress?.kind === 'site' && ivyAddress.name === site.handle && publicOrigin() === CANONICAL) {
+    return `${CANONICAL}/${site.handle}`;
   }
   return site.handle ? `${publicOrigin()}/site/${site.handle}` : null;
 }

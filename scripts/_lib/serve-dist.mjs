@@ -50,8 +50,16 @@ function compileSource(source) {
       let j = i + 1;
       while (j < source.length && /[A-Za-z0-9_]/.test(source[j])) j++;
       names.push(source.slice(i + 1, j));
-      re += '([^/]+)';
-      i = j - 1;
+      if (source[j] === '(') {
+        // ":name(regex)": the group that follows is what the name captures.
+        let k = j, d = 0;
+        do { if (source[k] === '(') d++; if (source[k] === ')') d--; k++; } while (d > 0 && k < source.length);
+        re += source.slice(j, k);
+        i = k - 1;
+      } else {
+        re += '([^/]+)';
+        i = j - 1;
+      }
     } else if (c === '.' && depth === 0) {
       re += '\\.';
     } else {
