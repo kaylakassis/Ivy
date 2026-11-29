@@ -1,22 +1,28 @@
 // /privacy - public Privacy Policy.
 //
-// The text below is the owner's own, put in word for word as supplied on
-// 2026-11-24 (26 sections). Do not reword it: a change to what it says is
-// hers (and her lawyer's) to make. tests/terms-update.test.mjs compares
-// this page with the supplied text, so an accidental edit fails the build.
+// The text below is the owner's own, taken word for word from the PDF she
+// supplied ("Ivy Privacy Policy", last updated November 28, 2026; 26 sections,
+// one table). Do not reword it: a change to what it says is hers (and her
+// lawyer's) to make. tests/terms-update.test.mjs compares this page with
+// the supplied text, so an accidental edit fails the build.
+//
+// Two exceptions, by the owner's decision: her PDF names the AI provider in
+// sections 5.1 and 7.1. The provider stays unnamed everywhere in the
+// product, so those two places carry the wording of her previous Privacy
+// Policy ("third-party large language model providers"; "Information
+// concerning our current AI provider is available upon request").
 //
 // Bumping the version: change CURRENT_PRIVACY_VERSION in api/_lib/legal.js
 // (+ the mirror in src/lib/legal.js) and PRIVACY_VERSION below to match,
-// and add the outgoing version to PRIOR_PRIVACY_VERSIONS. Existing users
-// then see the "We updated our Privacy Policy" notice.
+// and add the outgoing version to PRIOR_PRIVACY_VERSIONS.
 import React from 'react';
-import LegalPage, { H2, H3, P, UL } from './LegalPage.jsx';
+import LegalPage, { H2, H3, P, UL, Table } from './LegalPage.jsx';
 import LegalLink from '../../components/LegalLink.jsx';
 
-export const PRIVACY_VERSION = '2026-11-24';
+export const PRIVACY_VERSION = '2026-11-28';
 
-export const PRIVACY_LAST_UPDATED = 'November 24, 2026';
-export const PRIVACY_EFFECTIVE = 'December 8, 2026';
+export const PRIVACY_LAST_UPDATED = 'November 28, 2026';
+export const PRIVACY_EFFECTIVE = 'December 13, 2026';
 
 const A = { color: 'var(--accent)' };
 
@@ -37,6 +43,7 @@ export function PrivacyPolicyBody() {
       <P>Ivy AI LLC ("Ivy," "Company," "we," "us," or "our") respects your privacy and is committed to protecting personal information.</P>
       <P>This Privacy Policy explains how we collect, use, process, retain, disclose, and protect information when you access or use Ivy, including our websites, mobile applications, artificial intelligence features, booking pages, client portals, communications, integrations, and related services (collectively, the "Service").</P>
       <P>This Privacy Policy applies to business owners, account holders, authorized workspace users, prospective customers, website visitors, and individuals who interact with businesses using Ivy.</P>
+      <P>The Service is offered only in the United States and is intended for individuals who are at least 18 years old.</P>
       <P>Questions concerning this Privacy Policy may be directed to <a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a>.</P>
 
       <H2>1. Our Role in Processing Personal Information</H2>
@@ -89,17 +96,20 @@ export function PrivacyPolicyBody() {
       <P>This may include:</P>
       <UL>
         <li>Client names and contact information.</li>
+        <li>Client lists you import, including by file upload.</li>
         <li>Appointment and booking information.</li>
         <li>Calendar information.</li>
         <li>Services and pricing.</li>
         <li>Invoices and payment records.</li>
         <li>Business revenue and financial summaries.</li>
-        <li>Documents, agreements, and uploaded files.</li>
-        <li>Messages and communications.</li>
+        <li>Documents, agreements, waivers, intake forms, and uploaded files.</li>
+        <li>Messages and communications, including photos, voice memos, and transcriptions.</li>
         <li>Website and booking page content.</li>
         <li>Business goals and performance information.</li>
         <li>Rewards and loyalty program information.</li>
-        <li>Automation settings.</li>
+        <li>Gift card, membership, and package records.</li>
+        <li>Reviews and review requests.</li>
+        <li>Automation and workflow settings.</li>
         <li>Artificial intelligence conversations and related outputs.</li>
         <li>Other information you choose to provide.</li>
       </UL>
@@ -107,7 +117,7 @@ export function PrivacyPolicyBody() {
       <P>You retain your applicable ownership rights in Customer Data, as described in our Terms of Service.</P>
 
       <H3>2.3 Information about clients of businesses using Ivy</H3>
-      <P>If you interact with a business through an Ivy-powered website, booking page, invoice, document, or client portal, we may process information such as:</P>
+      <P>If you interact with a business through an Ivy-powered website, booking page, invoice, payment link, document, message, or client portal, we may process information such as:</P>
       <UL>
         <li>Your name.</li>
         <li>Email address.</li>
@@ -116,8 +126,10 @@ export function PrivacyPolicyBody() {
         <li>Services requested or purchased.</li>
         <li>Payment and transaction information.</li>
         <li>Documents and electronic signatures.</li>
-        <li>Communications with the business.</li>
-        <li>Information you submit through forms or other business-controlled features.</li>
+        <li>Communications with the business, including photos, voice memos, and files you send.</li>
+        <li>Information you submit through forms or other business-controlled features, including intake forms and waivers.</li>
+        <li>Gift cards, memberships, packages, and rewards you purchase, receive, or redeem.</li>
+        <li>Reviews you submit.</li>
       </UL>
       <P>We generally process this information on behalf of the business with which you interact.</P>
       <P>That business may maintain its own privacy practices and is responsible for its independent use of your information.</P>
@@ -132,13 +144,47 @@ export function PrivacyPolicyBody() {
         <li>Subscription status.</li>
         <li>Billing history.</li>
         <li>Refund and dispute information.</li>
+        <li>Limited payment method details, such as card brand, last four digits, and expiration date.</li>
         <li>Other transaction-related information provided by the applicable payment provider.</li>
       </UL>
       <P>Payment card information is generally collected and processed directly by the applicable payment processor or app store.</P>
+      <P>When a client allows a business to save a payment method for later or recurring charges, the payment method is stored by the payment processor. Ivy receives a reference to it, not the complete card number.</P>
       <P>Ivy does not intentionally collect or store complete payment card numbers or card security codes within ordinary workspace records.</P>
       <P>Payment providers may independently collect additional information under their own privacy policies.</P>
 
-      <H3>2.5 Technical and operational information</H3>
+      <H3>2.5 Identity and payout verification information</H3>
+      <P>To accept payments through Ivy, a business connects an account with our payment processor, Stripe.</P>
+      <P>During that process, Stripe may collect information needed to verify the business and send payouts, such as legal name, date of birth, address, tax identification number, the last four digits of a Social Security number, government-issued identification, and bank account details.</P>
+      <P>This information is provided to and held by Stripe under its own privacy policy. Ivy does not store complete government identification numbers or bank account numbers. Ivy may receive the status of the verification and limited account details needed to operate the integration.</P>
+
+      <H3>2.6 Voice memos, photos, and transcriptions</H3>
+      <P>Businesses and their clients may send voice memos, photos, and other files through the Service's messaging features.</P>
+      <P>We store this content and may process voice memos to generate written transcriptions. Transcription may be performed on your device, by Ivy's own systems, or by a service provider acting on our behalf, including our artificial intelligence provider.</P>
+      <P>We do not use voice recordings to identify individuals or to create voiceprints or other biometric identifiers.</P>
+
+      <H3>2.7 Electronic signature records</H3>
+      <P>When a document is signed through the Service, we record information about the signing so the signature can be verified later.</P>
+      <P>This may include the signer's name and email address, the date and time of signing, the IP address and device or browser information, the signer's consent to sign electronically, and a record of the document that was signed.</P>
+
+      <H3>2.8 Consent and agreement records</H3>
+      <P>We keep records showing that required agreements and confirmations were given. These may include:</P>
+      <UL>
+        <li>The date, time, and version of the Terms of Service and Privacy Policy accepted by a business or a client.</li>
+        <li>A business's confirmation at registration that it is not subject to HIPAA.</li>
+        <li>Consent to receive text messages or marketing communications, and opt-out requests.</li>
+        <li>Authorizations a client gives a business to save or charge a payment method.</li>
+      </UL>
+
+      <H3>2.9 Gift cards, memberships, rewards, and reviews</H3>
+      <P>When a business offers gift cards, memberships, packages, or rewards through the Service, we may process purchaser and recipient names and contact details, personal messages included with a gift, balances, redemption history, and membership status.</P>
+      <P>When a client submits a review, we process the review content, rating, date, and the reviewer's name as provided. Reviews may be displayed publicly on the business's Ivy-powered pages according to the business's settings.</P>
+
+      <H3>2.10 Website demo information</H3>
+      <P>Our website offers a demonstration of Ivy's assistant that visitors can try without creating an account.</P>
+      <P>When you use the demonstration, we process the messages you type, the responses generated, and technical information such as your IP address and browser details. Your messages are sent to our artificial intelligence provider to generate responses.</P>
+      <P>The demonstration uses a sample business. Please do not enter personal, confidential, or sensitive information into it.</P>
+
+      <H3>2.11 Technical and operational information</H3>
       <P>When you access the Service, we may automatically collect technical and operational information, including:</P>
       <UL>
         <li>IP addresses.</li>
@@ -154,7 +200,7 @@ export function PrivacyPolicyBody() {
       </UL>
       <P>We use this information to operate, maintain, troubleshoot, secure, and improve the Service.</P>
 
-      <H3>2.6 Product analytics and usage information</H3>
+      <H3>2.12 Product analytics and usage information</H3>
       <P>We collect information about how the Service is used, including:</P>
       <UL>
         <li>Account registrations.</li>
@@ -169,7 +215,7 @@ export function PrivacyPolicyBody() {
       <P>Certain analytics may be associated with individual accounts or workspaces to help us understand product usage, provide support, identify technical issues, and improve the Service.</P>
       <P>We do not use Customer Data to create advertising profiles for unrelated third parties.</P>
 
-      <H3>2.7 Business performance totals</H3>
+      <H3>2.13 Business performance totals</H3>
       <P>Ivy may calculate business-level summaries from information maintained within your workspace.</P>
       <P>These may include:</P>
       <UL>
@@ -184,7 +230,7 @@ export function PrivacyPolicyBody() {
       <P>We may use such information to provide functionality, support customers, maintain the Service, and understand product performance, subject to applicable contractual and legal restrictions.</P>
       <P>We do not publicly disclose identifiable business performance information without appropriate authorization or another lawful basis.</P>
 
-      <H3>2.8 Support and communications information</H3>
+      <H3>2.14 Support and communications information</H3>
       <P>If you contact Ivy, we may collect:</P>
       <UL>
         <li>Your contact information.</li>
@@ -199,7 +245,7 @@ export function PrivacyPolicyBody() {
       <P>We may obtain personal information from:</P>
       <UL>
         <li>You directly.</li>
-        <li>Businesses and authorized workspace users.</li>
+        <li>Businesses and authorized workspace users, including contact lists they import.</li>
         <li>Individuals interacting with Ivy-powered business pages.</li>
         <li>Your devices and interactions with the Service.</li>
         <li>Connected third-party services.</li>
@@ -207,6 +253,7 @@ export function PrivacyPolicyBody() {
         <li>Service providers supporting our operations.</li>
         <li>Information generated through authorized use of the Service.</li>
       </UL>
+      <P>We do not buy personal information from data brokers or collect it from social media platforms.</P>
       <P>We collect and process information only for purposes permitted by applicable law and relevant contractual obligations.</P>
 
       <H2>4. How We Use Information</H2>
@@ -218,9 +265,11 @@ export function PrivacyPolicyBody() {
         <li>Managing workspaces.</li>
         <li>Providing scheduling, booking, invoicing, and client management functionality.</li>
         <li>Processing authorized communications.</li>
+        <li>Storing and transcribing voice memos and other media.</li>
         <li>Providing artificial intelligence features.</li>
         <li>Operating websites and client portals.</li>
-        <li>Maintaining documents and business records.</li>
+        <li>Maintaining documents, electronic signatures, and business records.</li>
+        <li>Operating gift cards, memberships, packages, rewards, and reviews.</li>
         <li>Synchronizing connected services.</li>
         <li>Processing authorized automations.</li>
       </UL>
@@ -243,6 +292,7 @@ export function PrivacyPolicyBody() {
         <li>Preventing automated abuse and unauthorized data extraction.</li>
         <li>Investigating security incidents.</li>
         <li>Enforcing our Terms of Service.</li>
+        <li>Keeping records of consents, agreements, and signatures.</li>
         <li>Protecting the rights, property, and safety of Ivy, its users, and others.</li>
       </UL>
 
@@ -272,6 +322,7 @@ export function PrivacyPolicyBody() {
       <P>We may send product updates, educational information, offers, and other marketing communications where you have opted in or otherwise where permitted by applicable law.</P>
       <P>You may unsubscribe from marketing communications at any time.</P>
       <P>We do not sell your client lists or Customer Data to third parties for their own marketing purposes.</P>
+      <P>We do not use information about a business's clients to market Ivy to those clients or to invite them to create Ivy accounts.</P>
 
       <H3>4.7 Legal and regulatory purposes</H3>
       <P>We may process information to:</P>
@@ -323,13 +374,18 @@ export function PrivacyPolicyBody() {
       </UL>
       <P>Your use of these features is subject to the authorization and responsibility provisions of our Terms of Service.</P>
 
-      <H3>5.4 Automated decision-making</H3>
+      <H3>5.4 Suggestions Ivy makes without being asked</H3>
+      <P>Some AI features review information in your workspace on their own to offer suggestions. For example, Ivy may notice that a client has not booked recently and suggest that you check in, or flag an overdue invoice.</P>
+      <P>To do this, Ivy analyzes workspace information such as client records, booking history, and invoice status, and may draw simple inferences from it, such as that a client has become inactive.</P>
+      <P>These suggestions are shown to the business. Communications to a client are sent only after the business approves them or sets up an automation that sends them.</P>
+
+      <H3>5.5 Automated decision-making</H3>
       <P>Ivy provides informational and administrative tools intended to assist human decision-making.</P>
       <P>Ivy is not intended to independently make legally significant decisions about individuals in areas such as employment, credit eligibility, insurance eligibility, healthcare, housing, or access to essential services.</P>
       <P>Business customers remain responsible for their decisions and for complying with applicable laws governing automated decision-making and profiling.</P>
       <P>Where applicable law provides rights concerning automated decision-making or profiling, individuals may exercise those rights by contacting <a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a>.</P>
 
-      <H3>5.5 Sensitive information in AI features</H3>
+      <H3>5.6 Sensitive information in AI features</H3>
       <P>You should not submit unnecessary sensitive personal information, confidential third-party information, authentication credentials, or information prohibited by our Terms of Service to artificial intelligence features.</P>
       <P>AI-generated information may be inaccurate or incomplete and should be independently reviewed before use.</P>
 
@@ -356,21 +412,22 @@ export function PrivacyPolicyBody() {
 
       <H3>7.1 Service providers and subprocessors</H3>
       <P>We use third-party providers to support the operation, maintenance, security, and functionality of Ivy.</P>
-      <P>These may include the following providers:</P>
-      <P><strong>Vercel:</strong> Application hosting, infrastructure, and file storage.</P>
-      <P><strong>Neon:</strong> Database hosting and related infrastructure.</P>
-      <P><strong>Resend:</strong> Email delivery and related communications services.</P>
-      <P><strong>Artificial intelligence providers:</strong> Processing AI prompts, contextual information, and responses. Information concerning our current AI provider is available upon request.</P>
-      <P><strong>Stripe and Stripe Connect:</strong> Subscription billing, payment processing, transaction management, and connected payment accounts.</P>
-      <P><strong>Square:</strong> Payment processing and related functionality for businesses that enable the integration.</P>
-      <P><strong>PayPal:</strong> Payment processing and related functionality for businesses that enable the integration.</P>
-      <P><strong>Twilio:</strong> SMS delivery, receipt, and related communications functionality.</P>
-      <P><strong>Apple:</strong> App Store purchases, subscription management, application distribution, and device notifications.</P>
-      <P><strong>RevenueCat:</strong> Mobile subscription management and purchase-related functionality.</P>
-      <P><strong>Google:</strong> Calendar synchronization and related functionality when authorized.</P>
-      <P><strong>Sentry:</strong> Error reporting, diagnostics, and application monitoring.</P>
-      <P><strong>OpenStreetMap-related services:</strong> Address lookup and geographic functionality.</P>
-      <P>We may update our providers as the Service evolves.</P>
+      <P>These currently include the following providers:</P>
+      <UL>
+        <li>Vercel: Application hosting, infrastructure, and file storage.</li>
+        <li>Neon: Database hosting and related infrastructure.</li>
+        <li>Resend: Email delivery and related communications services.</li>
+        <li>Artificial intelligence providers: Processing AI prompts, contextual information, and responses. Information concerning our current AI provider is available upon request.</li>
+        <li>Transcription services, where a service provider is used: Converting voice memos into text.</li>
+        <li>Stripe and Stripe Connect: Subscription billing, payment processing, transaction management, identity and payout verification, and connected payment accounts.</li>
+        <li>Twilio: SMS delivery, receipt, and related communications functionality.</li>
+        <li>Apple: App Store purchases, subscription management, application distribution, and device notifications.</li>
+        <li>RevenueCat: Mobile subscription management and purchase-related functionality.</li>
+        <li>Sentry: Error reporting, diagnostics, and application monitoring.</li>
+        <li>OpenStreetMap-related services: Address lookup and geographic functionality.</li>
+      </UL>
+      <P>If calendar synchronization is enabled in the future, Google and Apple may also receive and provide information as described in Section 9.</P>
+      <P>We may update our providers as the Service evolves and will update this list when we do.</P>
       <P>Where a provider processes personal information on our behalf, we use appropriate contractual restrictions and safeguards as required by applicable law.</P>
 
       <H3>7.2 Independent third-party services</H3>
@@ -392,10 +449,13 @@ export function PrivacyPolicyBody() {
       <P>Business customers are responsible for managing access permissions and ensuring that authorized individuals handle information appropriately.</P>
 
       <H3>7.4 Business clients and public-facing content</H3>
-      <P>When you use Ivy to publish a website, booking page, invoice, document, or other customer-facing material, information may be disclosed to intended recipients or made publicly available according to your settings and instructions.</P>
+      <P>When you use Ivy to publish a website, booking page, invoice, document, review, or other customer-facing material, information may be disclosed to intended recipients or made publicly available according to your settings and instructions.</P>
       <P>You are responsible for reviewing information before publishing it or making it accessible to others.</P>
 
-      <H3>7.5 Legal obligations and protection of rights</H3>
+      <H3>7.5 Professional advisors</H3>
+      <P>We may disclose information to our professional advisors, such as lawyers, accountants, auditors, and insurers, where reasonably necessary for the services they provide to us and subject to appropriate confidentiality obligations.</P>
+
+      <H3>7.6 Legal obligations and protection of rights</H3>
       <P>We may disclose information where reasonably necessary and legally permitted to:</P>
       <UL>
         <li>Comply with applicable law.</li>
@@ -406,7 +466,7 @@ export function PrivacyPolicyBody() {
         <li>Establish, exercise, or defend legal claims.</li>
       </UL>
 
-      <H3>7.6 Business transfers</H3>
+      <H3>7.7 Business transfers</H3>
       <P>Information may be disclosed or transferred in connection with an actual or proposed:</P>
       <UL>
         <li>Merger.</li>
@@ -420,7 +480,7 @@ export function PrivacyPolicyBody() {
       <P>Such disclosures will be subject to appropriate confidentiality protections, applicable law, and applicable contractual data protection obligations.</P>
       <P>If a business transfer results in materially different processing of personal information, we will provide notices or obtain consent where required by applicable law.</P>
 
-      <H3>7.7 With your authorization</H3>
+      <H3>7.8 With your authorization</H3>
       <P>We may disclose information to additional parties when you expressly authorize or direct us to do so, subject to applicable law.</P>
 
       <H2>8. Sale of Personal Information and Advertising</H2>
@@ -434,17 +494,18 @@ export function PrivacyPolicyBody() {
       <P><LegalLink to="/do-not-sell" style={A}>https://www.joinivy.ai/do-not-sell</LegalLink></P>
       <P>If our practices materially change, we will update this Privacy Policy and provide applicable notices, choices, and consent mechanisms before engaging in processing that requires them.</P>
 
-      <H2>9. Google Calendar and Google User Data</H2>
-      <P>If you connect your Google account or Google Calendar to Ivy, we may access information permitted by the authorization you grant.</P>
+      <H2>9. Calendar Integrations and Google User Data</H2>
+      <P>Calendar synchronization is not currently active in the Service. This section describes how calendar information will be handled if and when you are able to connect a calendar, such as Google Calendar or Apple Calendar.</P>
+      <P>If you connect a calendar account to Ivy, we may access information permitted by the authorization you grant.</P>
       <P>Depending on the integration's functionality and authorized permissions, this may include calendar identifiers, event information, event times, scheduling information, and other information necessary to provide the enabled calendar functionality.</P>
-      <P>We use Google user data to provide and maintain authorized calendar integration features.</P>
-      <P>We do not sell Google user data or use it for advertising.</P>
+      <P>We use calendar data only to provide and maintain authorized calendar integration features.</P>
+      <P>We do not sell calendar data or Google user data or use it for advertising.</P>
       <P>We do not use Google user data to develop, improve, or train generalized artificial intelligence or machine learning models.</P>
       <P>Our use and transfer of information received from Google APIs will adhere to the Google API Services User Data Policy, including its Limited Use requirements, where applicable.</P>
       <P>Information obtained through Google APIs will not be transferred to third parties except as permitted by applicable Google policies and necessary to provide authorized functionality, maintain security, comply with applicable law, or otherwise as expressly permitted.</P>
       <P>Human access to Google user data is restricted in accordance with applicable Google policies.</P>
-      <P>You may revoke Ivy's access through your Google account permissions or available integration settings.</P>
-      <P>Revoking access prevents future authorized retrieval of Google user data but does not necessarily immediately remove information previously synchronized or retained in accordance with applicable law and this Privacy Policy.</P>
+      <P>You may revoke Ivy's access through your calendar provider's account permissions or available integration settings.</P>
+      <P>Revoking access prevents future authorized retrieval of calendar data but does not necessarily immediately remove information previously synchronized or retained in accordance with applicable law and this Privacy Policy.</P>
 
       <H2>10. Email, SMS, and Notifications</H2>
 
@@ -477,6 +538,10 @@ export function PrivacyPolicyBody() {
       <H3>10.4 Mobile information</H3>
       <P>Mobile phone numbers and SMS opt-in information collected for messaging purposes will not be sold or shared with third parties or affiliates for their own marketing or promotional purposes.</P>
       <P>SMS consent information may be disclosed to service providers involved in delivering messages, maintaining messaging functionality, or complying with applicable legal obligations.</P>
+
+      <H3>10.5 Email delivery and tracking</H3>
+      <P>We record delivery information for emails sent through the Service, such as whether a message was sent, delivered, or returned as undeliverable.</P>
+      <P>Emails sent through the Service, including emails we send to account holders and emails businesses send to their clients, may contain a small image file (a tracking pixel) and tracked links. These tell us, and the business that sent the message, whether an email was opened and whether a link in it was clicked, along with the date and time and general device or email application information. We use this information to confirm that messages are reaching recipients, to show businesses how their messages perform, and to improve our communications. We do not use it for third-party advertising. You can limit open tracking by turning off automatic image loading in your email application.</P>
 
       <H2>11. Cookies, Local Storage, and Device Information</H2>
       <P>Ivy uses cookies and similar technologies necessary to provide and maintain the Service.</P>
@@ -542,13 +607,16 @@ export function PrivacyPolicyBody() {
       <P>We may retain transaction records, invoices, tax records, subscription history, and other legally relevant information for periods required or permitted by applicable law.</P>
       <P>Retention periods depend on applicable accounting, taxation, regulatory, and legal requirements.</P>
 
-      <H3>13.8 Fraud and trial abuse prevention</H3>
+      <H3>13.8 Signature and consent records</H3>
+      <P>We may retain electronic signature records and records of consents, agreements, and confirmations for as long as reasonably necessary to demonstrate that they were given, including after the related workspace information is deleted, subject to applicable law.</P>
+
+      <H3>13.9 Fraud and trial abuse prevention</H3>
       <P>To prevent repeated free-trial abuse, we may retain a hashed representation of an email address following account deletion.</P>
       <P>This information is used to recognize previously registered email addresses without retaining the original email address in readable form for that purpose.</P>
       <P>We retain such information only for as long as reasonably necessary for legitimate fraud or abuse prevention purposes, subject to applicable law.</P>
       <P>Hashed information is treated as personal information where applicable law requires.</P>
 
-      <H3>13.9 Other retention exceptions</H3>
+      <H3>13.10 Other retention exceptions</H3>
       <P>We may retain limited information where reasonably necessary or legally permitted for:</P>
       <UL>
         <li>Compliance with legal obligations.</li>
@@ -563,7 +631,7 @@ export function PrivacyPolicyBody() {
       </UL>
       <P>Information retained under an exception remains subject to applicable privacy and security obligations.</P>
 
-      <H3>13.10 Third-party retention</H3>
+      <H3>13.11 Third-party retention</H3>
       <P>Third-party providers acting independently may retain information according to their own legal obligations and privacy practices.</P>
       <P>Deleting information from Ivy does not necessarily delete information independently maintained by a payment processor, connected account provider, recipient of a communication, or other independent third party.</P>
 
@@ -586,14 +654,12 @@ export function PrivacyPolicyBody() {
       <P>If you believe your account or personal information has been compromised, contact <a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a> promptly.</P>
       <P>We will provide security incident notifications to affected individuals, business customers, and governmental authorities where required by applicable law or contractual obligations.</P>
 
-      <H2>15. Geographic Location and International Transfers</H2>
-      <P>Ivy is operated by Ivy AI LLC in the United States.</P>
+      <H2>15. Where Information Is Processed</H2>
+      <P>Ivy is operated by Ivy AI LLC in the United States, and the Service is offered only to businesses and individuals located in the United States.</P>
       <P>Our primary database infrastructure is hosted in the United States. Our email and AI processing arrangements are primarily based in the United States.</P>
       <P>We may use distributed infrastructure and edge computing services in other geographic regions, including Europe and Asia-Pacific, to support application performance and availability.</P>
       <P>Although our primary persistent storage is located in the United States, information may be processed or accessed in other jurisdictions depending on service providers, connected integrations, technical infrastructure, and authorized operational activities.</P>
       <P>Privacy and data protection laws in those jurisdictions may differ from the laws of your jurisdiction.</P>
-      <P>Where applicable law requires safeguards for international transfers, we will use appropriate lawful transfer mechanisms, which may include applicable Standard Contractual Clauses or other recognized safeguards.</P>
-      <P>Additional information concerning applicable international transfer safeguards may be requested at <a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a>.</P>
 
       <H2>16. Privacy Rights and Choices</H2>
       <P>Depending on your jurisdiction and applicable law, you may have rights concerning your personal information.</P>
@@ -640,13 +706,12 @@ export function PrivacyPolicyBody() {
       <P>Where required, we will provide information concerning how to contact the relevant governmental authority if an appeal is denied.</P>
 
       <H2>17. Exercising Your Privacy Rights</H2>
-      <P>You may submit privacy requests through available Account Settings or by emailing:</P>
-      <P><a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a></P>
+      <P>You may submit privacy requests through available Account Settings, by emailing <a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a>, or by mail to Ivy AI LLC, 24930 Washington Avenue, Unit #268, Murrieta, CA 92564.</P>
       <P>Please provide sufficient information to allow us to identify your request and locate relevant information.</P>
       <P>We may take reasonable steps to verify your identity and authority before fulfilling a request.</P>
       <P>Verification may include confirming your account information, email address, or other information reasonably necessary to protect against unauthorized disclosure or deletion.</P>
       <P>We will not require unnecessary information for verification.</P>
-      <P>Where applicable law permits an authorized agent to submit a request on your behalf, we may require reasonable evidence of the agent's authority and verification of your identity.</P>
+      <P>Where applicable law permits an authorized agent to submit a request on your behalf, the agent must provide signed written permission from you or a valid power of attorney. We may also contact you directly to verify your identity and confirm the request.</P>
       <P>We will respond within the time required by applicable law.</P>
       <P>We may deny or limit requests where legally permitted, including where information must be retained for legal obligations, security, fraud prevention, or the protection of another person's rights.</P>
       <P>If we deny a request, we will provide applicable explanations and appeal information as required by law.</P>
@@ -656,19 +721,22 @@ export function PrivacyPolicyBody() {
       <P>Certain rights and obligations described in this section apply where Ivy is subject to the California Consumer Privacy Act, as amended by the California Privacy Rights Act ("CCPA"), or other applicable California privacy laws.</P>
 
       <H3>18.1 Categories of personal information</H3>
-      <P>Depending on your interaction with the Service, the categories of personal information we collect may include:</P>
-      <UL>
-        <li>Identifiers, including names, email addresses, phone numbers, account identifiers, and IP addresses.</li>
-        <li>Customer records information, including contact information and business-related records.</li>
-        <li>Commercial information, including subscriptions, transaction history, purchases, invoices, and payment activity.</li>
-        <li>Internet or electronic network activity, including application usage, interactions, device information, and operational logs.</li>
-        <li>Approximate geographic information derived from IP addresses and business location information.</li>
-        <li>Professional or employment-related information provided through business profiles and workspace records.</li>
-        <li>Electronic communications, documents, and other content submitted to the Service.</li>
-        <li>Inferences concerning product usage, business activity, and service preferences.</li>
-        <li>Sensitive personal information, to the extent collected, including account authentication information and information voluntarily submitted within authorized functionality.</li>
-      </UL>
-      <P>The categories collected depend on the features used and the information provided.</P>
+      <P>The table below lists the categories of personal information we may collect, and may have collected in the preceding 12 months, the purposes for which we use them, and the categories of recipients to which we may disclose them for a business purpose. The categories collected depend on the features used and the information provided.</P>
+      <Table>
+        <thead><tr><th>Category</th><th>Examples</th><th>Purposes</th><th>Categories of recipients</th></tr></thead>
+        <tbody>
+          <tr><td>Identifiers</td><td>Names, email addresses, phone numbers, account identifiers, IP addresses</td><td>Providing the Service; account administration and billing; security; support; analytics; marketing Ivy's own services; legal compliance</td><td>Hosting, database, communications, AI, payment, and diagnostic providers; businesses and their authorized users; professional advisors; legal authorities; business transferees</td></tr>
+          <tr><td>Customer records</td><td>Contact information, signatures, and business-related records</td><td>Providing the Service; security; support; legal compliance</td><td>Hosting, database, communications, AI, and payment providers; businesses and their authorized users; professional advisors; legal authorities; business transferees</td></tr>
+          <tr><td>Commercial information</td><td>Subscriptions, transaction history, purchases, invoices, payment activity, gift cards, memberships, and rewards</td><td>Providing the Service; account administration and billing; analytics; legal compliance</td><td>Hosting, database, and payment providers; app stores and subscription management providers; businesses and their authorized users; professional advisors; legal authorities; business transferees</td></tr>
+          <tr><td>Internet or electronic network activity</td><td>Application usage, interactions, device information, operational logs, and email delivery, open, and click information</td><td>Providing the Service; security; analytics; support</td><td>Hosting, database, communications, and diagnostic providers; professional advisors; legal authorities; business transferees</td></tr>
+          <tr><td>Approximate geolocation</td><td>General location derived from IP addresses, and business location information</td><td>Providing the Service; security; analytics</td><td>Hosting, database, and address lookup providers; legal authorities; business transferees</td></tr>
+          <tr><td>Audio, electronic, and visual information</td><td>Voice memos, photos, and files sent through messaging</td><td>Providing the Service, including transcription</td><td>Hosting, database, and transcription providers; businesses and their authorized users; legal authorities; business transferees</td></tr>
+          <tr><td>Professional or employment-related information</td><td>Information provided through business profiles and workspace records</td><td>Providing the Service; support; analytics</td><td>Hosting and database providers; professional advisors; legal authorities; business transferees</td></tr>
+          <tr><td>Electronic communications and content</td><td>Messages, documents, forms, reviews, and other content submitted to the Service</td><td>Providing the Service; support; security; legal compliance</td><td>Hosting, database, communications, and AI providers; businesses and their authorized users; intended recipients; legal authorities; business transferees</td></tr>
+          <tr><td>Inferences</td><td>Inferences concerning product usage, business activity, service preferences, and client activity status</td><td>Providing the Service, including suggestions; analytics</td><td>Hosting, database, and AI providers; businesses and their authorized users</td></tr>
+          <tr><td>Sensitive personal information</td><td>Account log-in credentials, and information voluntarily submitted within authorized functionality, such as wellness intake information</td><td>Providing the Service; security and authentication; fraud prevention</td><td>Hosting and database providers; businesses and their authorized users; legal authorities</td></tr>
+        </tbody>
+      </Table>
 
       <H3>18.2 Sources and purposes</H3>
       <P>We collect personal information from the sources described in Section 3.</P>
@@ -680,19 +748,20 @@ export function PrivacyPolicyBody() {
         <li>Hosting and infrastructure providers.</li>
         <li>Database providers.</li>
         <li>AI service providers.</li>
-        <li>Communications providers.</li>
+        <li>Communications and transcription providers.</li>
         <li>Payment processors.</li>
         <li>App stores and subscription management providers.</li>
         <li>Security and diagnostic providers.</li>
         <li>Authorized business customers and workspace users.</li>
         <li>Connected integration providers.</li>
+        <li>Professional advisors.</li>
         <li>Governmental authorities or other recipients where legally required or permitted.</li>
         <li>Parties involved in lawful business transfers.</li>
       </UL>
       <P>Disclosures are limited according to the applicable purposes, contractual arrangements, and legal requirements described in this Privacy Policy.</P>
 
       <H3>18.4 Sale and sharing</H3>
-      <P>Ivy does not sell personal information or share personal information for cross-context behavioral advertising.</P>
+      <P>Ivy does not sell personal information or share personal information for cross-context behavioral advertising, and has not done so in the preceding 12 months.</P>
       <P>We do not knowingly sell or share personal information of individuals under 16 years of age.</P>
       <P>Information concerning these practices is available at:</P>
       <P><LegalLink to="/do-not-sell" style={A}>https://www.joinivy.ai/do-not-sell</LegalLink></P>
@@ -743,41 +812,14 @@ export function PrivacyPolicyBody() {
       <P>Privacy rights may be subject to statutory exceptions, verification requirements, and limitations.</P>
       <P>Requests and appeals may be submitted to <a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a>.</P>
 
-      <H2>20. European Economic Area, United Kingdom, and Other International Rights</H2>
-      <P>Where the General Data Protection Regulation ("GDPR"), UK GDPR, or other international privacy laws apply, individuals may have additional rights and protections.</P>
+      <H2>20. Individuals Outside the United States</H2>
+      <P>The Service is offered only to businesses and individuals located in the United States and is not directed to individuals in the European Economic Area, the United Kingdom, or other jurisdictions outside the United States.</P>
+      <P>If you access the Service or interact with an Ivy-powered page from outside the United States, your information will be processed in the United States, where privacy laws may differ from those where you live.</P>
+      <P>If the law of another jurisdiction applies to our processing of your personal information, you may contact <a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a> to exercise any rights that law provides, and we will respond as that law requires.</P>
 
-      <H3>20.1 Lawful bases for processing</H3>
-      <P>Where required, we process personal information based on one or more applicable lawful grounds, including:</P>
-      <UL>
-        <li>Performance of a contract.</li>
-        <li>Steps requested before entering into a contract.</li>
-        <li>Compliance with legal obligations.</li>
-        <li>Legitimate interests, where not overridden by applicable individual rights.</li>
-        <li>Consent.</li>
-        <li>Other lawful grounds permitted by applicable law.</li>
-      </UL>
-      <P>Our legitimate interests may include operating, securing, improving, and supporting the Service, preventing fraud, and managing our business.</P>
+      <H2>21. If You Are a Client or Contact of a Business Using Ivy</H2>
 
-      <H3>20.2 Additional rights</H3>
-      <P>Where applicable, you may have the right to:</P>
-      <UL>
-        <li>Access personal information.</li>
-        <li>Correct inaccurate information.</li>
-        <li>Request erasure.</li>
-        <li>Restrict processing.</li>
-        <li>Object to processing.</li>
-        <li>Receive portable copies of information.</li>
-        <li>Withdraw consent.</li>
-        <li>Exercise applicable rights concerning automated decision-making.</li>
-        <li>Lodge a complaint with a competent data protection authority.</li>
-      </UL>
-      <P>These rights may be subject to applicable legal limitations and exceptions.</P>
-
-      <H3>20.3 Supervisory authorities</H3>
-      <P>Individuals may have the right to lodge a complaint with the data protection authority responsible for their jurisdiction.</P>
-      <P>We encourage you to contact <a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a> if you have questions or concerns regarding our processing activities.</P>
-
-      <H2>21. If You Are a Client of a Business Using Ivy</H2>
+      <H3>21.1 Clients</H3>
       <P>If your information was submitted to Ivy by a business, or collected through a business's Ivy-powered website, booking page, invoice, or client portal, that business generally determines how your information is used.</P>
       <P>Requests concerning that business's records should ordinarily be directed to the business.</P>
       <P>This may include requests to:</P>
@@ -793,19 +835,37 @@ export function PrivacyPolicyBody() {
       <P>Where Ivy acts solely as a processor or service provider, we may refer your request to the relevant business and provide assistance consistent with our contractual and legal obligations.</P>
       <P>Where Ivy independently controls the relevant information, we will handle the request directly as required by applicable law.</P>
 
-      <H2>22. Children's Privacy</H2>
-      <P>Ivy accounts and subscriptions are intended for individuals who are at least 18 years old or the applicable age of majority, if higher.</P>
+      <H3>21.2 Notice to people who do not have an Ivy account</H3>
+      <P>We may hold information about you even if you have never used Ivy. This can happen when a business adds or imports you as a client or contact, when you fill out a form on a business's Ivy-powered page, when someone buys you a gift card through a business, or when a business sends you a message, invoice, or document through the Service.</P>
+      <P>This information typically includes your name, email address, phone number, and any details the business recorded or you provided.</P>
+      <P>We process this information on behalf of that business so it can manage its relationship with you. We do not use it to create an Ivy account for you, to market Ivy to you, or to build a profile of you for our own purposes.</P>
+      <P>To ask what a business holds about you, or to have it corrected or deleted, contact that business. You may also contact <a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a>, and we will direct your request to the business or assist as the law requires.</P>
+
+      <H2>22. Age Requirements and Children's Privacy</H2>
+      <P>Ivy accounts and subscriptions are available only to individuals who are at least 18 years old or the applicable age of majority, if higher. We do not knowingly allow anyone under 18 to create an account or act as an authorized workspace user.</P>
+      <P>Clients of a business must be at least 18 years old to book, pay, sign a document, or create a client portal login through the Service. A parent or legal guardian must do these things on behalf of a minor.</P>
+      <P>If we learn that an account was created by someone under 18, we will close the account and delete the associated personal information, subject to applicable law.</P>
       <P>The Service is not directed to children under 13 years of age, and we do not knowingly collect personal information directly from children under 13 in circumstances requiring parental consent without obtaining such consent as required by law.</P>
-      <P>Businesses using Ivy may independently interact with minors through their own business activities.</P>
+      <P>Businesses using Ivy may independently interact with minors through their own business activities, such as tutoring or coaching, and may record information about a minor provided by a parent or guardian.</P>
       <P>Business customers are responsible for determining whether they may lawfully collect and process information concerning minors, providing required notices, obtaining parental or guardian consent where necessary, and complying with applicable children's privacy laws.</P>
       <P>Business customers must not use Ivy in a manner that violates the Children's Online Privacy Protection Act or other applicable laws protecting minors.</P>
       <P>If we become aware that personal information has been collected unlawfully from a child, we will take appropriate steps to remove or restrict the information as required by applicable law.</P>
       <P>Parents or guardians who believe a child's information has been collected improperly may contact <a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a>.</P>
 
-      <H2>23. Healthcare and Sensitive Information</H2>
+      <H2>23. Health, Wellness, and Sensitive Information</H2>
       <P>Ivy is not a HIPAA-compliant platform and does not offer Business Associate Agreements.</P>
-      <P>The Service is not designed or authorized for processing protected health information subject to HIPAA.</P>
-      <P>You must not submit information prohibited by our Terms of Service, including unauthorized medical records, clinical treatment notes, highly sensitive consumer health information, or other restricted categories of information.</P>
+      <P>The Service is not designed or authorized for processing protected health information subject to HIPAA. Businesses that are subject to HIPAA are not permitted to use the Service, and each business is asked to confirm this when it creates an account.</P>
+
+      <H3>23.1 Wellness intake information</H3>
+      <P>Businesses that provide non-medical services, such as massage, personal training, skin care, or coaching, may use forms and client records to collect basic wellness information that a client chooses to provide so the service can be delivered safely.</P>
+      <P>Examples include injuries or physical limitations, allergies and sensitivities, pregnancy, skin or hair concerns, fitness goals, and emergency contact details.</P>
+      <P>The business decides what to ask for and is responsible for giving any required notices, obtaining any required consents or authorizations, and complying with consumer health data and other privacy laws that apply to it.</P>
+      <P>Ivy processes this information only on behalf of the business, to store it, display it to the business, and provide the features the business uses.</P>
+      <P>Ivy does not sell this information, use it for advertising, or use it to build health profiles of individuals.</P>
+      <P>If you are a client, providing this information is your choice. Share only what you are comfortable sharing, and direct questions about how it is used to the business.</P>
+
+      <H3>23.2 Information that must not be submitted</H3>
+      <P>You must not submit information prohibited by our Terms of Service, including protected health information subject to HIPAA, medical records, diagnoses, clinical or treatment notes, prescriptions, lab or test results, health insurance information, genetic or biometric identification data, Social Security numbers, or full payment card numbers.</P>
       <P>Businesses are responsible for determining whether their use of Ivy complies with applicable healthcare, consumer health privacy, professional licensing, and other specialized regulatory requirements.</P>
       <P>Ivy does not intentionally collect consumer health information for independent health profiling, health-related advertising, or the sale of health information.</P>
       <P>If we become aware of information being processed in violation of our Terms of Service or applicable law, we may restrict processing, remove information, suspend affected functionality, or take other appropriate action.</P>
@@ -830,17 +890,12 @@ export function PrivacyPolicyBody() {
       <H2>26. Contact Information</H2>
       <P>Ivy is operated by:</P>
       <P>Ivy AI LLC</P>
-      <P>California, United States</P>
-      <P>Privacy inquiries and privacy rights requests:</P>
-      <P><a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a></P>
-      <P>General support:</P>
-      <P><a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a></P>
-      <P>Website:</P>
-      <P><a href="https://joinivy.ai" style={A}>https://joinivy.ai</a></P>
-      <P>Terms of Service:</P>
-      <P><LegalLink to="/terms" style={A}>https://joinivy.ai/terms</LegalLink></P>
-      <P>Do Not Sell or Share:</P>
-      <P><LegalLink to="/do-not-sell" style={A}>https://www.joinivy.ai/do-not-sell</LegalLink></P>
+      <P>24930 Washington Avenue, Unit #268, Murrieta, CA 92564</P>
+      <P>Privacy inquiries and privacy rights requests: <a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a></P>
+      <P>General support: <a href="mailto:support@joinivy.ai" style={A}>support@joinivy.ai</a></P>
+      <P>Website: <a href="https://joinivy.ai" style={A}>https://joinivy.ai</a></P>
+      <P>Terms of Service: <LegalLink to="/terms" style={A}>https://joinivy.ai/terms</LegalLink></P>
+      <P>Do Not Sell or Share: <LegalLink to="/do-not-sell" style={A}>https://www.joinivy.ai/do-not-sell</LegalLink></P>
       <P>We will review privacy inquiries and respond in accordance with applicable legal requirements.</P>
     </>
   );

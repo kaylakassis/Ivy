@@ -8,6 +8,7 @@ import { primeFormToken, HONEYPOT_FIELD } from '../../lib/formToken.js';
 import AuthShell from './AuthShell.jsx';
 import CheckEmail from './CheckEmail.jsx';
 import { FLAGS } from '../../lib/featureFlags.js';
+import { HIPAA_CONFIRMATION_TEXT } from '../../lib/legal.js';
 
 export default function AuthPage({ mode = 'signin' }) {
   const { signIn, signUp } = useAuth();
@@ -43,6 +44,8 @@ export default function AuthPage({ mode = 'signin' }) {
   // Email consent: account and service emails (required) and marketing
   // (optional, unticked by default). The server records both.
   const [acceptedEmails, setAcceptedEmails] = useState(false);
+  // Businesses only: not covered by HIPAA, no protected health information.
+  const [notHipaa, setNotHipaa] = useState(false);
   const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [busy, setBusy]   = useState(false);
   // ?mfa=1: a password reset on a 2FA account lands here for the code step.
@@ -69,12 +72,12 @@ export default function AuthPage({ mode = 'signin' }) {
   useEffect(() => { if (isSignUp) primeFormToken(); }, [isSignUp]);
   const canSubmit = !busy
     && (!isSignUp
-      || (name.trim().length > 0 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && password.length >= 8 && acceptedTerms && acceptedEmails));
+      || (name.trim().length > 0 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && password.length >= 8 && acceptedTerms && acceptedEmails && (role !== 'owner' || notHipaa)));
 
   const sendSignUp = () => {
     const typedRef = refInput.trim() ? refInput.trim().toUpperCase() : null;
     return signUp(email, password, name.trim(), role, refCode || (role === 'owner' ? typedRef : null),
-      { accountEmails: acceptedEmails, marketing: marketingOptIn, note: hp });
+      { accountEmails: acceptedEmails, marketing: marketingOptIn, note: hp, notHipaa: role === 'owner' && notHipaa });
   };
 
   const submit = async (e) => {
@@ -90,6 +93,10 @@ export default function AuthPage({ mode = 'signin' }) {
       }
       if (!acceptedEmails) {
         setErr('Please agree to receive emails about your account and the service to continue.');
+        return;
+      }
+      if (role === 'owner' && !notHipaa) {
+        setErr('Please confirm that your business is not subject to HIPAA to continue.');
         return;
       }
     }
@@ -278,6 +285,11 @@ export default function AuthPage({ mode = 'signin' }) {
               and I understand Ivy provides informational tools - not
               financial, legal, or tax advice.
             </ConsentBox>
+            {role === 'owner' && (
+              <ConsentBox checked={notHipaa} onChange={setNotHipaa} testId="consent-hipaa">
+                {HIPAA_CONFIRMATION_TEXT}
+              </ConsentBox>
+            )}
             <ConsentBox checked={acceptedEmails} onChange={setAcceptedEmails} testId="consent-account-emails">
               I agree to receive emails from Ivy about my account and the service.
             </ConsentBox>

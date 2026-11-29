@@ -1,7 +1,7 @@
-// Legal documents: the owner's Terms of Service (45 sections, from her PDF
-// dated November 28, 2026), and the Privacy Policy (26 sections),
-// Accessibility Statement and Do Not Sell page of November 24, 2026, all
-// put in word for word as she supplied them.
+// Legal documents: the owner's Terms of Service (45 sections) and Privacy
+// Policy (26 sections, one table), both from her PDFs dated November 28,
+// 2026, and the Accessibility Statement and Do Not Sell page of November
+// 24, 2026, all put in word for word as she supplied them.
 //   [1] each page says exactly what was supplied (tests/fixtures/legal)
 //   [2] the version is the same everywhere, and the notice period is honoured
 //   [3] an older iPhone app can still sign people up, and is never walled
@@ -53,7 +53,7 @@ async function main() {
   const firstDiff = (a, b) => { const i = a.findIndex((w, n) => w !== b[n]); return i < 0 ? (a.length === b.length ? '' : `length ${a.length} vs ${b.length}`) : `word ${i}: "${a.slice(Math.max(0, i - 3), i + 3).join(' ')}" vs "${b.slice(Math.max(0, i - 3), i + 3).join(' ')}"`; };
   const docs = [
     ['Terms of Service', 'src/features/legal/TermsPage.jsx', 'path="/terms"', '</LegalPage>', 'terms-2026-11-28.txt'],
-    ['Privacy Policy', 'src/features/legal/PrivacyPage.jsx', '    <>', '    </>', 'privacy-2026-11-24.txt'],
+    ['Privacy Policy', 'src/features/legal/PrivacyPage.jsx', '    <>', '    </>', 'privacy-2026-11-28.txt'],
     ['Accessibility Statement', 'src/features/legal/AccessibilityPage.jsx', 'path="/accessibility"', '</LegalPage>', 'accessibility-2026-11-24.txt'],
     ['Do Not Sell page', 'src/features/legal/DoNotSellPage.jsx', 'path="/do-not-sell"', '</LegalPage>', 'do-not-sell-2026-11-24.txt'],
   ];
@@ -68,6 +68,11 @@ async function main() {
     assert(emails.length === 1 && emails[0] === 'support@joinivy.ai', `${name}: every email address is support@joinivy.ai (${emails.join(', ')})`);
     assert(!/[–—]/.test(code) && !/Anthropic|Claude|OpenAI|GPT/.test(code), `${name}: no dashes, and the AI provider is not named`);
   }
+  // The owner's decision: her Privacy Policy PDF names the AI provider in
+  // two places; those carry the wording of her previous policy instead.
+  const privacyText = read('src/features/legal/PrivacyPage.jsx');
+  assert(/<P>Ivy incorporates artificial intelligence features powered by third-party large language model providers\.<\/P>/.test(privacyText) && /<li>Artificial intelligence providers: Processing AI prompts, contextual information, and responses\. Information concerning our current AI provider is available upon request\.<\/li>/.test(privacyText),
+    'Privacy Policy 5.1 and 7.1: the provider is described, not named, in the words of the previous policy');
   const page = read('src/features/legal/TermsPage.jsx');
   const heads = [...page.matchAll(/<H2>(\d+)\. ([^<]+)<\/H2>/g)].map((m) => [Number(m[1]), m[2]]);
   assert(heads.length === 45 && heads.every(([n], i) => n === i + 1), `the Terms have 45 sections, numbered in order (${heads.length})`);
@@ -85,19 +90,25 @@ async function main() {
   assert(!/\[insert|\binsert date\b/.test(page) && /joinivy\.ai\/\[your-business-name\]/.test(page), 'the PDF\'s "insert date" note is not printed (the page shows the real date); its example web address is');
   const policy = read('src/features/legal/PrivacyPage.jsx');
   const pHeads = [...policy.matchAll(/<H2>(\d+)\. ([^<]+)<\/H2>/g)].map((m) => Number(m[1]));
-  assert(pHeads.length === 26 && pHeads.every((n, i) => n === i + 1) && /export function PrivacyPolicyBody\(\)/.test(policy), 'the Privacy Policy has 26 sections, and the in-app notice can still show it');
+  assert(pHeads.length === 26 && pHeads.every((n, i) => n === i + 1) && (policy.match(/<H3>\d+\.\d+ /g) || []).length === 74 && (policy.match(/<li>/g) || []).length === 262 && /export function PrivacyPolicyBody\(\)/.test(policy),
+    'the Privacy Policy has 26 sections, 74 sub-sections and the same 262 bullet points as the PDF, and the in-app notice can still show it');
+  const tbl = policy.slice(policy.indexOf('<Table>'), policy.indexOf('</Table>'));
+  assert((policy.match(/<Table>/g) || []).length === 1 && /<thead><tr><th>Category<\/th><th>Examples<\/th><th>Purposes<\/th><th>Categories of recipients<\/th><\/tr><\/thead>/.test(tbl) && (tbl.match(/<tr><td>/g) || []).length === 10 && (tbl.match(/<td>/g) || []).length === 40
+    && /<tr><td>Identifiers<\/td><td>Names, email addresses, phone numbers, account identifiers, IP addresses<\/td>/.test(tbl) && /<tr><td>Sensitive personal information<\/td>/.test(tbl) && policy.indexOf('<Table>') > policy.indexOf('18.1 Categories of personal information') && policy.indexOf('</Table>') < policy.indexOf('18.2 Sources and purposes'),
+    'the table in section 18.1 is a real table: one heading row (not repeated per page), ten rows of four cells, in the PDF\'s order');
+  assert(/min-width: 620px/.test(read('src/features/legal/LegalPage.jsx')) && /overflowX: 'auto'/.test(read('src/features/legal/LegalPage.jsx')), 'on a phone the table scrolls sideways inside its own box instead of widening the page');
   assert(/TERMS_LAST_UPDATED = 'November 28, 2026'/.test(page) && new RegExp(`TERMS_EFFECTIVE = '${LEGAL_EFFECTIVE_LABEL}'`).test(page) && /Effective date: \{effectiveDate\}/.test(read('src/features/legal/LegalPage.jsx')),
     `the Terms show "Last updated: November 28, 2026" and the effective date the app enforces (${LEGAL_EFFECTIVE_LABEL})`);
-  assert(/PRIVACY_LAST_UPDATED = 'November 24, 2026'/.test(policy) && /PRIVACY_EFFECTIVE = 'December 8, 2026'/.test(policy), 'the Privacy Policy keeps its own dates (November 24 and December 8, 2026)');
+  assert(/PRIVACY_LAST_UPDATED = 'November 28, 2026'/.test(policy) && new RegExp(`PRIVACY_EFFECTIVE = '${LEGAL_EFFECTIVE_LABEL}'`).test(policy), `the Privacy Policy shows the same dates, as printed in its PDF (November 28 and ${LEGAL_EFFECTIVE_LABEL})`);
 
   console.log('\n[2] one version everywhere, and the notice period');
   const pageVersion = /TERMS_VERSION = '([^']+)'/.exec(page)[1];
   const policyVersion = /PRIVACY_VERSION = '([^']+)'/.exec(policy)[1];
   assert(CURRENT_TERMS_VERSION === '2026-11-28' && WEB_TERMS === CURRENT_TERMS_VERSION && pageVersion === CURRENT_TERMS_VERSION, `Terms: server, app and page agree (${CURRENT_TERMS_VERSION})`);
-  assert(CURRENT_PRIVACY_VERSION === '2026-11-24' && WEB_PRIVACY === CURRENT_PRIVACY_VERSION && policyVersion === CURRENT_PRIVACY_VERSION, `Privacy Policy: server, app and page agree (${CURRENT_PRIVACY_VERSION})`);
+  assert(CURRENT_PRIVACY_VERSION === '2026-11-28' && WEB_PRIVACY === CURRENT_PRIVACY_VERSION && policyVersion === CURRENT_PRIVACY_VERSION, `Privacy Policy: server, app and page agree (${CURRENT_PRIVACY_VERSION})`);
   assert(PRIOR_TERMS_VERSIONS[0] === '2026-11-24' && PRIOR_TERMS_VERSIONS.includes('2026-11-19') && PRIOR_TERMS_VERSIONS.includes('2026-05-05') && acceptableTermsVersion('2026-11-24') === '2026-11-24' && acceptableTermsVersion('2026-11-19') === '2026-11-19' && acceptableTermsVersion('2026-05-05') === '2026-05-05' && acceptableTermsVersion(CURRENT_TERMS_VERSION) === CURRENT_TERMS_VERSION && acceptableTermsVersion('1999-01-01') === null && acceptableTermsVersion('') === null,
     'the earlier Terms versions are the only others accepted at sign-up (iPhone apps that still carry them)');
-  assert(PRIOR_PRIVACY_VERSIONS[0] === '2026-11-19' && acceptablePrivacyVersion('2026-11-19') === '2026-11-19' && acceptablePrivacyVersion('2020-01-01') === null, 'and the same for the Privacy Policy');
+  assert(PRIOR_PRIVACY_VERSIONS[0] === '2026-11-24' && PRIOR_PRIVACY_VERSIONS.includes('2026-11-19') && acceptablePrivacyVersion('2026-11-24') === '2026-11-24' && acceptablePrivacyVersion('2026-11-19') === '2026-11-19' && acceptablePrivacyVersion('2020-01-01') === null, 'and the same for the Privacy Policy');
   const effective = new Date(LEGAL_EFFECTIVE_AT);
   const label = effective.toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles', month: 'long', day: 'numeric', year: 'numeric' });
   const hour = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(effective);
@@ -170,7 +181,7 @@ async function main() {
   const auth = read('src/lib/auth.jsx'); const modal = read('src/components/TermsAcceptModal.jsx');
   assert(/&tv=\$\{encodeURIComponent\(CURRENT_TERMS_VERSION\)\}/.test(auth), 'the app tells the server which Terms it carries');
   const intro = modal.slice(modal.indexOf('const docs ='), modal.indexOf('return ('));
-  assert(/We updated our \$\{docs\}\. Please read them, then accept to continue\./.test(intro) && /We updated our \$\{docs\}\. The updated Terms take effect on \$\{terms\.effectiveLabel\}\. Please read them, then accept\./.test(intro)
+  assert(/We updated our \$\{docs\}\. Please read them, then accept to continue\./.test(intro) && /We updated our \$\{docs\}\. \$\{privacyAlsoUpdated \? 'They take' : 'The updated Terms take'\} effect on \$\{terms\.effectiveLabel\}\. Please read them, then accept\./.test(intro)
     && !/arbitration|section \d|class|liabil|what changed|we changed/i.test(intro) && /Read Terms/.test(modal) && /Read Privacy Policy/.test(modal) && /Sign out/.test(modal),
     'the prompt only says the documents were updated (and when they take effect), with links to read them and a choice to accept or sign out');
   assert(/\{canDefer && \(\s*<button onClick=\{remindLater\}[^>]*data-terms-later>\s*Remind me later/.test(modal) && /if \(canDefer && later === terms\.currentVersion\) return null;/.test(modal) && /sessionStorage\.setItem\(LATER_KEY, terms\.currentVersion\)/.test(modal),
@@ -182,6 +193,31 @@ async function main() {
   const account = read('src/features/account/AccountPage.jsx');
   assert(/every week/.test(account) && !/monthly or annual/.test(account) && /until you cancel/.test(account) && /Account, then Plan, then Manage subscription/.test(account),
     'the checkout confirmation describes renewal the way the Terms do: its period, until cancelled, and where to cancel');
+
+  console.log('\n[4a] a business confirms it is not covered by HIPAA (Terms 6.8; the Privacy Policy says each business is asked)');
+  const hipaaRows = async (id) => (await sql`SELECT version, ip FROM legal_acceptances WHERE user_id = ${id} AND document = 'hipaa_confirmation'`).rows;
+  const hEmail = `terms-hipaa-${S}@example.com`;
+  r = await signup(hEmail, CURRENT_TERMS_VERSION, { hipaaConfirmation: true });
+  const hUser = (await sql`SELECT id FROM users WHERE email = ${hEmail}`).rows[0];
+  if (hUser) users.push(hUser.id);
+  let hr = hUser ? await hipaaRows(hUser.id) : [];
+  assert(hr.length === 1 && hr[0].version === '2026-11-28' && !!hr[0].ip, 'a business that ticks the box at sign-up has the confirmation on record, with the wording\'s version and where it came from');
+  assert((await hipaaRows(newUser.id)).length === 0 && (await hipaaRows(midUser.id)).length === 0, 'a sign-up from an app that does not show the box records nothing (nobody is recorded as confirming something they were not shown)');
+  const cEmail = `terms-hclient-${S}@example.com`;
+  r = await signup(cEmail, CURRENT_TERMS_VERSION, { mode: 'client', hipaaConfirmation: true });
+  const cUser = (await sql`SELECT id FROM users WHERE email = ${cEmail}`).rows[0];
+  if (cUser) users.push(cUser.id);
+  assert(!!cUser && (await hipaaRows(cUser.id)).length === 0, 'a client signing up is not a business and is never recorded as confirming it');
+  await sql`UPDATE users SET terms_version = '2026-11-24' WHERE id = ${newUser.id}`; invalidateUserCache(newUser.id);
+  r = await call(acceptHandler, { method: 'POST', userId: newUser.id, body: { version: CURRENT_TERMS_VERSION, hipaaConfirmation: true } });
+  assert(r.statusCode === 200 && (await hipaaRows(newUser.id)).length === 1, 'an existing owner who accepts the updated Terms confirms it then, and that is recorded too');
+  const authPage = read('src/features/auth/AuthPage.jsx'); const webLegal = read('src/lib/legal.js');
+  assert(/HIPAA_CONFIRMATION_TEXT = 'I confirm that my business is not subject to HIPAA in connection with its use of Ivy, and that I will not store protected health information \(PHI\) in Ivy\.'/.test(webLegal), 'the sentence follows the words of Terms 6.8');
+  assert(/\{role === 'owner' && \(\s*<ConsentBox checked=\{notHipaa\} onChange=\{setNotHipaa\} testId="consent-hipaa">\s*\{HIPAA_CONFIRMATION_TEXT\}/.test(authPage) && /acceptedEmails && \(role !== 'owner' \|\| notHipaa\)/.test(authPage) && /notHipaa: role === 'owner' && notHipaa/.test(authPage),
+    'the sign-up form shows the box to businesses only, and a business cannot continue without it');
+  assert(/<TermsAcceptModal owner=\{!!ctx\?\.isOwner\}\/>/.test(read('src/components/layout/AppShell.jsx')) && /\{owner && <span data-hipaa-confirm>\{' '\}\{HIPAA_CONFIRMATION_TEXT\}<\/span>\}/.test(modal) && /acceptCurrentTerms\(\{ hipaaConfirmation: owner \}\)/.test(modal)
+    && /<TermsAcceptModal\/>/.test(read('src/features/client/ClientShell.jsx')) && /<TermsAcceptModal\/>/.test(read('src/features/helper/HelperShell.jsx')),
+    'the accept prompt adds the sentence for owners only; clients and helpers never see it');
 
   console.log('\n[4b] clients are shown the Terms where they act (section 35.2)');
   const noteSrc = read('src/components/PrivacyNote.jsx');

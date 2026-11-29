@@ -12,16 +12,16 @@
 // legal advice.
 export const CURRENT_TERMS_VERSION = '2026-11-28';
 
-// When the current Terms take effect. The Terms promise at least 14 days'
-// notice of a material change, so between the day they are published and
-// this moment a person who already accepted an earlier version is shown the
-// update and may put off answering ("Remind me later"). From this moment on,
-// accepting is required to keep using Ivy.
+// When the current Terms and Privacy Policy take effect. Both promise at
+// least 14 days' notice of a material change, so between the day they are
+// published and this moment a person who already accepted an earlier
+// version is shown the update and may put off answering ("Remind me
+// later"). From this moment on, accepting is required to keep using Ivy.
 //
-// The Terms dated November 28, 2026 were published on November 29, so the
-// earliest date that honours the 14 days is December 13. Midnight in
-// California at the start of that day. (The Privacy Policy, version
-// 2026-11-24, took effect on December 8, 2026 and is not changed here.)
+// The Terms and the Privacy Policy dated November 28, 2026 were published
+// on November 29, so the earliest date that honours the 14 days is
+// December 13, which is also the date printed in the Privacy Policy.
+// Midnight in California at the start of that day.
 export const LEGAL_EFFECTIVE_AT = '2026-12-13T08:00:00Z';
 export const LEGAL_EFFECTIVE_LABEL = 'December 13, 2026';
 
@@ -51,7 +51,7 @@ export function acceptableTermsVersion(v) {
 // to re-accept on their next request. legal_acceptances stores both
 // (document='terms', document='privacy') so the audit trail can show
 // exactly which version of each they saw.
-export const CURRENT_PRIVACY_VERSION = '2026-11-24';
+export const CURRENT_PRIVACY_VERSION = '2026-11-28';
 
 // Earlier Privacy Policy versions still accepted AT SIGN-UP. The iPhone
 // app ships its own copy of the policy and its version number, so a build
@@ -60,7 +60,7 @@ export const CURRENT_PRIVACY_VERSION = '2026-11-24';
 // an older version sees the in-app "We updated our Privacy Policy" notice
 // (api/auth/me.js privacy.needsAcknowledgement). Drop an entry once the
 // app builds that ship it are no longer in use.
-export const PRIOR_PRIVACY_VERSIONS = ['2026-11-19', '2026-11-05', '2026-10-31', '2026-05-25'];
+export const PRIOR_PRIVACY_VERSIONS = ['2026-11-24', '2026-11-19', '2026-11-05', '2026-10-31', '2026-05-25'];
 
 // The version to record for a sign-up, or null when it is not one we accept.
 export function acceptablePrivacyVersion(v) {
@@ -68,6 +68,12 @@ export function acceptablePrivacyVersion(v) {
   if (s === CURRENT_PRIVACY_VERSION || PRIOR_PRIVACY_VERSIONS.includes(s)) return s;
   return null;
 }
+
+// The confirmation a business gives that it is not covered by HIPAA (Terms
+// 6.8; the Privacy Policy says each business is asked when it creates an
+// account, and that the confirmation is kept). Stored in legal_acceptances
+// as document 'hipaa_confirmation' with this version of the wording.
+export const HIPAA_CONFIRMATION_VERSION = '2026-11-28';
 
 // Returns true if the user has accepted the current Terms version.
 // Acceptance is denormalized onto users.terms_version for cheap lookups

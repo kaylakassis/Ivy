@@ -75,6 +75,24 @@ export function P({ children }) {
   return <p style={{ margin: '8px 0' }}>{children}</p>;
 }
 
+// A table that stays readable on a phone: it keeps a workable width and
+// scrolls sideways inside its own box instead of pushing the page wider.
+export function Table({ children }) {
+  return (
+    <div className="legal-table" role="region" aria-label="Table" tabIndex={0}
+      style={{ overflowX: 'auto', margin: '12px 0', border: '1px solid var(--border)', borderRadius: 10 }}>
+      <style>{`
+        .legal-table table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 13.5px; line-height: 1.5; }
+        .legal-table th, .legal-table td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); }
+        .legal-table th:last-child, .legal-table td:last-child { border-right: 0; }
+        .legal-table tbody tr:last-child td { border-bottom: 0; }
+        .legal-table th { background: var(--surface-2); color: var(--fg); font-weight: 600; }
+      `}</style>
+      <table>{children}</table>
+    </div>
+  );
+}
+
 export function UL({ children }) {
   return <ul style={{ margin: '8px 0 8px 18px', padding: 0 }}>{children}</ul>;
 }

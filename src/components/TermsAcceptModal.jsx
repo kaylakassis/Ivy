@@ -21,10 +21,11 @@ import LegalLink from './LegalLink.jsx';
 import { Link } from 'react-router-dom';
 import { Icons } from './Icons.jsx';
 import { useAuth } from '../lib/auth.jsx';
+import { HIPAA_CONFIRMATION_TEXT } from '../lib/legal.js';
 
 const LATER_KEY = 'ivy_terms_later';
 
-export default function TermsAcceptModal() {
+export default function TermsAcceptModal({ owner = false }) {
   const { user, mustAcceptTerms, privacyAlsoUpdated, acceptCurrentTerms, signOut, terms } = useAuth();
   const [later, setLater] = useState(() => {
     try { return sessionStorage.getItem(LATER_KEY) || ''; } catch { return ''; }
@@ -49,7 +50,7 @@ export default function TermsAcceptModal() {
   const accept = async () => {
     if (!checked) return;
     setBusy(true); setErr(null);
-    try { await acceptCurrentTerms(); }
+    try { await acceptCurrentTerms({ hipaaConfirmation: owner }); }
     catch (e) { setErr(e.message || 'Could not record acceptance.'); setBusy(false); }
   };
 
@@ -64,7 +65,7 @@ export default function TermsAcceptModal() {
   const intro = isFirstTime
     ? "Your account was created before we tracked acceptance explicitly. Take a minute to confirm the disclaimers below - we want every user to have seen them."
     : canDefer
-      ? `We updated our ${docs}. The updated Terms take effect on ${terms.effectiveLabel}. Please read them, then accept.`
+      ? `We updated our ${docs}. ${privacyAlsoUpdated ? 'They take' : 'The updated Terms take'} effect on ${terms.effectiveLabel}. Please read them, then accept.`
       : `We updated our ${docs}. Please read them, then accept to continue.`;
 
   return (
@@ -132,6 +133,7 @@ export default function TermsAcceptModal() {
             business decisions and outcomes, and I will consult a
             qualified financial advisor and/or attorney for guidance
             on material decisions.
+          {owner && <span data-hipaa-confirm>{' '}{HIPAA_CONFIRMATION_TEXT}</span>}
           </span>
         </label>
 

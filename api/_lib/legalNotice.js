@@ -1,4 +1,5 @@
-// The email that tells existing users the Terms of Service were updated.
+// The email that tells existing users the Terms of Service and Privacy
+// Policy were updated.
 //
 // Both documents promise at least 14 days' notice of a material change, by
 // email, in the app, or both. The in-app prompt only reaches people who
@@ -32,15 +33,15 @@ export function renderLegalNotice({ firstName } = {}) {
   const base = appUrl();
   const fn = escapeHtml((firstName || '').trim() || 'there');
   const link = (path, label) => `<a href="${base}${path}" style="color:#2f7d5b;">${label}</a>`;
-  const subject = 'We updated our Terms of Service';
-  const preheader = `The updated Terms take effect on ${LEGAL_EFFECTIVE_LABEL}.`;
+  const subject = 'We updated our Terms of Service and Privacy Policy';
+  const preheader = `The updated versions take effect on ${LEGAL_EFFECTIVE_LABEL}.`;
   const body = `<p>Hi ${fn},</p>
-      <p>We updated Ivy's ${link('/terms', 'Terms of Service')}. The updated Terms take effect on <strong>${LEGAL_EFFECTIVE_LABEL}</strong>.</p>
-      <p>Please take a few minutes to read them, along with our ${link('/privacy', 'Privacy Policy')}. The next time you open Ivy you will be asked to accept them. Until ${LEGAL_EFFECTIVE_LABEL} you can choose to be reminded later.</p>
-      <p>If you do not agree with the updated Terms, you can stop using Ivy and close your account before they take effect. If you run a business on Ivy, you can also cancel your subscription and download your data first, from your Account page.</p>
+      <p>We updated Ivy's ${link('/terms', 'Terms of Service')} and ${link('/privacy', 'Privacy Policy')}. The updated versions take effect on <strong>${LEGAL_EFFECTIVE_LABEL}</strong>.</p>
+      <p>Please take a few minutes to read them. The next time you open Ivy you will be asked to accept them. Until ${LEGAL_EFFECTIVE_LABEL} you can choose to be reminded later.</p>
+      <p>If you do not agree with the updated versions, you can stop using Ivy and close your account before they take effect. If you run a business on Ivy, you can also cancel your subscription and download your data first, from your Account page.</p>
       <p>Questions? Reply to this email or write to <a href="mailto:support@joinivy.ai" style="color:#2f7d5b;">support@joinivy.ai</a>.</p>`;
   const html = emailShell({
-    heading: 'We updated our Terms of Service',
+    heading: 'We updated our Terms of Service and Privacy Policy',
     preheader,
     body,
     ctaText: 'Read the Terms of Service →',

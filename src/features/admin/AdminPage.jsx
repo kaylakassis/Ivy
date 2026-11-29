@@ -2544,7 +2544,7 @@ function LegalNoticeCard() {
   const send = async () => {
     if (!info?.waiting) return;
     if (!(await confirmAction({
-      title: `Email ${info.waiting} ${info.waiting === 1 ? 'person' : 'people'} about the updated Terms of Service?`,
+      title: `Email ${info.waiting} ${info.waiting === 1 ? 'person' : 'people'} about the updated Terms of Service and Privacy Policy?`,
       body: 'Once it is sent it cannot be called back. Nobody is sent it twice.',
       confirmLabel: 'Send the notice',
     }))) return;
@@ -2558,10 +2558,10 @@ function LegalNoticeCard() {
   };
   return (
     <div className="card" data-legal-notice style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 16 }}>
-      <div className="metric-label">Terms of Service update</div>
+      <div className="metric-label">Terms of Service and Privacy Policy update</div>
       <div style={{ fontSize: 13, color: 'var(--fg-2)', lineHeight: 1.55 }}>
         Emails everyone who has not yet accepted the current Terms of Service and Privacy Policy, to tell them
-        the Terms were updated and take effect on {info?.effective || 'the effective date'}. It goes out whatever
+        the documents were updated and take effect on {info?.effective || 'the effective date'}. It goes out whatever
         their marketing choices, to verified addresses only, and never to the same person twice. It does not say
         what changed.
       </div>

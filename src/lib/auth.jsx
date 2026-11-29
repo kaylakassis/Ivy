@@ -165,6 +165,8 @@ export function AuthProvider({ children }) {
       // emails (required) and marketing (optional).
       acceptedAccountEmails: consent.accountEmails === true,
       marketingOptIn: consent.marketing === true,
+      // Businesses confirm they are not covered by HIPAA (Terms 6.8).
+      hipaaConfirmation: consent.notHipaa === true,
       // The AuthPage checkbox says "I agree to the Terms and Privacy
       // Policy" - one click covers both. Send both versions so the
       // server can record an immutable acceptance row per document.
@@ -309,8 +311,8 @@ export function AuthProvider({ children }) {
   // legal_acceptances row and the denormalized users.terms_version
   // snapshot. After it returns, refresh /api/auth/me so the
   // mustAcceptTerms flag flips off.
-  const acceptCurrentTerms = useCallback(async () => {
-    await api.post('/me/accept-terms', { version: CURRENT_TERMS_VERSION });
+  const acceptCurrentTerms = useCallback(async ({ hipaaConfirmation = false } = {}) => {
+    await api.post('/me/accept-terms', { version: CURRENT_TERMS_VERSION, hipaaConfirmation: hipaaConfirmation === true });
     // The prompt's checkbox reads "Terms of Service and Privacy Policy" and
     // links to both, so when both were updated one answer records both,
     // instead of asking the same person twice in a row.

@@ -367,7 +367,7 @@ function AppShellInner() {
         onDone={refresh}/>
 
       <CommandPalette/>
-      <TermsAcceptModal/>
+      <TermsAcceptModal owner={!!ctx?.isOwner}/>
       <PrivacyUpdateNotice/>
       {/* Ivy bubble - only render once the user is past the paywall and
           (when applicable) the walkthrough overlay isn't covering the

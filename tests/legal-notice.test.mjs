@@ -1,5 +1,5 @@
-// The "we updated our Terms of Service" email for
-// existing users (Admin > Email blast > Terms of Service update).
+// The "we updated our Terms of Service and Privacy Policy" email for
+// existing users (Admin > Email blast > Terms of Service and Privacy Policy update).
 //   [1] the email: says they were updated and when they take effect, not what changed
 //   [2] who gets it, and nobody twice
 //   [3] a refused send is tried again later; a marketing opt-out does not stop it
@@ -62,7 +62,7 @@ async function main() {
   console.log('\n[1] the email');
   const mail = renderLegalNotice({ firstName: 'Jo' });
   const t = text(mail.html);
-  assert(mail.subject === 'We updated our Terms of Service' && new RegExp(`The updated Terms take effect on ${LEGAL_EFFECTIVE_LABEL}`).test(t) && /you will be asked to accept them/.test(t) && /reminded later/.test(t),
+  assert(mail.subject === 'We updated our Terms of Service and Privacy Policy' && new RegExp(`The updated versions take effect on ${LEGAL_EFFECTIVE_LABEL}`).test(t) && /you will be asked to accept them/.test(t) && /reminded later/.test(t),
     'says the documents were updated, when they take effect, and that Ivy will ask them to accept');
   assert(/\/terms"/.test(mail.html) && /\/privacy"/.test(mail.html) && /support@joinivy\.ai/.test(mail.html), 'links to both documents and gives the support address');
   assert(/cancel your subscription and download your data/.test(t) && /close your account/.test(t), 'says what someone who does not agree can do');

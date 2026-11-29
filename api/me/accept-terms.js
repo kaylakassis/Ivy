@@ -16,7 +16,7 @@ import { requireUser, invalidateUserCache } from '../_lib/auth.js';
 import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { getClientIp } from '../_lib/rate-limit.js';
-import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION } from '../_lib/legal.js';
+import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION, HIPAA_CONFIRMATION_VERSION } from '../_lib/legal.js';
 import { badRequest, methodNotAllowed, ok, serverError } from '../_lib/json.js';
 
 export default async function handler(req, res) {
@@ -60,6 +60,14 @@ export default async function handler(req, res) {
       INSERT INTO legal_acceptances (user_id, document, version, ip, user_agent)
       VALUES (${user.id}, 'terms', ${version}, ${ip}, ${ua})
     `;
+    // An owner accepting updated Terms also confirms their business is not
+    // covered by HIPAA (the prompt says so for owners; Terms 6.8).
+    if (body.hipaaConfirmation === true) {
+      await sql`
+        INSERT INTO legal_acceptances (user_id, document, version, ip, user_agent)
+        VALUES (${user.id}, 'hipaa_confirmation', ${HIPAA_CONFIRMATION_VERSION}, ${ip}, ${ua})
+      `;
+    }
     // Denormalized snapshot for cheap reads.
     await sql`
       UPDATE users
