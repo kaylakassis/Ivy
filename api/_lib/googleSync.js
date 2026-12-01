@@ -8,6 +8,7 @@
 // push fails it just stays NULL and the next update can retry.
 import { sql } from './db.js';
 import { decrypt } from './secrets.js';
+import { importConnectionExpired, disconnectGoogle } from './googleConnection.js';
 import {
   refreshAccessToken, insertEvent, updateEvent, deleteEvent, listEvents,
 } from './google.js';
@@ -66,10 +67,16 @@ async function freshAccessToken(workspaceId, encrypted) {
 // accessToken }.
 export async function loadGoogleImportAccess(workspaceId) {
   const { rows } = await sql`
-    SELECT google_refresh_token_encrypted FROM calendar_settings WHERE workspace_id = ${workspaceId}
+    SELECT google_refresh_token_encrypted, google_calendar_id, google_connected_at
+      FROM calendar_settings WHERE workspace_id = ${workspaceId}
   `;
   const enc = rows[0]?.google_refresh_token_encrypted;
   if (!enc) return { connected: false };
+  // A connection made only for the import ends by itself after a day.
+  if (importConnectionExpired(rows[0])) {
+    await disconnectGoogle(workspaceId);
+    return { connected: false };
+  }
   const accessToken = await freshAccessToken(workspaceId, enc);
   return accessToken ? { connected: true, accessToken } : { connected: false };
 }

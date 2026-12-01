@@ -30,7 +30,7 @@ Ivy, the assistant, sees the owner's real numbers (revenue this month, active cl
 - Automated reminders by email and SMS before each appointment, at the times the owner chooses.
 - Card on file, with late-cancel and no-show policies that enforce themselves.
 - Up to 2 helpers can sign in to see their schedule and mark sessions done. Included.
-- Google Calendar two-way sync; Apple Calendar and Outlook read-only subscriptions; day, week and month views; reschedule and cancel with notice rules.
+- Day, week and month views; reschedule and cancel with notice rules; clients can add each booking to Apple, Google or Outlook Calendar from the confirmation.
 - Virtual bookings get a private video room automatically, or the owner can use their own link.
 
 ## Money
@@ -60,7 +60,7 @@ Ivy, the assistant, sees the owner's real numbers (revenue this month, active cl
 
 ## Integrations available today
 
-Stripe; in-person checkout by QR code; video meetings; Google Calendar (two-way sync); Apple Calendar (CalDAV subscription, read-only); Outlook Calendar (iCal feed, read-only); form webhooks to Zapier or any URL; an embeddable booking widget; the business's own Ivy address (joinivy.ai/yourbusiness); CSV import; email sent from the owner's branded domain when configured (Resend); SMS booking reminders and automated SMS workflow steps (Twilio).
+Stripe; in-person checkout by QR code; video meetings; add-to-calendar for clients (Apple, Google and Outlook Calendar); appointment import from another calendar; form webhooks to Zapier or any URL; an embeddable booking widget; the business's own Ivy address (joinivy.ai/yourbusiness); CSV import; email sent from the owner's branded domain when configured (Resend); SMS booking reminders and automated SMS workflow steps (Twilio).
 
 ## Pricing
 

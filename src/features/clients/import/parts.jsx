@@ -45,7 +45,7 @@ export function Sheet({ title, icon = 'Users', onClose, onBack, children, maxWid
   );
 }
 
-export function Note({ tone = 'muted', children, style }) {
+export function Note({ tone = 'muted', children, style, ...rest }) {
   const tones = {
     muted: { background: 'var(--surface-2)', border: '1px solid var(--border)', color: 'var(--fg-2)' },
     ok:    { background: 'color-mix(in srgb, var(--ok) 8%, var(--surface))', border: '1px solid color-mix(in srgb, var(--ok) 30%, var(--border))', color: 'var(--fg-2)' },
@@ -53,7 +53,7 @@ export function Note({ tone = 'muted', children, style }) {
     err:   { background: 'rgba(155,44,44,0.08)', border: '1px solid rgba(155,44,44,0.25)', color: 'var(--danger)' },
   };
   return (
-    <div style={{ padding: '9px 12px', borderRadius: 10, fontSize: 12.5, lineHeight: 1.5, ...tones[tone], ...style }}>
+    <div {...rest} style={{ padding: '9px 12px', borderRadius: 10, fontSize: 12.5, lineHeight: 1.5, ...tones[tone], ...style }}>
       {children}
     </div>
   );

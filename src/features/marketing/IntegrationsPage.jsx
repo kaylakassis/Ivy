@@ -14,9 +14,12 @@ const LIVE = [
   { name: 'Stripe',           icon: 'Dollar',   sub: 'Clients pay with cards, Apple Pay, Google Pay, Link, Amazon Pay, Cash App Pay, ACH bank debit, and buy now, pay later with Klarna, Affirm and Afterpay, wherever Stripe offers them. Card on file, auto-charged deposits, no-show fees & tips. Your money, your account.' },
   { name: 'In-person checkout', icon: 'Phone',  sub: 'Ring up in-person sales from your phone: show a QR code and the client pays on theirs - Apple Pay, Google Pay, or card. Cash logging built in.' },
   { name: 'Video meetings',   icon: 'Camera',   sub: 'Virtual bookings auto-mint a private video room - or drop in your own link.' },
-  { name: 'Google Calendar',  icon: 'Calendar', sub: 'Two-way sync. Bookings show up in Google; busy times block in Ivy.' },
-  { name: 'Apple Calendar',   icon: 'Calendar', sub: 'CalDAV subscription. Read-only view of your Ivy schedule.' },
-  { name: 'Outlook Calendar', icon: 'Calendar', sub: 'Subscribe to your Ivy schedule via iCal feed (read-only view in Outlook).' },
+  // Calendars: only what works today. Two-way sync with Google and the
+  // subscription link for Apple and Outlook are built but switched off
+  // (api/_lib/calendarSync.js); they go back on this list the day that
+  // switch is turned on, not before.
+  { name: 'Add to calendar',  icon: 'Calendar', sub: 'Every booking confirmation lets your client add the appointment to Apple, Google or Outlook Calendar in one tap.' },
+  { name: 'Calendar import',  icon: 'Calendar', sub: 'Switching to Ivy? Bring your upcoming appointments over from your old calendar and pick which ones become bookings.' },
   { name: 'Form webhooks',    icon: 'Globe',    sub: 'Route your website form submissions to Zapier or any URL you choose.' },
   { name: 'Embeddable widget', icon: 'Doc',     sub: 'One-line script to embed booking on any external site.' },
   { name: 'Your Ivy address', icon: 'Globe',    sub: 'joinivy.ai/yourbusiness, live the moment you publish. One short link for your website and booking page, with nothing to buy or connect.' },
@@ -27,8 +30,8 @@ const LIVE = [
 
 export default function IntegrationsPage() {
   usePageMeta({
-    title: 'Ivy Integrations - Stripe, Calendars, SMS, Webhooks',
-    description: 'Ivy connects to Stripe, Google, Apple and Outlook calendars, Twilio SMS and webhooks, plus an embeddable booking widget and your own joinivy.ai address.',
+    title: 'Ivy Integrations - Stripe, SMS, Webhooks, Add to Calendar',
+    description: 'Ivy connects to Stripe, Twilio SMS and webhooks, with add-to-calendar for Apple, Google and Outlook, a booking widget and your own joinivy.ai address.',
     canonical: siteUrl('/integrations'),
   });
   return (

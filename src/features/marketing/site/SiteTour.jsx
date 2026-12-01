@@ -42,7 +42,7 @@ const STOPS = [
     id: 'calendar', act: 'run', area: 'Calendar & booking',
     title: 'Clients book themselves.',
     blurb: 'One link shows your real availability. They pick a time, pay the deposit and sign the intake while you’re with someone else.',
-    chips: ['Public booking page', 'Services with prices & durations', 'Deposits or full payment at booking', 'Intake forms & signatures in the flow', 'Per-weekday hours & blocked time', 'Reminders by email & SMS, timed your way', 'Card on file & no-show policy', 'Day, week, month views', 'Google Calendar sync', 'iCal feed to any calendar', 'Share by link, QR or embed', 'Reschedule & cancel with notice rules'],
+    chips: ['Public booking page', 'Services with prices & durations', 'Deposits or full payment at booking', 'Intake forms & signatures in the flow', 'Per-weekday hours & blocked time', 'Reminders by email & SMS, timed your way', 'Card on file & no-show policy', 'Day, week, month views', 'Clients add bookings to Apple, Google or Outlook Calendar', 'Share by link, QR or embed', 'Reschedule & cancel with notice rules'],
     mock: 'booking',
   },
   {
@@ -392,7 +392,7 @@ const MOCKS = {
         <div className="mk-time sel st" style={st(3)}>2:00</div>
         <div className="mk-time st" style={st(3)}>4:30</div>
       </div>
-      <div className="mk-confirm st" style={{ '--d': '1.6s' }}><b>✓ Booked.</b> Alex paid a $25 deposit, signed your intake, and gets reminders by email and SMS. It’s on your Google Calendar too.</div>
+      <div className="mk-confirm st" style={{ '--d': '1.6s' }}><b>✓ Booked.</b> Alex paid a $25 deposit, signed your intake, and gets reminders by email and SMS.</div>
     </Frame>
   ),
   messages: () => (

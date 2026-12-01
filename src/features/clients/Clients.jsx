@@ -252,6 +252,13 @@ export default function Clients() {
       params.delete('import');
       navigate({ pathname: location.pathname, search: params.toString() }, { replace: true });
     }
+    // Back from connecting Google for the appointment import: open the
+    // import on its Google step (api/calendar/google/callback.js).
+    if (params.get('import') === 'google') {
+      setImportOpen({ mode: 'google', googleFlag: params.get('google') || null });
+      params.delete('import'); params.delete('google');
+      navigate({ pathname: location.pathname, search: params.toString() }, { replace: true });
+    }
     if (params.get('fields') === '1') {
       setFieldsOpen(true);
       params.delete('fields');
@@ -666,6 +673,8 @@ export default function Clients() {
       {addOpen && <AddClientModal onClose={() => setAddOpen(false)} onAdd={onAdd}/>}
       {importOpen && (
         <ImportClientsModal
+          initialMode={importOpen?.mode || 'menu'}
+          googleFlag={importOpen?.googleFlag || null}
           onClose={() => setImportOpen(false)}
           onComplete={() => { refresh?.(); setDupTick((t) => t + 1); }}
         />

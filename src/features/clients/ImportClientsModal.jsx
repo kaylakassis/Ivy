@@ -49,7 +49,7 @@ const TITLES = {
 };
 
 // inWizard: opened from onboarding, where /clients is not reachable yet.
-export default function ImportClientsModal({ onClose, onComplete, initialMode = 'menu', switchFrom, onScreenshot, inWizard = false }) {
+export default function ImportClientsModal({ onClose, onComplete, initialMode = 'menu', switchFrom, onScreenshot, inWizard = false, googleFlag = null }) {
   const navigate = useNavigate();
   const [mode, setMode] = useState(initialMode);
   const [history, setHistory] = useState([]);
@@ -152,7 +152,7 @@ export default function ImportClientsModal({ onClose, onComplete, initialMode = 
       )}
 
       {mode === 'ics' && <IcsImport initialText={icsText} onDone={bookingsDone}/>}
-      {mode === 'google' && <GoogleImport onDone={bookingsDone}/>}
+      {mode === 'google' && <GoogleImport onDone={bookingsDone} returnFlag={googleFlag}/>}
 
       {mode === 'done' && result && (
         <DoneStep result={result} onClose={onClose} inWizard={inWizard}

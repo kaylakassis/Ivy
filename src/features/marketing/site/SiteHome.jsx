@@ -620,7 +620,7 @@ export default function SiteHome() {
           <h2>One login. The whole business.</h2>
           <p className="section-sub">Every feature ships in the one plan. No tiers, no add-ons, no per-seat math.</p>
           <div className="feat-grid">
-            <div className="feat"><div className="icon">📅</div><h3>Online booking + calendar sync</h3><p>A public booking page clients use without logging in - services, packages, deposits, and automatic email + SMS reminders.</p></div>
+            <div className="feat"><div className="icon">📅</div><h3>Online booking</h3><p>A public booking page clients use without logging in - services, packages, deposits, and automatic email + SMS reminders.</p></div>
             <div className="feat"><div className="icon">🧾</div><h3>Branded invoices + recurring billing</h3><p>Invoices, quotes, card on file + auto-charges, and public pay links - straight to your own Stripe account.</p></div>
             <div className="feat"><div className="icon">👥</div><h3>Unlimited clients + pipeline</h3><p>Every client's bookings, invoices, documents, notes, and messages in one place. Import from CSV in minutes.</p></div>
             <div className="feat"><div className="icon">✍️</div><h3>Documents + e-signature</h3><p>Waivers, intakes, and agreements - built from templates or your own PDFs, auto-sent on booking, legally binding.</p></div>

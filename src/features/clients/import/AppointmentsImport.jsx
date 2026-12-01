@@ -240,8 +240,16 @@ export function IcsImport({ initialText, onDone }) {
 
 // ── Google Calendar ──────────────────────────────────────────────────
 
-export function GoogleImport({ onDone }) {
-  const [status, setStatus] = useState(null);      // { configured, connected }
+// Why connecting did not work, in plain words (the flag comes back from
+// Google by way of api/calendar/google/callback.js).
+function returnNote(flag) {
+  if (!flag || flag === 'connected') return null;
+  if (flag === 'denied') return 'Google Calendar was not connected, because access was not given. You can try again, or upload a calendar file instead.';
+  return 'Google Calendar could not be connected. Please try again, or upload a calendar file instead.';
+}
+
+export function GoogleImport({ onDone, returnFlag = null }) {
+  const [status, setStatus] = useState(null);      // { configured, connected, importOnly, copying, email, disconnectsAt }
   const [events, setEvents] = useState(null);
   const [edits, setEdits] = useState({});
   const [services, setServices] = useState([]);
@@ -279,10 +287,21 @@ export function GoogleImport({ onDone }) {
   const connect = async () => {
     setBusy(true); setErr(null);
     try {
-      const r = await api.get('/calendar/google/connect');
+      // For the import only: Ivy reads the calendar and never writes to it.
+      const r = await api.get('/calendar/google/connect?purpose=import');
       if (!r.url) throw new Error('Could not start connecting Google.');
       window.location.href = r.url;
     } catch (e) { setErr(e.message || 'Could not start connecting Google.'); setBusy(false); }
+  };
+
+  const disconnect = async () => {
+    setBusy(true); setErr(null);
+    try {
+      await api.post('/calendar/google/disconnect', {});
+      setEvents(null); setSelected(new Set());
+      setStatus((s) => ({ ...s, connected: false, importOnly: false, copying: false, email: null, disconnectsAt: null, justDisconnected: true }));
+    } catch (e) { setErr(e.message || 'Could not disconnect. Please try again.'); }
+    finally { setBusy(false); }
   };
 
   const rows = useMemo(() => (events || []).map((e) => {
@@ -337,11 +356,15 @@ export function GoogleImport({ onDone }) {
               style={{ width: '100%', justifyContent: 'center', padding: '12px 14px' }}>
               <Icons.Calendar size={15}/> {busy ? 'Opening Google…' : 'Connect Google Calendar'}
             </button>
-            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 10, lineHeight: 1.5 }}>
-              After connecting you land on your Calendar. Come back to Clients, Import, to pick your appointments.
+            <div data-google-import-promise style={{ fontSize: 12, color: 'var(--muted)', marginTop: 10, lineHeight: 1.5 }}>
+              Ivy only reads your calendar, to list your events for you to pick from. It does not add or change
+              anything in Google, and the connection ends by itself after 24 hours. After connecting you come
+              back to Ivy to pick your appointments.
             </div>
           </>
         )}
+        {status.justDisconnected && <Note style={{ marginTop: 12 }}>Google Calendar is disconnected.</Note>}
+        {!err && !status.justDisconnected && returnNote(returnFlag) && <Note tone="warn" style={{ marginTop: 12 }}>{returnNote(returnFlag)}</Note>}
         {err && <Note tone="err" style={{ marginTop: 12 }}>{err}</Note>}
       </>
     );
@@ -359,6 +382,23 @@ export function GoogleImport({ onDone }) {
         Your next 90 days from Google Calendar. Tick the client appointments, and fix a name or pick the
         service if Ivy guessed wrong. They stay on your Google Calendar too, without doubling up.
       </p>
+      {/* What the connection is, said on the screen, with the way to end it. */}
+      {status.copying ? (
+        <Note tone="warn" style={{ marginBottom: 12 }} data-google-import-connection="copying">
+          Your Google Calendar is connected{status.email ? ` (${status.email})` : ''}, and new and changed bookings in Ivy
+          are copied into its "Ivy Bookings" calendar.{' '}
+          <button type="button" className="btn btn-ghost" onClick={disconnect} disabled={busy}
+            style={{ padding: '0 2px', fontSize: 'inherit', color: 'var(--accent)', minHeight: 0 }}>Disconnect</button>
+        </Note>
+      ) : (
+        <Note style={{ marginBottom: 12 }} data-google-import-connection="import">
+          Connected{status.email ? ` to ${status.email}` : ''} for this import only. Ivy reads your calendar and never
+          adds or changes anything in it. The connection ends by itself
+          {status.disconnectsAt ? ` on ${new Date(status.disconnectsAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ' after 24 hours'}.{' '}
+          <button type="button" className="btn btn-ghost" onClick={disconnect} disabled={busy}
+            style={{ padding: '0 2px', fontSize: 'inherit', color: 'var(--accent)', minHeight: 0 }}>Disconnect now</button>
+        </Note>
+      )}
       <ReviewList rows={rows} selected={selected} setSelected={setSelected} editable services={services} onEdit={onEdit}/>
       {selected.size > GOOGLE_MAX && (
         <Note tone="warn" style={{ marginTop: 10 }}>You can add up to {GOOGLE_MAX} at a time. The first {GOOGLE_MAX} go in now.</Note>

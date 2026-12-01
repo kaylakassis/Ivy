@@ -1210,7 +1210,7 @@ CALENDAR (sidebar → "Calendar")
 - Set your GENERAL weekly hours / time off (the hours that apply to ALL services): Calendar → "Availability" button → toggle days, set hours, add specific blocked dates. (To restrict a SINGLE service to narrower hours, that lives under Money → What I sell → Services - see the Money section.)
 - Add staff or team members: Calendar → "Staff" button → "+ Add staff".
 - Locations / rooms: Calendar → "Locations" button.
-- Sync to Google Calendar: Calendar → "Sync" button → Connect Google.
+- Syncing with Google Calendar, Apple Calendar or Outlook: not available right now. There is no "Sync" button, so never send anyone to one, and do not say a sync is coming on any date. What does exist: clients can add each booking to their own calendar from the confirmation email, and an owner can bring appointments over from another calendar once (Clients → Import).
 - Get your public booking link / embed code: Calendar → "Share" button → copy URL or embed snippet.
 - Block off a date: Calendar → click an empty day → "Block this day".
 - Edit a specific booking: Calendar → click the booking on the grid → drawer opens.

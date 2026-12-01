@@ -96,7 +96,7 @@ export default function SiteFeatures() {
             <h2>Your calendar fills itself.</h2>
             <p className="section-sub">Share one link. Clients book around your real availability - no login, no back-and-forth - and reminders go out automatically so no-shows stop happening.</p>
             <ul className="checks">
-              <li><b>Online booking + calendar sync</b> - a public page at your own link, embeddable anywhere</li>
+              <li><b>Online booking</b> - a public page at your own link, embeddable anywhere</li>
               <li><b>Services, packages &amp; capacity</b> with per-weekday availability and blocked time</li>
               <li><b>Deposits, intake forms &amp; signatures</b> collected in the booking flow itself</li>
               <li><b>Automated reminders</b> by email and SMS: 1 day, 8 hours and 1 hour before by default, or whenever you choose</li>

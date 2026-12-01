@@ -31,14 +31,15 @@ import { usePullRefresh } from '../../lib/pullRefresh.js';
 import { isNative } from '../../lib/platform.js';
 import { useOffline, useSnapshot } from '../../lib/useOffline.js';
 import OfflineCalendar from '../../components/offline/OfflineCalendar.jsx';
+import GoogleCopyNotice from './GoogleCopyNotice.jsx';
+import { CALENDAR_SYNC_ENABLED } from '../../lib/calendarSync.js';
 
 const VIEW_KEY = 'Ivy:calendar:view';
 
 // Calendar sync (Google + iCal) is TABLED for now - we want owners using the
 // Ivy calendar as the source of truth. The drawer, endpoints, and adapter
-// code are all kept intact; this flag just hides the entry points. Flip to
-// true to bring the feature back.
-const CALENDAR_SYNC_ENABLED = false;
+// code are all kept intact; the switch (src/lib/calendarSync.js, with its
+// twin for the server in api/_lib/calendarSync.js) hides the entry points.
 
 export default function Calendar() {
   const { isMobile, isTablet } = useViewport();
@@ -321,6 +322,7 @@ export default function Calendar() {
   return (
     <div className="page-pad" style={{ paddingTop: isMobile ? 12 : 20 }}>
       <DepositReviews/>
+      <GoogleCopyNotice/>
       {/* Toolbar */}
       {isMobile ? (
         // MOBILE: stacked rows so the controls don't overflow.

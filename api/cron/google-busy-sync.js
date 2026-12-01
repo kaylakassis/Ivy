@@ -10,6 +10,7 @@
 // - one workspace's bad token never breaks sync for everyone else.
 import { sql } from '../_lib/db.js';
 import { pullBusyTimes } from '../_lib/googleSync.js';
+import { expireImportConnections } from '../_lib/googleConnection.js';
 import { methodNotAllowed, ok, serverError, unauthorized } from '../_lib/json.js';
 import { cronAuthorized } from '../_lib/cronAuth.js';
 import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
@@ -33,6 +34,12 @@ async function handler(req, res) {
 
   try {
     await ensureSchemaApplied();
+
+    // Connections made only for the appointment import end after a day.
+    const importsDropped = await expireImportConnections().catch((e) => {
+      console.warn('[cron/google-busy-sync] could not drop import connections:', e?.message);
+      return 0;
+    });
 
     // Deadline-bounded, LEAST-RECENTLY-SYNCED-first loop. Ordering by the
     // per-workspace progress stamp (google_inbound_last_sync_at, written
@@ -84,7 +91,7 @@ async function handler(req, res) {
     }, { budgetMs: BUDGET_MS });
 
     const terminatedBy = terminationReason({ emptied, hitCap: false });
-    return ok(res, { ran, terminatedBy, results });
+    return ok(res, { ran, terminatedBy, importsDropped, results });
   } catch (err) {
     return serverError(res, err);
   }
