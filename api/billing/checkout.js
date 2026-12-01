@@ -15,7 +15,7 @@
 // session back, a different offer expires the old one (one payable checkout
 // per workspace), and creates carry a short-window idempotency key.
 import { sql } from '../_lib/db.js';
-import { requireUser, ensureWorkspace } from '../_lib/auth.js';
+import { requireUser, ensureWorkspace, isNativeClient } from '../_lib/auth.js';
 import { isOnRiskHold, holdForbidden } from '../_lib/riskHold.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { readBody } from '../_lib/body.js';
@@ -167,7 +167,12 @@ export default async function handler(req, res) {
     const couponId = winbackCoupon ?? waitlistCoupon;
 
     const trialDays = eligibleForTrial ? TRIAL_DAYS : undefined;
-    const offerKey = `${plan}:${trialDays || 0}:${couponId || '-'}`;
+    // A checkout started from the iPhone app opens in the phone's browser,
+    // where the person is not signed in to Ivy. It comes back to a small
+    // page that sends them into the app again (src/features/billing/
+    // AppReturnPage.jsx) instead of the web app's own start page.
+    const toApp = body?.returnTo === 'app' && isNativeClient(req);
+    const offerKey = `${plan}:${trialDays || 0}:${couponId || '-'}${toApp ? ':app' : ''}`;
 
     // Double click, second tab, retry: hand back the session already open
     // for this exact offer instead of making another one.
@@ -209,8 +214,8 @@ export default async function handler(req, res) {
       customerId,
       customerEmail: null,
       workspaceId,
-      successUrl: `${base}/?subscribed=1&session_id={CHECKOUT_SESSION_ID}`,
-      cancelUrl:  `${base}/?subscribed=cancelled`,
+      successUrl: toApp ? `${base}/app-return?status=subscribed` : `${base}/?subscribed=1&session_id={CHECKOUT_SESSION_ID}`,
+      cancelUrl:  toApp ? `${base}/app-return?status=cancelled` : `${base}/?subscribed=cancelled`,
       couponId,
       // First-timers start a card-on-file free trial; winback (already-trialed)
       // and returning users go straight to a paid subscription.

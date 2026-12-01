@@ -23,6 +23,8 @@ import { hideableNav } from '../../lib/nav.js';
 import ExitInterviewForm from '../../components/ExitInterviewForm.jsx';
 import { useIntervalWhenVisible } from '../../lib/useIntervalWhenVisible.js';
 import { TRIAL_DAYS, IVY_PRICE } from '../../lib/pricing.js';
+import { useIosCheckout, openWebCheckout } from '../../lib/iosCheckout.js';
+import { openInSystemBrowser } from '../../lib/native.js';
 import { FLAGS } from '../../lib/featureFlags.js';
 import {
   pushSupported, permissionState, getSubscription,
@@ -618,6 +620,7 @@ function AutoRenewalDisclosureModal({ onCancel, onConfirm, busy }) {
 // users it renders nothing (no business workspace to subscribe).
 function SubscriptionCard() {
   const { ctx, refresh } = useUserContext();
+  const iosPay = useIosCheckout(ctx);
   const [busy, setBusy] = useState(false);
   const [err, setErr]   = useState(null);
   // CA SB-313 + FTC ROSCA: auto-renewal terms must be disclosed
@@ -635,6 +638,8 @@ function SubscriptionCard() {
     try {
       const r = await api.post('/billing/portal', {});
       if (!r.url) throw new Error('No portal URL returned');
+      // iPhone app: managing a plan bought on the web happens on the web.
+      if (isNative() && isIos()) { openInSystemBrowser(r.url); setBusy(false); return; }
       window.location.href = r.url;
     } catch (e) {
       setErr(e.message || 'Could not open billing portal');
@@ -670,6 +675,15 @@ function SubscriptionCard() {
   const confirmSubscribe = async () => {
     setBusy(true); setErr(null);
     try {
+      // iPhone app: the checkout opens in the phone's browser, out of the
+      // app, and comes back to the app when it is done.
+      if (isNative() && isIos()) {
+        const r = await openWebCheckout({ plan: 'monthly' });
+        if (!r.url && !r.trialStarted) throw new Error('No checkout URL returned');
+        setBusy(false); setConfirmingSubscribe(false);
+        if (r.trialStarted) await refresh?.();
+        return;
+      }
       const r = await api.post('/billing/checkout', { shown: 'account-confirm' });
       if (!r.url) throw new Error('No checkout URL returned');
       window.location.href = r.url;
@@ -764,7 +778,9 @@ function SubscriptionCard() {
         )}
         {/* Also during a trial with no card on file: this is where that owner
             subscribes (the "trial ends soon" banner sends them here). */}
-        {(!sub.isActive || (sub.status === 'trialing' && !sub.trialHasCard)) && (
+        {/* iPhone app: this button starts Ivy's web checkout, so it shows only
+            where that is offered; Apple's purchase lives on the paywall. */}
+        {(!sub.isActive || (sub.status === 'trialing' && !sub.trialHasCard)) && (!(isNative() && isIos()) || iosPay.web) && (
           <button className="btn btn-primary" onClick={subscribeNow} disabled={busy} data-plan-subscribe>
             {busy ? 'Redirecting…' : (sub.status === 'cancelled' ? 'Resubscribe' : 'Subscribe')} <Icons.Arrow size={12} sw={2}/>
           </button>

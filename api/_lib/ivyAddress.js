@@ -21,7 +21,7 @@ const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 // with the routes in src/App.jsx and the rewrites in vercel.json;
 // tests/ivy-address.test.mjs fails when one is missing.
 export const RESERVED_NAMES = [
-  'about', 'accessibility', 'account', 'account-recover', 'admin', 'api', 'app', 'assets', 'automation',
+  'about', 'accessibility', 'account', 'account-recover', 'admin', 'api', 'app', 'app-return', 'assets', 'automation',
   'badges',
   'billing', 'blog', 'book', 'calendar', 'campaigns', 'clients', 'compare', 'connected', 'contact', 'copyright',
   'dashboard', 'do-not-sell', 'documents', 'embed', 'exit', 'features', 'finance', 'fonts', 'for', 'forgot-password',

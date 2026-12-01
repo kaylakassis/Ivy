@@ -32,6 +32,7 @@ import { getIapOfferings, purchaseIapPackage, restoreIapPurchases, identifyIapUs
 import { IVY_PRICE, STACK_TOTAL, IVY_PRICE_ANNUAL, ANNUAL_CYCLE_EQUIV, ANNUAL_SAVINGS_PCT, TRIAL_DAYS, MONTHLY_STACK_SAVINGS } from '../../lib/pricing.js';
 
 import NotABusiness from '../../components/NotABusiness.jsx';
+import { useIosCheckout, openWebCheckout, confirmWebCheckout } from '../../lib/iosCheckout.js';
 // Real, truthful conversion proof - mirrors the marketing pricing page.
 // We deliberately do NOT fabricate star ratings or user counts (Ivy
 // has no review corpus to quote); the stack-replacement savings is a
@@ -71,6 +72,13 @@ export default function Paywall({ ctx, onRefresh }) {
   // Phones (and short windows): tighter spacing, no hero icon, and the
   // buy button pinned below the scroll so the card never fills the screen.
   const compact = useCompact();
+  // iPhone app: Ivy's web checkout (in the phone's browser) first, Apple's
+  // in-app purchase second, as the server allows (src/lib/iosCheckout.js).
+  const iosPay = useIosCheckout(ctx);
+  // True once a web checkout has been opened from the app: when the person
+  // comes back, the app checks whether it went through.
+  const [awaitingWeb, setAwaitingWeb] = useState(false);
+  const checkingWeb = useRef(false);
   const [busy, setBusy]   = useState(null); // 'trial' | 'subscribe' | 'portal' | 'logout' | 'syncing' | null
   const [err, setErr]     = useState(null);
   // Set when checkout was refused because a plan already exists: the error
@@ -168,7 +176,43 @@ export default function Paywall({ ctx, onRefresh }) {
       .catch(() => { /* no offer is a fine outcome - fall back to the plain banner */ });
   }, [cancelled]);
 
-  const subscribe = async () => {
+  // Back from the browser: ask the server whether the checkout this
+  // business last started has gone through, then give the webhook a moment.
+  const checkWebCheckout = async () => {
+    if (checkingWeb.current) return;
+    checkingWeb.current = true;
+    setBusy('syncing'); setErr(null); setNote(null);
+    try {
+      await confirmWebCheckout();
+      let active = false;
+      for (let i = 0; i < 5 && !active; i++) {
+        const me = await api.get('/me').catch(() => null);
+        if (me?.subscription?.isActive) active = true;
+        else await new Promise((r) => setTimeout(r, 1000));
+      }
+      await onRefresh?.();
+      if (!active) setNote('We have not seen a finished checkout yet. If you completed it in your browser, give it a moment and tap "I finished checkout".');
+    } finally {
+      setBusy(null);
+      checkingWeb.current = false;
+    }
+  };
+  const checkWebRef = useRef(checkWebCheckout);
+  checkWebRef.current = checkWebCheckout;
+  useEffect(() => {
+    if (!awaitingWeb) return undefined;
+    let handle = null; let live = true;
+    const onVisible = () => { if (document.visibilityState === 'visible') checkWebRef.current(); };
+    document.addEventListener('visibilitychange', onVisible);
+    import('@capacitor/app')
+      .then(({ App }) => App.addListener('appStateChange', (s) => { if (s?.isActive) checkWebRef.current(); }))
+      .then((h) => { if (live) handle = h; else h?.remove?.(); })
+      .catch(() => {});
+    return () => { live = false; document.removeEventListener('visibilitychange', onVisible); handle?.remove?.(); };
+  }, [awaitingWeb]);
+
+  // `via` is 'apple' only from the "Or subscribe with Apple" link.
+  const subscribe = async (via) => {
     setBusy('subscribe'); setErr(null); setNote(null); setManageHint(null);
     // iOS in-app purchase branch. Apple requires that subscriptions sold
     // INSIDE the app go through StoreKit - we can't redirect to a Stripe
@@ -178,7 +222,12 @@ export default function Paywall({ ctx, onRefresh }) {
     // (/api/billing/revenuecat-webhook) flips subscription_status to
     // 'active', and we poll /api/me to pick up the change - same
     // pattern as Stripe post-checkout.
-    if (isIos()) {
+    //
+    // Where the server allows it (the United States App Store), the main
+    // button instead opens Ivy's own checkout in the phone's browser, out
+    // of the app, and this branch is only reached from "Or subscribe with
+    // Apple" or when the web checkout is not offered.
+    if (isIos() && !(iosPay.web && via !== 'apple')) {
       try {
         // Tie the RC customer to this workspace BEFORE buying so the
         // resulting webhook carries our workspace id as app_user_id.
@@ -228,7 +277,8 @@ export default function Paywall({ ctx, onRefresh }) {
       // winback is a monthly-only offer (checkout.js scopes the coupon to
       // monthly), so the toggle is hidden while it's showing - `plan`
       // stays 'monthly' in that case.
-      const r = await api.post('/billing/checkout', { plan, shown: 'paywall' });
+      const fromApp = isIos();
+      const r = fromApp ? await openWebCheckout({ plan }) : await api.post('/billing/checkout', { plan, shown: 'paywall' });
       // Fallback path: Stripe isn't configured yet on the server, so
       // checkout.js granted a no-card trial instead of returning a Stripe
       // URL. Refresh the context so the paywall closes and the user lands
@@ -239,6 +289,14 @@ export default function Paywall({ ctx, onRefresh }) {
         return;
       }
       if (!r.url) throw new Error('No checkout URL returned');
+      if (fromApp) {
+        // The checkout is now open in the phone's browser. Wait here; the
+        // app checks by itself when the person comes back.
+        setAwaitingWeb(true);
+        setBusy(null);
+        setNote('Finish checkout in your browser, then come back to Ivy. It opens up on its own.');
+        return;
+      }
       window.location.href = r.url;
     } catch (e) {
       setErr(e.message || 'Could not start checkout');
@@ -581,14 +639,15 @@ export default function Paywall({ ctx, onRefresh }) {
                     Terms of Service and Privacy Policy. */}
                 <div style={{ marginTop: compact ? 6 : 8, fontSize: compact ? 11 : 11.5, color: 'var(--muted)', lineHeight: 1.45 }}>
                   Auto-renews {plan === 'annual' ? 'every year' : 'every week'} until cancelled. Cancel any time in
-                  {isNative() && isIos() ? ' your Apple ID subscriptions' : ' Account'}. By subscribing you agree to the{' '}
+                  {isNative() && isIos() && !iosPay.web ? ' your Apple ID subscriptions' : ' Account'}. By subscribing you agree to the{' '}
                   <a href="/terms" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>Terms of Service</a> and{' '}
                   <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>Privacy Policy</a>.
                   {/* A free trial with a card: say the day the card is charged. */}
-                  {canTrial && !winback && !(isNative() && isIos()) && (
+                  {canTrial && !winback && (!(isNative() && isIos()) || iosPay.web) && (
                     <span data-first-charge>{' '}Your card is charged on {new Date(Date.now() + TRIAL_DAYS * 864e5).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })} unless you cancel before then.</span>
                   )}
                   {!(isNative() && isIos()) && ' Have a promo code? You can enter it on the checkout page.'}
+                  {isNative() && isIos() && iosPay.web && <span data-web-checkout-note>{' '}Checkout opens in your browser, outside the app.</span>}
                 </div>
               </div>
 
@@ -677,7 +736,7 @@ export default function Paywall({ ctx, onRefresh }) {
                   {/* Card-backed trial: this starts the free trial AND collects
                       the card (Stripe trial-with-card on web, Apple intro offer
                       on iOS) via the same commit flow as a paid subscribe. */}
-                  <button onClick={subscribe} disabled={busy != null}
+                  <button onClick={subscribe} disabled={busy != null || !iosPay.ready}
                     className="btn btn-primary"
                     style={{ justifyContent: 'center', padding: compact ? '12px 16px' : '14px 16px', fontSize: 15 }}>
                     {busy ? 'Starting…' : `Start ${TRIAL_DAYS}-day free trial`}
@@ -685,13 +744,28 @@ export default function Paywall({ ctx, onRefresh }) {
                   </button>
                 </div>
               ) : (
-                <button onClick={subscribe} disabled={busy != null}
+                <button onClick={subscribe} disabled={busy != null || !iosPay.ready}
                   className="btn btn-primary"
                   style={{ justifyContent: 'center', padding: compact ? '12px 16px' : '14px 16px', fontSize: 15 }}>
                   {busy === 'subscribe' ? 'Redirecting…'
                     : winback ? `Claim ${winback.percentOff}% off - $${(IVY_PRICE * (1 - winback.percentOff / 100)).toFixed(2)}/week`
                     : `Subscribe - ${priceLabel}`}
                   {busy !== 'subscribe' && <Icons.Arrow size={14} sw={2.2}/>}
+                </button>
+              )}
+
+              {/* iPhone app, web checkout offered: what to do after paying
+                  in the browser, and Apple's own purchase as the other way. */}
+              {awaitingWeb && (
+                <button type="button" onClick={checkWebCheckout} disabled={busy != null} data-web-checkout-check
+                  className="btn btn-outline" style={{ justifyContent: 'center', padding: '10px 14px', fontSize: 13.5 }}>
+                  I finished checkout
+                </button>
+              )}
+              {isIos() && iosPay.web && iosPay.apple && (
+                <button type="button" onClick={() => subscribe('apple')} disabled={busy != null} data-apple-option
+                  className="btn btn-ghost" style={{ justifyContent: 'center', padding: '4px 8px', fontSize: 12.5, color: 'var(--muted)' }}>
+                  Or subscribe with Apple
                 </button>
               )}
 

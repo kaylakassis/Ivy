@@ -12,6 +12,7 @@ import { hasPendingCompInvite } from '../_lib/signupPerks.js';
 import { usedNavFor } from '../_lib/navUsage.js';
 import { exitInterviewState } from '../_lib/exitInterview.js';
 import { ivyAddressFor } from '../_lib/ivyAddress.js';
+import { iosCheckout as iosCheckoutSettings } from '../_lib/iosCheckout.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
@@ -61,19 +62,22 @@ export default async function handler(req, res) {
     // The business's own Ivy address, joinivy.ai/<name>, when it has one
     // that really leads to it (api/_lib/ivyAddress.js). Additive.
     const ivyAddress = ctx.owns?.id ? await ivyAddressFor(ctx.owns.id) : null;
+    // How the iPhone app may sell Ivy's plan right now (api/_lib/iosCheckout.js).
+    // Additive; older app builds ignore it and keep using Apple's purchase.
+    const iosCheckout = iosCheckoutSettings();
     const exitInterview = ctx.owns?.id
       ? await exitInterviewState(ctx.owns.id).then((s) => ({ due: s.due, kind: s.kind, answered: s.answered })).catch(() => ({ due: false, kind: null, answered: false }))
       : { due: false, kind: null, answered: false };
 
     if (!ctx.isClient) {
       // Owner-only - return context with empty summary.
-      return ok(res, { ...ctx, usedNav, exitInterview, ivyAddress, onboardingAnswersMissing, pendingCompInvite, summary: emptySummary() });
+      return ok(res, { ...ctx, usedNav, exitInterview, ivyAddress, iosCheckout, onboardingAnswersMissing, pendingCompInvite, summary: emptySummary() });
     }
 
     const myIds = ids(ctx.memberships);
     // Use ARRAY[$1...] style via sql.query so we can pass an array param.
     const summary = await loadSummary(myIds);
-    return ok(res, { ...ctx, usedNav, exitInterview, ivyAddress, onboardingAnswersMissing, pendingCompInvite, summary });
+    return ok(res, { ...ctx, usedNav, exitInterview, ivyAddress, iosCheckout, onboardingAnswersMissing, pendingCompInvite, summary });
   } catch (err) {
     return serverError(res, err);
   }

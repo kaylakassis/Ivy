@@ -153,6 +153,7 @@ const PublicSite    = lazyRoute(() => import('./features/website/PublicSite.jsx'
 const EmbedContact  = lazyRoute(() => import('./features/embed/EmbedContact.jsx'));
 const SignPage      = lazyRoute(() => import('./features/documents/SignPage.jsx'));
 const ConnectedPage = lazyRoute(() => import('./features/finance/ConnectedPage.jsx'));
+const AppReturnPage = lazyRoute(() => import('./features/billing/AppReturnPage.jsx'));
 const PublicInvoice = lazyRoute(() => import('./features/finance/PublicInvoice.jsx'));
 const PublicQuote   = lazyRoute(() => import('./features/finance/PublicQuote.jsx'));
 const ReviewPage    = lazyRoute(() => import('./features/reviews/ReviewPage.jsx'));
@@ -460,6 +461,7 @@ export default function App() {
         {/* Payment-processor return page for the phone flow (public; Safari
             has no session when the processor sends the owner back). */}
         <Route path="/connected"       element={<ConnectedPage />} />
+        <Route path="/app-return"      element={<AppReturnPage />} />
         <Route path="/invoice/:token"  element={<PublicInvoice />} />
         <Route path="/quote/:token"    element={<PublicQuote />} />
         <Route path="/review/:token"   element={<ReviewPage />} />

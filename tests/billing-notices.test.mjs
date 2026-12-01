@@ -164,12 +164,12 @@ async function main() {
 
   console.log('\n[7] the app\'s own screens');
   const paywall = read('src/features/billing/Paywall.jsx');
-  assert(/data-first-charge>\{' '\}Your card is charged on \{new Date\(Date\.now\(\) \+ TRIAL_DAYS \* 864e5\)/.test(paywall) && /canTrial && !winback && !\(isNative\(\) && isIos\(\)\)/.test(paywall), 'the paywall names the day the card is charged when a free trial is offered on the web');
+  assert(/data-first-charge>\{' '\}Your card is charged on \{new Date\(Date\.now\(\) \+ TRIAL_DAYS \* 864e5\)/.test(paywall) && /canTrial && !winback && \(!\(isNative\(\) && isIos\(\)\) \|\| iosPay\.web\)/.test(paywall), 'the paywall names the day the card is charged when a free trial is offered on the web');
   const account = read('src/features/account/AccountPage.jsx');
   assert(/Ivy Weekly is \$\{IVY_PRICE\} every week/.test(account) && /until you cancel/.test(account) && /Cancel before that date and you are not charged/.test(account) && !/monthly or annual/.test(account), 'the confirmation before checkout gives the price, the period, the trial and how to avoid a charge');
   assert(/sub\.status === 'trialing' && sub\.trialHasCard && sub\.cancelAtPeriodEnd/.test(account) && /your card is charged and the plan renews by itself until you cancel/.test(account) && /sub\.stripeCustomerId \|\| sub\.trialHasCard \|\|/.test(account),
     'the Plan page tells a card trial about the charge and always shows the way to cancel');
-  assert(/\(!sub\.isActive \|\| \(sub\.status === 'trialing' && !sub\.trialHasCard\)\) && \(\s*<button className="btn btn-primary" onClick=\{subscribeNow\}/.test(account), 'an owner on a trial with no card finds the Subscribe button on the Plan page the banner sends them to');
+  assert(/\(!sub\.isActive \|\| \(sub\.status === 'trialing' && !sub\.trialHasCard\)\) && \(!\(isNative\(\) && isIos\(\)\) \|\| iosPay\.web\) && \(\s*<button className="btn btn-primary" onClick=\{subscribeNow\}/.test(account), 'an owner on a trial with no card finds the Subscribe button on the Plan page the banner sends them to');
   assert(/sub\.trialHasCard/.test(banner) && /Your card is then charged and your plan renews by itself until you cancel/.test(banner) && /Renewal is off, so you will not be charged/.test(banner), 'so does the "trial ends soon" banner');
   const portal = read('api/_lib/clientPortal.js');
   assert(/trialHasCard: trialActive \? !!\(row\.stripe_subscription_id \|\| row\.subscription_source === 'apple'\) : false/.test(portal) && /w\.stripe_customer_id, w\.stripe_subscription_id,/.test(portal), 'the server tells the app which kind of trial it is');

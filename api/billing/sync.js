@@ -20,6 +20,7 @@ import { badRequest, methodNotAllowed, ok, serverError } from '../_lib/json.js';
 import { loadBillingRow, classifyIncomingStripeSub, recordTrialClaimForWorkspace } from '../_lib/billingGuard.js';
 
 const PAYING_STATUSES = new Set(['active', 'past_due']);
+const LIVE_AFTER_CHECKOUT = new Set(['trialing', 'active', 'past_due']);
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
@@ -33,7 +34,17 @@ export default async function handler(req, res) {
     const workspaceId = await ensureWorkspace(user.id);
 
     const body = await readBody(req);
-    const sessionId = body.sessionId ? String(body.sessionId) : null;
+    let sessionId = body.sessionId ? String(body.sessionId) : null;
+    let viaLatest = false;
+    // The iPhone app finishes checkout in the phone's browser and never
+    // sees the session id, so it asks about "the checkout I last started".
+    // That id is the one this workspace's own checkout call stored.
+    if (!sessionId && body.latestCheckout === true) {
+      const last = await sql`SELECT billing_checkout_session_id FROM workspaces WHERE id = ${workspaceId}`;
+      sessionId = last.rows[0]?.billing_checkout_session_id || null;
+      viaLatest = !!sessionId;
+      if (!sessionId) return ok(res, { synced: false, reason: 'no checkout started' });
+    }
 
     let customerId = null;
     let subscription = null;
@@ -50,6 +61,14 @@ export default async function handler(req, res) {
       subscription = typeof session.subscription === 'object'
         ? session.subscription
         : (session.subscription ? await fetchSubscription({ secretKey, subscriptionId: session.subscription }) : null);
+      // "The checkout I last started" may be one that was abandoned, or an
+      // old one whose plan has since ended. Only a checkout that completed
+      // and whose plan is live right now may change anything: otherwise a
+      // stale web checkout could overwrite a plan the owner is paying for
+      // another way (an Apple subscription, say).
+      if (viaLatest && !(session.status === 'complete' && subscription && LIVE_AFTER_CHECKOUT.has(subscription.status))) {
+        return ok(res, { synced: false, reason: 'checkout not finished' });
+      }
     } else {
       // No session id supplied - fall back to the workspace's stored
       // subscription id and re-fetch it.

@@ -11,6 +11,19 @@
 import { isNative, isIos } from './platform.js';
 
 let started = false;
+// The web view's own window.open, kept from before it is wrapped below. On
+// the iPhone it hands an outside address to the system, which opens it in
+// the phone's browser.
+
+// Open an address in the phone's own browser, leaving the app (not in the
+// in-app sheet). Used for Ivy's web checkout, which must run outside the app.
+// In the app, sending the web view itself to an outside address is what makes
+// the phone hand that address to its browser; the app stays on its screen.
+// (A window.open here would come after waiting on the server, and a pop-up
+// opened that late is silently blocked.)
+export function openInSystemBrowser(url) {
+  window.location.href = url;
+}
 
 // Hosts that should leave Ivy entirely (their own apps handle them).
 // maps.apple.com: a client's address opens in the Maps app (directions,

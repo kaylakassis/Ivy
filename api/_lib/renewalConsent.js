@@ -15,7 +15,7 @@ import { getClientIp } from './rate-limit.js';
 // Bump when the wording on the subscribe screens changes in substance.
 export const RENEWAL_TERMS_VERSION = '2026-11-24';
 
-const SCREENS = new Set(['paywall', 'account-confirm']);
+const SCREENS = new Set(['paywall', 'account-confirm', 'ios-paywall']);
 
 export function renewalConsentVersion({ plan, trialDays, shown }) {
   const screen = SCREENS.has(String(shown || '')) ? String(shown) : 'not-stated';

@@ -18,6 +18,7 @@ Disallow: /invoice/
 Disallow: /quote/
 Disallow: /review/
 Disallow: /exit/
+Disallow: /app-return
 Disallow: /p/
 
 # AI assistants and AI search: welcome on the public pages, same limits.
@@ -40,6 +41,7 @@ Disallow: /invoice/
 Disallow: /quote/
 Disallow: /review/
 Disallow: /exit/
+Disallow: /app-return
 Disallow: /p/
 
 Sitemap: https://www.joinivy.ai/sitemap.xml

@@ -256,6 +256,22 @@ export async function onIapCustomerInfoChange(cb) {
   }
 }
 
+// Which country's App Store this phone uses, as StoreKit reports it
+// ('USA'), or null when it cannot be read (an older SDK, the simulator, no
+// App Store account). The paywall treats null as "not the United States".
+export async function getIapStorefront() {
+  if (!iapAvailable()) return null;
+  if (!(await initIAP())) return null;
+  try {
+    const { Purchases: P } = await purchases();
+    const s = await P.getStorefront();
+    const code = s?.countryCode || s?.storefront?.countryCode || null;
+    return code ? String(code).toUpperCase() : null;
+  } catch {
+    return null;
+  }
+}
+
 // The current offering's packages, normalized for the paywall.
 // Empty array on any failure - the paywall falls back to its plain state.
 export async function getIapOfferings() {
