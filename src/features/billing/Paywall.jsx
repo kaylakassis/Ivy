@@ -48,6 +48,14 @@ const PERKS = [
   'Client messaging, all in one inbox',
   'Your own website and booking page at joinivy.ai/yourbusiness',
 ];
+// The phone card shows these three lines so the whole offer, the price and
+// the button fit on one screen. Every item is in the full list above, which
+// is one tap away ("See everything included").
+const PERKS_SHORT = [
+  'Unlimited clients, bookings and invoices',
+  'Ivy AI assistant, website and booking page',
+  'Documents, e-signatures and client messaging',
+];
 
 function useCompact() {
   const q = () => (typeof window !== 'undefined') && (window.innerWidth <= 480 || window.innerHeight <= 760);
@@ -67,6 +75,8 @@ function fmtLongDate(d) {
 export default function Paywall({ ctx, onRefresh }) {
   const { signOut } = useAuth();
   const [whyOpen, setWhyOpen] = useState(false);
+  // Phone card: the full feature list, opened from "See everything included".
+  const [allPerks, setAllPerks] = useState(false);
   const [whyDone, setWhyDone] = useState(false);
   const sub = ctx?.subscription || null;
   // Phones (and short windows): tighter spacing, no hero icon, and the
@@ -435,7 +445,7 @@ export default function Paywall({ ctx, onRefresh }) {
       background: 'rgba(10, 12, 8, 0.62)',
       backdropFilter: 'blur(8px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: compact ? 'calc(env(safe-area-inset-top, 0px) + 10px) 12px calc(env(safe-area-inset-bottom, 0px) + 10px)' : 16,
+      padding: compact ? 'calc(env(safe-area-inset-top, 0px) + 14px) 16px calc(env(safe-area-inset-bottom, 0px) + 14px)' : 16,
     }}>
       {/* Opened from "Not subscribing? Tell us why" below. */}
       {whyOpen && (
@@ -456,7 +466,7 @@ export default function Paywall({ ctx, onRefresh }) {
             over a colored band) but uses Ivy's accent tint, so it
             reads on-brand in both Calm + Bold themes. */}
         <div style={{
-          padding: compact ? '16px 18px 14px' : '26px 28px 22px',
+          padding: compact ? '14px 18px 12px' : '26px 28px 22px',
           background: 'linear-gradient(160deg, var(--accent-soft), var(--accent-tint))',
           borderBottom: '1px solid var(--border)',
           textAlign: 'center',
@@ -469,7 +479,7 @@ export default function Paywall({ ctx, onRefresh }) {
           }}><Icons.Trending size={24}/></div>}
           <h2 id="paywall-title" style={{
             margin: 0, fontFamily: 'var(--font-display)', fontWeight: 500,
-            fontSize: compact ? 21 : 25, lineHeight: 1.15, letterSpacing: '-0.02em', color: 'var(--fg)',
+            fontSize: compact ? 20 : 25, lineHeight: 1.15, letterSpacing: '-0.02em', color: 'var(--fg)',
           }}>{heading}</h2>
           {!syncing && !compact && (
             <p style={{ margin: '8px auto 0', maxWidth: 320, color: 'var(--fg-2)', fontSize: 13.5, lineHeight: 1.5 }}>
@@ -514,7 +524,7 @@ export default function Paywall({ ctx, onRefresh }) {
 
         {/* ─── BODY (the whole card scrolls if the viewport is short) ── */}
         <div style={{
-          padding: compact ? '14px 16px 12px' : '20px 24px 22px',
+          padding: compact ? '12px 16px 6px' : '20px 24px 22px',
           display: 'flex', flexDirection: 'column', gap: compact ? 10 : 14,
           flex: '0 0 auto',
         }}>
@@ -529,7 +539,7 @@ export default function Paywall({ ctx, onRefresh }) {
             <>
               {/* Truthful savings proof - the refs' "social proof / save
                   X%" slot, filled with a claim we can stand behind. */}
-              {MONTHLY_SAVINGS > 0 && (
+              {MONTHLY_SAVINGS > 0 && (!compact || allPerks) && (
                 <div style={{
                   display: 'flex', alignItems: 'center', gap: 8,
                   padding: '9px 12px', borderRadius: 10,
@@ -550,7 +560,7 @@ export default function Paywall({ ctx, onRefresh }) {
                 display: 'flex', flexDirection: 'column', gap: compact ? 6 : 9,
                 fontSize: compact ? 13 : 13.5, color: 'var(--fg-2)', lineHeight: 1.35,
               }}>
-                {PERKS.map((p) => (
+                {(compact && !allPerks ? PERKS_SHORT : PERKS).map((p) => (
                   <li key={p} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <span style={{
                       flex: '0 0 auto', width: 18, height: 18, borderRadius: 99,
@@ -563,6 +573,12 @@ export default function Paywall({ ctx, onRefresh }) {
                   </li>
                 ))}
               </ul>
+              {compact && (
+                <button type="button" onClick={() => setAllPerks((v) => !v)} aria-expanded={allPerks} data-paywall-all-perks
+                  className="btn btn-ghost" style={{ alignSelf: 'flex-start', padding: '0 0 0 28px', margin: '-6px 0 -4px', fontSize: 12.5, color: 'var(--accent)', minHeight: 32 }}>
+                  {allPerks ? 'Show less' : 'See everything included'}
+                </button>
+              )}
 
               {/* ─── BILLING PERIOD TOGGLE ───────────────────────────
                   Every week (honest default) vs Annual (highlighted LTV
@@ -605,27 +621,31 @@ export default function Paywall({ ctx, onRefresh }) {
               {/* ─── PLAN CARD (highlighted "best offer" style) ──────
                   Reflects the selected billing period. The badge + accent
                   border match the refs' featured-plan treatment. */}
-              <div style={{
+              <div data-plan-terms style={compact ? { marginTop: 0 } : {
                 position: 'relative', marginTop: 2,
-                padding: compact ? '13px 14px 11px' : '16px 16px 14px', borderRadius: 14,
+                padding: '16px 16px 14px', borderRadius: 14,
                 border: '2px solid var(--accent)', background: 'var(--surface)',
               }}>
-                <div style={{
+                {/* On a phone the two plan buttons above already carry the
+                    name and price, so the box, the badge and the repeated
+                    price row are left out and the card fits on one screen.
+                    The wording below is the same everywhere. */}
+                {!compact && <div style={{
                   position: 'absolute', top: -10, right: 14,
                   padding: '2px 10px', borderRadius: 99,
                   background: 'var(--accent)', color: 'var(--accent-ink)',
                   fontSize: 10.5, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase',
-                }}>{canTrial ? `${TRIAL_DAYS} days free` : (plan === 'annual' ? `Save ~${ANNUAL_SAVINGS_PCT}%` : 'Full access')}</div>
+                }}>{canTrial ? `${TRIAL_DAYS} days free` : (plan === 'annual' ? `Save ~${ANNUAL_SAVINGS_PCT}%` : 'Full access')}</div>}
 
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                {!compact && <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
                   <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg)', flex: 1 }}>{plan === 'annual' ? 'Ivy Annual' : 'Ivy Weekly'}</span>
                   <span style={{
                     fontFamily: 'var(--font-num)', fontSize: compact ? 24 : 28, fontWeight: 600,
                     color: 'var(--fg)', letterSpacing: '-0.02em',
                   }}>${plan === 'annual' ? IVY_PRICE_ANNUAL : IVY_PRICE}</span>
                   <span style={{ fontSize: 13, color: 'var(--muted)' }}>{plan === 'annual' ? '/yr' : '/week'}</span>
-                </div>
-                <div style={{ marginTop: 4, fontSize: 12.5, color: 'var(--muted)' }}>
+                </div>}
+                <div style={compact ? { fontSize: 13, color: 'var(--fg)', fontWeight: 600, lineHeight: 1.4 } : { marginTop: 4, fontSize: 12.5, color: 'var(--muted)' }}>
                   {plan === 'annual'
                     ? (canTrial
                         ? `Free for ${TRIAL_DAYS} days, then $${IVY_PRICE_ANNUAL}/yr (~$${ANNUAL_CYCLE_EQUIV}/week) - save about ${ANNUAL_SAVINGS_PCT}%. Cancel anytime.`
@@ -637,7 +657,7 @@ export default function Paywall({ ctx, onRefresh }) {
                 {/* App Store rule 3.1.2: the subscription screen itself must
                     show the length, price, auto-renewal and links to the
                     Terms of Service and Privacy Policy. */}
-                <div style={{ marginTop: compact ? 6 : 8, fontSize: compact ? 11 : 11.5, color: 'var(--muted)', lineHeight: 1.45 }}>
+                <div style={{ marginTop: compact ? 5 : 8, fontSize: compact ? 11 : 11.5, color: 'var(--muted)', lineHeight: compact ? 1.4 : 1.45 }}>
                   Auto-renews {plan === 'annual' ? 'every year' : 'every week'} until cancelled. Cancel any time in
                   {isNative() && isIos() && !iosPay.web ? ' your Apple ID subscriptions' : ' Account'}. By subscribing you agree to the{' '}
                   <a href="/terms" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>Terms of Service</a> and{' '}
@@ -723,9 +743,8 @@ export default function Paywall({ ctx, onRefresh }) {
         {!syncing && !showPriming && (
           <div style={{
             flex: '0 0 auto',
-            padding: compact ? '10px 16px 12px' : '0 24px 22px',
-            borderTop: compact ? '1px solid var(--border)' : 'none',
-            display: 'flex', flexDirection: 'column', gap: compact ? 8 : 14,
+            padding: compact ? '8px 16px 12px' : '0 24px 22px',
+            display: 'flex', flexDirection: 'column', gap: compact ? 6 : 14,
           }}>
               {/* ─── PRIMARY CTA ─────────────────────────────────────
                   One dominant button, like every top-earner. For owners
@@ -764,7 +783,7 @@ export default function Paywall({ ctx, onRefresh }) {
               )}
               {isIos() && iosPay.web && iosPay.apple && (
                 <button type="button" onClick={() => subscribe('apple')} disabled={busy != null} data-apple-option
-                  className="btn btn-ghost" style={{ justifyContent: 'center', padding: '4px 8px', fontSize: 12.5, color: 'var(--muted)' }}>
+                  className="btn btn-ghost" style={{ justifyContent: 'center', padding: '4px 8px', fontSize: 13, color: 'var(--fg-2)', minHeight: 40 }}>
                   Or subscribe with Apple
                 </button>
               )}
@@ -794,7 +813,7 @@ export default function Paywall({ ctx, onRefresh }) {
                   <>
                     <button onClick={openBillingPortal} disabled={busy != null}
                       className="btn btn-ghost"
-                      style={{ padding: compact ? '3px 7px' : '5px 9px', color: 'var(--muted)' }}>
+                      style={{ padding: compact ? '2px 6px' : '5px 9px', color: 'var(--muted)', minHeight: compact ? 34 : undefined }}>
                       {busy === 'portal' ? 'Opening…' : 'Manage billing'}
                     </button>
                     <span aria-hidden="true" style={{ color: 'var(--muted-2)', alignSelf: 'center' }}>·</span>
@@ -807,13 +826,13 @@ export default function Paywall({ ctx, onRefresh }) {
                   <>
                     <button onClick={restorePurchases} disabled={busy != null}
                       className="btn btn-ghost"
-                      style={{ padding: compact ? '3px 7px' : '5px 9px', color: 'var(--muted)' }}>
+                      style={{ padding: compact ? '2px 6px' : '5px 9px', color: 'var(--muted)', minHeight: compact ? 34 : undefined }}>
                       {busy === 'restore' ? 'Restoring…' : 'Restore purchases'}
                     </button>
                     <span aria-hidden="true" style={{ color: 'var(--muted-2)', alignSelf: 'center' }}>·</span>
                     <button onClick={redeemCode} disabled={busy != null}
                       className="btn btn-ghost"
-                      style={{ padding: compact ? '3px 7px' : '5px 9px', color: 'var(--muted)' }}>
+                      style={{ padding: compact ? '2px 6px' : '5px 9px', color: 'var(--muted)', minHeight: compact ? 34 : undefined }}>
                       {busy === 'redeem' ? 'Opening…' : 'Have a promo code?'}
                     </button>
                     <span aria-hidden="true" style={{ color: 'var(--muted-2)', alignSelf: 'center' }}>·</span>
@@ -825,7 +844,7 @@ export default function Paywall({ ctx, onRefresh }) {
                   <>
                     <button type="button" onClick={() => setWhyOpen(true)} disabled={busy != null} data-paywall-why
                       className="btn btn-ghost"
-                      style={{ padding: compact ? '3px 7px' : '5px 9px', color: 'var(--muted)' }}>
+                      style={{ padding: compact ? '2px 6px' : '5px 9px', color: 'var(--muted)', minHeight: compact ? 34 : undefined }}>
                       Not subscribing? Tell us why
                     </button>
                     <span aria-hidden="true" style={{ color: 'var(--muted-2)', alignSelf: 'center' }}>·</span>
@@ -833,13 +852,13 @@ export default function Paywall({ ctx, onRefresh }) {
                 )}
                 <a href="/api/account/export" download
                   className="btn btn-ghost"
-                  style={{ padding: compact ? '3px 7px' : '5px 9px', color: 'var(--muted)', textDecoration: 'none' }}>
+                  style={{ padding: compact ? '2px 6px' : '5px 9px', color: 'var(--muted)', textDecoration: 'none', minHeight: compact ? 34 : undefined }}>
                   Export my data
                 </a>
                 <span aria-hidden="true" style={{ color: 'var(--muted-2)', alignSelf: 'center' }}>·</span>
                 <button onClick={logout} disabled={busy != null}
                   className="btn btn-ghost"
-                  style={{ padding: compact ? '3px 7px' : '5px 9px', color: 'var(--muted)' }}>
+                  style={{ padding: compact ? '2px 6px' : '5px 9px', color: 'var(--muted)', minHeight: compact ? 34 : undefined }}>
                   {busy === 'logout' ? 'Signing out…' : 'Log out'}
                 </button>
               </div>

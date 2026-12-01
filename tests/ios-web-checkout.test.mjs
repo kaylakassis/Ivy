@@ -167,6 +167,15 @@ async function main() {
   assert(/disabled=\{busy != null \|\| !iosPay\.ready\}/.test(paywall), 'the main button waits until the app knows which to offer');
   assert(/Checkout opens in your browser, outside the app\./.test(paywall) && /isNative\(\) && isIos\(\) && !iosPay\.web \? ' your Apple ID subscriptions' : ' Account'/.test(paywall) && /\(!\(isNative\(\) && isIos\(\)\) \|\| iosPay\.web\) && \(\s*<span data-first-charge>/.test(paywall),
     'the wording says where checkout happens, where to cancel, and the date of the first charge');
+  // The phone card: short enough to fit one iPhone screen, nothing dropped.
+  const perks = (name) => [...paywall.slice(paywall.indexOf(`const ${name} = [`), paywall.indexOf('];', paywall.indexOf(`const ${name} = [`))).matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const full = perks('PERKS').join(' | ').toLowerCase(); const short = perks('PERKS_SHORT');
+  assert(short.length === 3 && short.every((line) => line.toLowerCase().split(/,| and | plus /).map((w) => w.trim().replace(/^unlimited /, '').replace(/^client /, '')).filter(Boolean).every((w) => full.includes(w.replace(/s$/, '')))), `the three short lines only name things in the full list (${short.join(' / ')})`);
+  assert(/\(compact && !allPerks \? PERKS_SHORT : PERKS\)\.map/.test(paywall) && /data-paywall-all-perks/.test(paywall) && /\{allPerks \? 'Show less' : 'See everything included'\}/.test(paywall), 'the full list is one tap away on the phone card');
+  const terms = paywall.slice(paywall.indexOf('<div data-plan-terms'), paywall.indexOf('Abandoned-cart win-back', paywall.indexOf('<div data-plan-terms')));
+  assert(/\{!compact && <div style=\{\{ display: 'flex', alignItems: 'baseline', gap: 8 \}\}>/.test(terms) && !/compact &&[^\n]*Auto-renews/.test(terms) && /Auto-renews \{plan === 'annual' \? 'every year' : 'every week'\} until cancelled/.test(terms) && /href="\/terms"/.test(terms) && /href="\/privacy"/.test(terms) && /data-first-charge/.test(terms),
+    'on the phone card the repeated price row goes, but the price sentence, auto-renewal, where to cancel, the charge date and both legal links always show');
+  assert(/minHeight: 40 \}\}>\s*Or subscribe with Apple/.test(paywall) && !/minHeight: 0/.test(paywall), 'the smaller buttons keep a size a thumb can hit');
   const lib = read('src/lib/iosCheckout.js'); const native = read('src/lib/native.js'); const iap = read('src/lib/iap.js');
   assert(/returnTo: 'app'/.test(lib) && /openInSystemBrowser\(r\.url\)/.test(lib) && /export function openInSystemBrowser\(url\) \{\s*window\.location\.href = url;\s*\}/.test(native), 'the checkout opens in the phone\'s own browser, out of the app, not in the in-app sheet');
   assert(/setTimeout\(\(\) => \{ if \(live\) setReady\(true\); \}, 2500\)/.test(lib) && /export async function getIapStorefront/.test(iap) && /catch \{\s*return null;/.test(iap.slice(iap.indexOf('export async function getIapStorefront'))), 'reading the App Store country can never hold the paywall up or break it');
