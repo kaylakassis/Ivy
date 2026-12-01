@@ -1,6 +1,6 @@
 // GET /api/auth/me - returns the current user or 401.
 import { sql } from '../_lib/db.js';
-import { requireUser, readSession, isNativeClient } from '../_lib/auth.js';
+import { requireUser, readSession, isNativeClient, invalidateUserCache } from '../_lib/auth.js';
 import { emailIsSuperAdmin, ensureSuperAdminPromotion } from '../_lib/admin.js';
 import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION, PRIOR_TERMS_VERSIONS, LEGAL_EFFECTIVE_AT, LEGAL_EFFECTIVE_LABEL, inLegalNoticePeriod, hasAcceptedCurrentTerms, hasAcceptedCurrentPrivacy } from '../_lib/legal.js';
 import { methodNotAllowed, ok, serverError } from '../_lib/json.js';
@@ -35,8 +35,27 @@ function clientCanShowCurrentTerms(req) {
 export default async function handler(req, res) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
   try {
-    const user = await requireUser(req, res);
+    let user = await requireUser(req, res);
     if (!user) return; // requireUser already responded
+
+    // requireUser keeps a copy of the user record for a few seconds, per
+    // server instance, and "Accept" is recorded by a different instance. So
+    // the copy here can still say "not accepted" a moment after someone
+    // accepted, and answering from it put the prompt straight back up (it sat
+    // on "Saving" for good). Before asking anyone to accept, read what is
+    // actually saved.
+    const wouldAsk = (!hasAcceptedCurrentTerms(user) && clientCanShowCurrentTerms(req))
+      || (!hasAcceptedCurrentPrivacy(user) && clientCanShowCurrentPrivacy(req));
+    if (wouldAsk) {
+      const saved = (await sql`
+        SELECT terms_version, terms_accepted_at, privacy_version, privacy_accepted_at
+          FROM users WHERE id = ${user.id}
+      `).rows[0];
+      if (saved && (saved.terms_version !== user.terms_version || saved.privacy_version !== user.privacy_version)) {
+        invalidateUserCache(user.id);
+        user = { ...user, ...saved };
+      }
+    }
 
     // Auto-promote known super-admin emails to user_type='super_admin'
     // in the DB so subsequent requireSuperAdmin checks can rely on the

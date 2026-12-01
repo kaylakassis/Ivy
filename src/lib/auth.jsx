@@ -15,6 +15,9 @@ import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION } from './legal.js';
 // this build of the app carries, so it only asks someone to accept an
 // updated policy from a build that can actually show it (an iPhone app
 // from before the update keeps working and asks after it is updated).
+// How long "Accept" may wait on the server before it says so and lets the
+// person try again, instead of sitting on "Saving".
+const ACCEPT_TIMEOUT_MS = 20000;
 const ME_PATH = `/auth/me?pv=${encodeURIComponent(CURRENT_PRIVACY_VERSION)}&tv=${encodeURIComponent(CURRENT_TERMS_VERSION)}`;
 const Ctx = createContext(null);
 
@@ -35,6 +38,21 @@ export function AuthProvider({ children }) {
   const [impersonating, setImpersonating] = useState(null);
   const [terms, setTerms]               = useState(null);
   const [privacy, setPrivacy]           = useState(null);
+  // What this person accepted in this sitting, as confirmed by the server.
+  // A later look at the account that is out of date ("still needs to
+  // accept") must not put the prompt back up for something already recorded.
+  const recorded = useRef({ userId: null, terms: null, privacy: null });
+  const applyLegal = useCallback((r) => {
+    let t = r?.terms || null; let p = r?.privacy || null;
+    const mine = recorded.current.userId && recorded.current.userId === r?.user?.id;
+    if (mine && t?.needsAcceptance && recorded.current.terms === t.currentVersion) {
+      t = { ...t, needsAcceptance: false, canDefer: false, acceptedVersion: t.currentVersion };
+    }
+    if (mine && p?.needsAcknowledgement && recorded.current.privacy === p.currentVersion) {
+      p = { ...p, needsAcknowledgement: false, acceptedVersion: p.currentVersion };
+    }
+    setTerms(t); setPrivacy(p);
+  }, []);
   const [loading, setLoading]           = useState(true);
 
   useEffect(() => {
@@ -44,7 +62,7 @@ export function AuthProvider({ children }) {
         if (!live) return;
         setUser(r.user);
         setImpersonating(r.impersonating || null);
-        setTerms(r.terms || null); setPrivacy(r.privacy || null);
+        applyLegal(r);
         stampSessionHint(!!r.user);
         // iPhone app: the signed-in user as /auth/me describes them, for a
         // launch with no signal (cleared with the rest of the device cache
@@ -70,7 +88,7 @@ export function AuthProvider({ children }) {
   // never saw the "We updated our Privacy Policy" notice until they reloaded.
   const loadLegalState = useCallback(() => {
     api.get(ME_PATH)
-      .then((r) => { setTerms(r.terms || null); setPrivacy(r.privacy || null); })
+      .then((r) => { applyLegal(r); })
       .catch(() => {});
   }, []);
 
@@ -222,6 +240,7 @@ export function AuthProvider({ children }) {
       // device cannot inherit this owner's subscription.
       await logOutIap().catch(() => {});
       setUser(null); setImpersonating(null); setTerms(null); setPrivacy(null);
+      recorded.current = { userId: null, terms: null, privacy: null };
       stampSessionHint(false);
       // Forget this account's role answer and remembered landing so the next
       // sign-in on this device starts from a clean slate.
@@ -241,7 +260,7 @@ export function AuthProvider({ children }) {
       const r = await api.get(ME_PATH);
       setUser(r.user);
       setImpersonating(r.impersonating || null);
-      setTerms(r.terms || null); setPrivacy(r.privacy || null);
+      applyLegal(r);
       // Local session hint: lets RootRouter render the marketing home
       // instantly for cold signed-out visitors (no hint) instead of a
       // blank "Loading…" while /auth/me round-trips. Purely a UX hint -
@@ -312,21 +331,31 @@ export function AuthProvider({ children }) {
   // snapshot. After it returns, refresh /api/auth/me so the
   // mustAcceptTerms flag flips off.
   const acceptCurrentTerms = useCallback(async ({ hipaaConfirmation = false } = {}) => {
-    await api.post('/me/accept-terms', { version: CURRENT_TERMS_VERSION, hipaaConfirmation: hipaaConfirmation === true });
+    const done = await api.post('/me/accept-terms', { version: CURRENT_TERMS_VERSION, hipaaConfirmation: hipaaConfirmation === true }, { timeoutMs: ACCEPT_TIMEOUT_MS });
     // The prompt's checkbox reads "Terms of Service and Privacy Policy" and
     // links to both, so when both were updated one answer records both,
     // instead of asking the same person twice in a row.
+    let privacyDone = null;
     if (privacy?.needsAcknowledgement) {
-      await api.post('/me/accept-terms', { document: 'privacy', version: CURRENT_PRIVACY_VERSION }).catch(() => {});
+      privacyDone = await api.post('/me/accept-terms', { document: 'privacy', version: CURRENT_PRIVACY_VERSION }, { timeoutMs: ACCEPT_TIMEOUT_MS }).catch(() => null);
     }
-    await refresh();
-  }, [refresh, privacy?.needsAcknowledgement]);
+    // The server said "recorded": that is the answer, so the prompt closes
+    // now. It used to wait for a second look at the account, and when that
+    // look came back out of date (or never came back) the prompt sat on
+    // "Saving" for good.
+    recorded.current = { userId: user?.id || null, terms: CURRENT_TERMS_VERSION, privacy: privacyDone ? CURRENT_PRIVACY_VERSION : (recorded.current.userId === user?.id ? recorded.current.privacy : null) };
+    setTerms((t) => (t ? { ...t, needsAcceptance: false, canDefer: false, acceptedVersion: CURRENT_TERMS_VERSION, acceptedAt: done?.acceptedAt || new Date().toISOString() } : t));
+    if (privacyDone) setPrivacy((p) => (p ? { ...p, needsAcknowledgement: false, acceptedVersion: CURRENT_PRIVACY_VERSION, acceptedAt: privacyDone.acceptedAt || new Date().toISOString() } : p));
+    refresh();
+  }, [refresh, privacy?.needsAcknowledgement, user?.id]);
 
   // Acknowledges the current Privacy Policy after an update notice.
   const acknowledgePrivacy = useCallback(async () => {
-    await api.post('/me/accept-terms', { document: 'privacy', version: CURRENT_PRIVACY_VERSION });
-    await refresh();
-  }, [refresh]);
+    const done = await api.post('/me/accept-terms', { document: 'privacy', version: CURRENT_PRIVACY_VERSION }, { timeoutMs: ACCEPT_TIMEOUT_MS });
+    recorded.current = { userId: user?.id || null, terms: recorded.current.userId === user?.id ? recorded.current.terms : null, privacy: CURRENT_PRIVACY_VERSION };
+    setPrivacy((p) => (p ? { ...p, needsAcknowledgement: false, acceptedVersion: CURRENT_PRIVACY_VERSION, acceptedAt: done?.acceptedAt || new Date().toISOString() } : p));
+    refresh();
+  }, [refresh, user?.id]);
 
   return (
     <Ctx.Provider value={{

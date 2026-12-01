@@ -51,7 +51,9 @@ export default function TermsAcceptModal({ owner = false }) {
     if (!checked) return;
     setBusy(true); setErr(null);
     try { await acceptCurrentTerms({ hipaaConfirmation: owner }); }
-    catch (e) { setErr(e.message || 'Could not record acceptance.'); setBusy(false); }
+    catch (e) { setErr(e.message || 'Could not record acceptance.'); }
+    // Always let go of the button: it must never be left on "Saving".
+    finally { setBusy(false); }
   };
 
   const out = async () => { await signOut(); window.location.href = '/signin'; };

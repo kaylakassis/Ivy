@@ -38,7 +38,8 @@ export default function PrivacyUpdateNotice() {
   const ok = async () => {
     setBusy(true); setErr(null);
     try { await acknowledgePrivacy(); markDeclined(false); }
-    catch (e) { setErr(e.message || 'Could not save that. Please try again.'); setBusy(false); }
+    catch (e) { setErr(e.message || 'Could not save that. Please try again.'); }
+    finally { setBusy(false); }
   };
 
   const leaveOptions = role === 'owner'

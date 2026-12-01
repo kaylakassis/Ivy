@@ -186,7 +186,7 @@ async function main() {
     'the prompt only says the documents were updated (and when they take effect), with links to read them and a choice to accept or sign out');
   assert(/\{canDefer && \(\s*<button onClick=\{remindLater\}[^>]*data-terms-later>\s*Remind me later/.test(modal) && /if \(canDefer && later === terms\.currentVersion\) return null;/.test(modal) && /sessionStorage\.setItem\(LATER_KEY, terms\.currentVersion\)/.test(modal),
     '"Remind me later" exists only while the server says the notice period is running, and only lasts until Ivy is next opened');
-  assert(/if \(privacy\?\.needsAcknowledgement\) \{\s*await api\.post\('\/me\/accept-terms', \{ document: 'privacy', version: CURRENT_PRIVACY_VERSION \}\)/.test(auth) && /privacyAlsoUpdated/.test(modal),
+  assert(/if \(privacy\?\.needsAcknowledgement\) \{\s*privacyDone = await api\.post\('\/me\/accept-terms', \{ document: 'privacy', version: CURRENT_PRIVACY_VERSION \}/.test(auth) && /privacyAlsoUpdated/.test(modal),
     'one answer covers both documents when both were updated, so nobody is asked twice in a row');
   const helper = read('api/helper/accept.js');
   assert(/acceptableTermsVersion\(body\.acceptedTermsVersion\)/.test(helper), 'a helper accepting an invite from an older app is handled the same way');
