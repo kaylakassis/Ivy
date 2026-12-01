@@ -119,6 +119,7 @@ export default function NewSignupsTab({ labels }) {
                     {r.sameAddress != null && (
                       <> {' · '}{r.sameAddress === 1 ? 'Only sign-up from its network address' : `${r.sameAddress} from the same network address`}{r.sameAddress > 1 && r.addressTag ? ` (group ${r.addressTag})` : ''}</>
                     )}
+                    {r.sameInbox > 1 && <> {' · '}{r.sameInbox} business accounts on the same inbox</>}
                   </div>
                   {r.flags.length > 0 && (
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>

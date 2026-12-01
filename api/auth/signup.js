@@ -19,12 +19,14 @@ import {
 } from '../_lib/auth.js';
 import { validatePassword } from '../_lib/passwordPolicy.js';
 import { readBody } from '../_lib/body.js';
-import { enforce, getClientIp, rateLimit } from '../_lib/rate-limit.js';
+import { enforce, getClientIp, rateLimit, isAdminBypass } from '../_lib/rate-limit.js';
 import { makeSignupTicket, makeDecoyTicket } from '../_lib/signupTicket.js';
 import { checkHuman } from '../_lib/humanCheck.js';
 import { isDisposableEmail, DISPOSABLE_EMAIL_MESSAGE } from '../_lib/disposableEmail.js';
 import { checkMailDomain, UNDELIVERABLE_EMAIL_MESSAGE } from '../_lib/mailDomain.js';
 import { noteSignupRefusal } from '../_lib/signupLog.js';
+import { canonicalInbox } from '../_lib/emailCanonical.js';
+import { ipDailyCapReached, noteBusinessCreated, inboxCapReached, IP_DAILY_MESSAGE, INBOX_LIMIT_MESSAGE } from '../_lib/signupCaps.js';
 
 // Two-letter country of the request, from the hosting network's header
 // (Vercel sets x-vercel-ip-country; Cloudflare cf-ipcountry). null when
@@ -186,6 +188,14 @@ export default async function handler(req, res) {
     }
     if (mail.verdict === 'unknown') await noteSignupRefusal('check_unknown');
 
+    // The day's cap for one network address (api/_lib/signupCaps.js). It
+    // counts business accounts actually made today, not attempts.
+    if (role === 'owner' && !(await isAdminBypass(req)) && await ipDailyCapReached(ip)) {
+      await noteSignupRefusal('too_many');
+      res.setHeader('Retry-After', String(12 * 60 * 60));
+      return res.status(429).json({ error: IP_DAILY_MESSAGE, code: 'signup_daily_cap' });
+    }
+
     // Case-insensitive: an older row stored as "Irene@x.com" still owns
     // "irene@x.com".
     // Confirm-first (the website and current app builds send confirmFirst):
@@ -235,6 +245,9 @@ export default async function handler(req, res) {
       if (!quota.allowed) return res.status(202).json({ checkEmail: true, ticket: makeDecoyTicket() });
       await sql`DELETE FROM users WHERE id = ${live.id} AND confirm_required = TRUE AND email_verified_at IS NULL`;
     }
+    // The same person finishing a sign-up they had started: not a new account
+    // as far as the day's cap goes.
+    const redoOfUnfinished = !!(live && confirmFirst);
     for (const row of existing.rows) {
       // Self-heal: a soft-deleted row squatting on an unmangled email
       // (deletion paths mangle the address to free it, but a legacy or
@@ -243,6 +256,40 @@ export default async function handler(req, res) {
       // instead of telling the user their email is taken by a ghost.
       const mangled = emailKey.replace(/^([^@]+)@(.+)$/, `$1+deleted-${row.id}@$2`);
       await sql`UPDATE users SET email = ${mangled}, updated_at = NOW() WHERE id = ${row.id} AND deleted_at IS NOT NULL`;
+    }
+
+    // One inbox, many spellings (dots in a Gmail address, "+something"): each
+    // spelling may have its own account, but one inbox may only open a few
+    // business accounts a month (api/_lib/signupCaps.js). Like an address that
+    // is already taken, the person at the keyboard is not told; the answer
+    // goes to the inbox, which is theirs if they are who they say.
+    const inbox = canonicalInbox(emailKey);
+    if (role === 'owner' && !(await isAdminBypass(req))) {
+      const cap = await inboxCapReached(emailKey);
+      if (cap.reached) {
+        await noteSignupRefusal('same_inbox');
+        if (!confirmFirst) {
+          if (await enforce(req, res, [{ key: `signup-taken:ip:${ip}`, max: 5, windowSeconds: 60 * 60 }])) return;
+          return badRequest(res, INBOX_LIMIT_MESSAGE, { code: 'inbox_limit' });
+        }
+        const quota = await rateLimit({ key: `signup-inbox-mail:${inbox}`, max: 2, windowSeconds: 24 * 60 * 60 });
+        if (quota.allowed) {
+          await sendEmail({
+            to: emailKey,
+            subject: 'No new Ivy account was created',
+            html: emailShell({
+              heading: 'No new Ivy account was created',
+              body: `<p>Hi,</p>
+                     <p>Someone just tried to create another Ivy account that delivers to this inbox. This inbox already has ${cap.count} Ivy accounts created in the last 30 days, which is the most one inbox can open in that time, so no new account was made.</p>
+                     <p>If that was you, sign in to one of the accounts you already have. If you need another one for a separate business, reply to this email or write to hello@joinivy.ai and we will set it up for you.</p>`,
+              ctaText: 'Sign in',
+              ctaUrl: `${appUrl()}/signin`,
+              footer: 'If this was not you, you can ignore this email. Nothing was changed.',
+            }),
+          }).catch((e) => console.error('[signup] inbox-limit email failed:', e?.message));
+        }
+        return res.status(202).json({ checkEmail: true, ticket: makeDecoyTicket() });
+      }
     }
 
     // Two signups for the same address racing each other (double tap, two
@@ -256,13 +303,15 @@ export default async function handler(req, res) {
           email, password_hash, name,
           terms_version, terms_accepted_at,
           privacy_version, privacy_accepted_at,
-          last_login_at, last_active_at, signup_country, signup_role, confirm_required, signup_fill_ms
+          last_login_at, last_active_at, signup_country, signup_role, confirm_required, signup_fill_ms,
+          email_canonical
         )
         VALUES (
           ${emailKey}, ${password_hash}, ${cleanName},
           ${termsVersionAccepted}, NOW(),
           ${privacyVersionAccepted}, NOW(),
-          ${confirmFirst ? null : new Date().toISOString()}, NOW(), ${signupCountry}, ${role}, ${confirmFirst}, ${Number.isFinite(human.ageMs) ? human.ageMs : null}
+          ${confirmFirst ? null : new Date().toISOString()}, NOW(), ${signupCountry}, ${role}, ${confirmFirst}, ${Number.isFinite(human.ageMs) ? human.ageMs : null},
+          ${inbox}
         )
         RETURNING id, email, name, created_at, email_verified_at
       `;
@@ -369,6 +418,11 @@ export default async function handler(req, res) {
     } catch (setupErr) {
       await sql`DELETE FROM users WHERE id = ${user.id}`.catch(() => {});
       throw setupErr;
+    }
+    // A business account now exists: count it toward this network address's
+    // cap for the day.
+    if (role === 'owner' && !redoOfUnfinished) {
+      await noteBusinessCreated(ip).catch((e) => console.warn('[signup] could not count toward the daily cap:', e?.message));
     }
 
     // Attribution. Both run best-effort - never fail signup over them.

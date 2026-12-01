@@ -5743,6 +5743,18 @@ CREATE TABLE IF NOT EXISTS signup_refusals (
   n INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, reason)
 );
+-- Which inbox an address really delivers to, for the cap on how many
+-- business accounts one inbox may open (api/_lib/emailCanonical.js): Gmail
+-- dots and anything after a plus sign are dropped. Used for counting only.
+-- Accounts from before this are filled in once, with the same rule.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_canonical TEXT;
+CREATE INDEX IF NOT EXISTS idx_users_email_canonical ON users (email_canonical) WHERE email_canonical IS NOT NULL;
+UPDATE users SET email_canonical =
+  CASE WHEN split_part(lower(email), '@', 2) IN ('gmail.com', 'googlemail.com')
+       THEN COALESCE(NULLIF(replace(split_part(split_part(lower(email), '@', 1), '+', 1), '.', ''), ''), split_part(split_part(lower(email), '@', 1), '+', 1)) || '@gmail.com'
+       ELSE split_part(split_part(lower(email), '@', 1), '+', 1) || '@' || split_part(lower(email), '@', 2)
+  END
+ WHERE email_canonical IS NULL AND email LIKE '%@%';
 -- Time tracking was retired (api/_lib/retired.js). A timer left running has
 -- no screen to stop it from any more, so it is stopped here, once, with the
 -- time it had run so far. Entries themselves are kept.

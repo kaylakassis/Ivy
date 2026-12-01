@@ -16,6 +16,7 @@ export const REFUSALS = [
   { id: 'throwaway', label: 'Throwaway inbox' },
   { id: 'undeliverable', label: 'Address that cannot receive mail' },
   { id: 'too_many', label: 'Too many from one network address' },
+  { id: 'same_inbox', label: 'One inbox opening several accounts' },
 ];
 // Not a refusal: the mail-server lookup could not be done, so the sign-up
 // went ahead unchecked. Counted so a lookup that never works is noticed.
@@ -25,6 +26,7 @@ const REASONS = new Set([...REFUSALS.map((r) => r.id), CHECK_UNKNOWN]);
 export const FAST_FILL_MS = 5000;
 export const SAME_ADDRESS_BUSINESSES = 3;
 export const SAME_ADDRESS_CLIENTS = 10;
+export const SAME_INBOX_ACCOUNTS = 2;
 const UNCONFIRMED_AFTER_MS = 24 * 60 * 60 * 1000;
 const COUNT_WINDOW_DAYS = 30;
 const LIST_MAX = 400;
@@ -67,7 +69,7 @@ export function addressTag(ip) {
 const PLAN = { incomplete: 'No plan yet', trialing: 'Free trial', active: 'Paying', past_due: 'Payment overdue', cancelled: 'Cancelled', canceled: 'Cancelled' };
 
 // What looked off about one sign-up, in plain words.
-export function signupFlags({ kind, fillMs, sameAddress, country, confirmed, createdAt }, now = Date.now()) {
+export function signupFlags({ kind, fillMs, sameAddress, sameInbox = 0, country, confirmed, createdAt }, now = Date.now()) {
   const flags = [];
   if (fillMs != null && fillMs < FAST_FILL_MS) {
     const s = Math.max(1, Math.round(fillMs / 1000));
@@ -76,6 +78,9 @@ export function signupFlags({ kind, fillMs, sameAddress, country, confirmed, cre
   const many = kind === 'client' ? SAME_ADDRESS_CLIENTS : SAME_ADDRESS_BUSINESSES;
   if (sameAddress >= many) {
     flags.push({ id: 'same_address', label: `${sameAddress} ${kind === 'client' ? 'client' : 'business'} sign-ups from the same network address in ${COUNT_WINDOW_DAYS} days` });
+  }
+  if (kind !== 'client' && sameInbox >= SAME_INBOX_ACCOUNTS) {
+    flags.push({ id: 'same_inbox', label: `${sameInbox} business accounts lead to the same inbox (dots or a + in the address)` });
   }
   if (country && country !== 'US') flags.push({ id: 'outside_us', label: `Signed up from outside the US (${country})` });
   if (!confirmed && now - new Date(createdAt).getTime() > UNCONFIRMED_AFTER_MS) {
@@ -91,7 +96,7 @@ export async function newSignups({ days = 7, max = LIST_MAX } = {}) {
   // same thing whichever period is being looked at.
   const { rows } = await sql`
     SELECT u.id, u.email, u.name, u.created_at, u.email_verified_at, u.signup_country, u.signup_role,
-           u.signup_fill_ms, u.deleted_at,
+           u.signup_fill_ms, u.deleted_at, u.email_canonical,
            w.id AS workspace_id, w.subscription_status, w.risk_hold_at,
            (SELECT la.ip FROM legal_acceptances la
              WHERE la.user_id = u.id AND la.document = 'terms'
@@ -108,7 +113,10 @@ export async function newSignups({ days = 7, max = LIST_MAX } = {}) {
   `;
   const kindOf = (r) => (r.signup_role === 'client' || (!r.signup_role && !r.workspace_id) ? 'client' : 'business');
   const perAddress = new Map();
+  const perInbox = new Map();
   for (const r of rows) {
+    // One inbox behind several business accounts (api/_lib/emailCanonical.js).
+    if (r.email_canonical && kindOf(r) === 'business') perInbox.set(r.email_canonical, (perInbox.get(r.email_canonical) || 0) + 1);
     if (!r.ip) continue;
     const key = `${kindOf(r)}|${r.ip}`;
     perAddress.set(key, (perAddress.get(key) || 0) + 1);
@@ -120,6 +128,7 @@ export async function newSignups({ days = 7, max = LIST_MAX } = {}) {
     const confirmed = !!r.email_verified_at;
     const sameAddress = r.ip ? perAddress.get(`${kind}|${r.ip}`) || 1 : null;
     const fillMs = r.signup_fill_ms == null ? null : Number(r.signup_fill_ms);
+    const sameInbox = kind === 'business' && r.email_canonical ? perInbox.get(r.email_canonical) || 1 : null;
     return {
       id: r.id,
       at: r.created_at,
@@ -129,10 +138,11 @@ export async function newSignups({ days = 7, max = LIST_MAX } = {}) {
       country: r.signup_country || null,
       fillSeconds: fillMs == null ? null : Math.max(1, Math.round(fillMs / 1000)),
       sameAddress,
+      sameInbox,
       addressTag: addressTag(r.ip),
       confirmed,
       plan: kind === 'business' ? (r.risk_hold_at ? 'On hold' : (PLAN[r.subscription_status] || 'No plan yet')) : null,
-      flags: signupFlags({ kind, fillMs, sameAddress: sameAddress || 0, country: r.signup_country, confirmed, createdAt: r.created_at }, now),
+      flags: signupFlags({ kind, fillMs, sameAddress: sameAddress || 0, sameInbox: sameInbox || 0, country: r.signup_country, confirmed, createdAt: r.created_at }, now),
     };
   });
 
