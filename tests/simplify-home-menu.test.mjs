@@ -13,7 +13,7 @@ import { sql } from '../api/_lib/db.js';
 import { signSession } from '../api/_lib/auth.js';
 import { usedNavFor, USAGE_NAV_IDS } from '../api/_lib/navUsage.js';
 import meHandler from '../api/me/index.js';
-import { NAV, CORE_NAV, splitNav, visibleNavFor, TITLES } from '../src/lib/nav.js';
+import { NAV, CORE_NAV, PINNED_NAV, splitNav, visibleNavFor, TITLES } from '../src/lib/nav.js';
 import { claimPrompt, releasePrompt, topPrompt, PROMPT_RANK, _resetPromptsForTests } from '../src/lib/promptQueue.js';
 
 let pass = 0, fail = 0;
@@ -43,20 +43,24 @@ async function main() {
   assert(barIds.join(',') === CORE_NAV.join(','), 'the phone bar and the menu agree');
   const owner = visibleNavFor({ isSuperAdmin: false });
   let g = splitNav(owner, []);
-  assert(ids(g.main) === 'dashboard,calendar,clients,finance,ivy', 'a new business sees exactly five');
-  assert(ids(g.more) === 'comms,programs,automation,reviews,website,shops,docs', 'everything else is under More, nothing is lost');
+  assert(PINNED_NAV.join(',') === 'comms,docs' && ids(g.main) === 'dashboard,calendar,clients,finance,ivy,comms,docs', 'a new business sees the five, then Messages and Documents, which are always in the menu');
+  assert(ids(g.more) === 'programs,automation,reviews,website,shops', 'everything else is under More, nothing is lost');
   assert(g.main.length + g.more.length === owner.length, 'every screen is in one list or the other');
   g = splitNav(owner, ['website', 'docs']);
-  assert(ids(g.main) === 'dashboard,calendar,clients,finance,ivy,website,docs' && !g.more.some((n) => n.id === 'website' || n.id === 'docs'), 'a tool the business uses moves into the menu by itself');
+  assert(ids(g.main) === 'dashboard,calendar,clients,finance,ivy,comms,docs,website' && !g.more.some((n) => n.id === 'website' || n.id === 'docs'), 'a tool the business uses moves into the menu by itself, after Messages and Documents, which never move');
+  g = splitNav(owner, ['comms', 'docs', 'reviews']);
+  assert(ids(g.main) === 'dashboard,calendar,clients,finance,ivy,comms,docs,reviews', 'Messages and Documents are listed once, in the same place, whether or not they are in use');
+  g = splitNav(visibleNavFor({ hiddenNav: ['docs'] }), []);
+  assert(ids(g.main) === 'dashboard,calendar,clients,finance,ivy,comms' && !g.more.some((n) => n.id === 'docs'), 'an owner who hid Documents in their settings still has it hidden');
   for (const unknown of [null, undefined, 'website', { website: true }]) {
     const u = splitNav(owner, unknown);
-    assert(u.main.length === 5 && u.more.length === 7, `when usage is not known (${JSON.stringify(unknown)}), the tool waits under More and is still reachable`);
+    assert(u.main.length === 7 && u.more.length === 5, `when usage is not known (${JSON.stringify(unknown)}), the tool waits under More and is still reachable`);
   }
   g = splitNav(visibleNavFor({ isSuperAdmin: true }), []);
   assert(g.main.some((n) => n.id === 'admin') && !g.more.some((n) => n.id === 'admin'), 'the operator always has Admin in the menu');
   assert(!owner.some((n) => n.id === 'admin'), 'and nobody else has it at all');
   g = splitNav(visibleNavFor({ businessType: 'product' }), []);
-  assert(ids(g.main) === 'dashboard,clients,finance,ivy', 'a product-only business has no Calendar (four places)');
+  assert(ids(g.main) === 'dashboard,clients,finance,ivy,comms,docs', 'a product-only business has no Calendar');
   g = splitNav(visibleNavFor({ hiddenNav: ['marketing'] }), ['automation']);
   assert(!g.main.concat(g.more).some((n) => n.id === 'automation'), 'an owner who hid Marketing before it was renamed still has Automation hidden');
   g = splitNav(visibleNavFor({ hiddenNav: ['clients', 'website'] }), ['website']);

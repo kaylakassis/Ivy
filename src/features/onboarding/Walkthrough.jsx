@@ -78,7 +78,7 @@ const STEPS = [
   {
     id: 'more',
     title: 'Everything else is under More',
-    body: "Messages, Programs, Automation, Reviews, Website, Shop and Documents wait under \"More\" so the menu stays short. When you start using one, it moves into your menu by itself.",
+    body: "Programs, Automation, Reviews, Website and Shop wait under \"More\" so the menu stays short. When you start using one, it moves into your menu by itself.",
     route: '/dashboard',
     selector: '[data-nav-more]',
     placement: 'right',

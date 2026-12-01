@@ -12,7 +12,8 @@
 // so deep links + manual navigation still work.
 // `section` is the group a tool is listed under on the iPhone app's More
 // screen. The menu itself is not grouped: it shows the five core places
-// (CORE_NAV), then any tool the business uses, then "More" (splitNav).
+// (CORE_NAV), Messages and Documents (PINNED_NAV), then any tool the
+// business uses, then "More" (splitNav).
 export const NAV = [
   { id: 'dashboard', to: '/dashboard',  label: 'Home',           icon: 'Home' },
   { id: 'ivy',       to: '/ivy',        label: 'Ivy',        icon: 'Spark', accent: true },
@@ -72,6 +73,12 @@ export function visibleNavFor({ isSuperAdmin = false, businessType = 'both', hid
 // bottom of the phone.
 export const CORE_NAV = ['dashboard', 'calendar', 'clients', 'finance', 'ivy'];
 
+// Always in the menu as well, straight after those five, whether or not the
+// business has used them yet: Messages and Documents. (They are not on the
+// phone's bottom bar, which has room for five; there they sit at the top of
+// the menu and of the iPhone app's More screen.)
+export const PINNED_NAV = ['comms', 'docs'];
+
 // Splits what an owner may see into the menu itself and what waits under
 // "More". A tool moves up into the menu by itself once the business has
 // something in it (`usedNav`, worked out by the server from the owner's own
@@ -81,13 +88,14 @@ export const CORE_NAV = ['dashboard', 'calendar', 'clients', 'finance', 'ivy'];
 export function splitNav(items, usedNav) {
   const used = new Set(Array.isArray(usedNav) ? usedNav : []);
   const main = [];
-  for (const id of CORE_NAV) {
+  const fixed = [...CORE_NAV, ...PINNED_NAV];
+  for (const id of fixed) {
     const hit = items.find((n) => n.id === id);
     if (hit) main.push(hit);
   }
   const more = [];
   for (const n of items) {
-    if (CORE_NAV.includes(n.id)) continue;
+    if (fixed.includes(n.id)) continue;
     if (n.superAdminOnly || used.has(n.id)) main.push(n); else more.push(n);
   }
   return { main, more };
