@@ -256,6 +256,19 @@ CREATE TABLE IF NOT EXISTS activity_trust (
 -- (and from older iPhone app versions) are FALSE and unaffected.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS confirm_required BOOLEAN NOT NULL DEFAULT FALSE;
 
+-- New sign-ups (Admin, api/_lib/signupLog.js). How long the sign-up form was
+-- open before it was sent, in milliseconds; NULL when the app that sent it
+-- does not say (older iPhone builds). And a count, per day and reason, of
+-- sign-up attempts that were turned away. No personal details are kept for
+-- those: only the number.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS signup_fill_ms INTEGER;
+CREATE TABLE IF NOT EXISTS signup_refusals (
+  day DATE NOT NULL,
+  reason TEXT NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, reason)
+);
+
 -- Time tracking was retired (api/_lib/retired.js). A timer left running has
 -- no screen to stop it from any more, so it is stopped here, once, with the
 -- time it had run so far. Entries themselves are kept.

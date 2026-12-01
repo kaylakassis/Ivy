@@ -28,3 +28,7 @@ process.env.IVY_DISABLE_HOTCACHE ||= '1';
 // the page fetches first. Suites that call the sign-up handler directly
 // run with it off; tests/fraud-protection.test.mjs turns it on.
 process.env.SIGNUP_HUMAN_CHECK ||= 'off';
+// The same for the "can this address receive mail" lookup (api/_lib/
+// mailDomain.js): test addresses are @example.com, which cannot.
+// tests/new-signups.test.mjs exercises it with a stand-in for the lookup.
+process.env.SIGNUP_MAIL_CHECK ||= 'off';

@@ -53,5 +53,6 @@ export function checkHuman(req, body, now = Date.now()) {
   const age = now - ts;
   if (age < MIN_AGE_MS) return { ok: false, code: 'human_check_fast', message: HUMAN_CHECK_FAST_MESSAGE };
   if (age > MAX_AGE_MS) return { ok: false, code: 'human_check', message: HUMAN_CHECK_MESSAGE };
-  return { ok: true };
+  // How long the form was open: kept with the sign-up for Admin > New sign-ups.
+  return { ok: true, ageMs: Math.round(age) };
 }

@@ -23,6 +23,8 @@ import { enforce, getClientIp, rateLimit } from '../_lib/rate-limit.js';
 import { makeSignupTicket, makeDecoyTicket } from '../_lib/signupTicket.js';
 import { checkHuman } from '../_lib/humanCheck.js';
 import { isDisposableEmail, DISPOSABLE_EMAIL_MESSAGE } from '../_lib/disposableEmail.js';
+import { checkMailDomain, UNDELIVERABLE_EMAIL_MESSAGE } from '../_lib/mailDomain.js';
+import { noteSignupRefusal } from '../_lib/signupLog.js';
 
 // Two-letter country of the request, from the hosting network's header
 // (Vercel sets x-vercel-ip-country; Cloudflare cf-ipcountry). null when
@@ -131,10 +133,14 @@ export default async function handler(req, res) {
     // A script filling the form: refuse before any rate-limit budget or
     // database work is spent on it.
     const human = checkHuman(req, body);
-    if (!human.ok) return badRequest(res, human.message, { code: human.code });
+    if (!human.ok) {
+      await noteSignupRefusal('script');
+      return badRequest(res, human.message, { code: human.code });
+    }
     // A business account needs an address its owner keeps. Clients are a
     // business's own customers and are left alone.
     if (role === 'owner' && isDisposableEmail(emailKey)) {
+      await noteSignupRefusal('throwaway');
       return badRequest(res, DISPOSABLE_EMAIL_MESSAGE, { code: 'disposable_email' });
     }
     // Where the sign-up came from, as the network reports it (two-letter
@@ -165,7 +171,20 @@ export default async function handler(req, res) {
       ? null
       : { key: 'signup:owner:global', max: Number(process.env.SIGNUP_GLOBAL_HOURLY_MAX ?? 500), windowSeconds: 60 * 60 };
     const blocked = await enforce(req, res, [rateRule, ...(globalRule ? [globalRule] : [])]);
-    if (blocked) return;
+    if (blocked) { await noteSignupRefusal('too_many'); return; }
+
+    // An address that cannot receive mail (the part after the @ does not
+    // exist, or takes no mail) can never open the confirmation email. Say so
+    // now, which helps a real person with a typo, and send nothing: mail that
+    // is certain to bounce is what gets a sender treated as spam. Refused
+    // only when certain; if the lookup cannot be done the sign-up goes ahead.
+    // Asked after the limits above so a flood cannot turn into lookups.
+    const mail = await checkMailDomain(emailKey);
+    if (mail.verdict === 'no') {
+      await noteSignupRefusal('undeliverable');
+      return badRequest(res, UNDELIVERABLE_EMAIL_MESSAGE, { code: 'undeliverable_email' });
+    }
+    if (mail.verdict === 'unknown') await noteSignupRefusal('check_unknown');
 
     // Case-insensitive: an older row stored as "Irene@x.com" still owns
     // "irene@x.com".
@@ -237,13 +256,13 @@ export default async function handler(req, res) {
           email, password_hash, name,
           terms_version, terms_accepted_at,
           privacy_version, privacy_accepted_at,
-          last_login_at, last_active_at, signup_country, signup_role, confirm_required
+          last_login_at, last_active_at, signup_country, signup_role, confirm_required, signup_fill_ms
         )
         VALUES (
           ${emailKey}, ${password_hash}, ${cleanName},
           ${termsVersionAccepted}, NOW(),
           ${privacyVersionAccepted}, NOW(),
-          ${confirmFirst ? null : new Date().toISOString()}, NOW(), ${signupCountry}, ${role}, ${confirmFirst}
+          ${confirmFirst ? null : new Date().toISOString()}, NOW(), ${signupCountry}, ${role}, ${confirmFirst}, ${Number.isFinite(human.ageMs) ? human.ageMs : null}
         )
         RETURNING id, email, name, created_at, email_verified_at
       `;
