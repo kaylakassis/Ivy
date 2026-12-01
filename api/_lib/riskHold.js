@@ -16,7 +16,7 @@ import { sql } from './db.js';
 import { sendEmail, emailShell } from './email.js';
 import { opsAlertRecipient } from './opsAlerts.js';
 import { platformStripeSecret, fetchAccountSummary } from './stripe.js';
-import { DISPOSABLE_EMAIL_DOMAINS } from './disposableEmail.js';
+import { DISPOSABLE_EMAIL_DOMAINS, isDisposableEmail } from './disposableEmail.js';
 import { appUrl } from './tokens.js';
 
 export const HOLD_CODE = 'account_on_hold';
@@ -281,7 +281,7 @@ export async function listRiskAccounts({ limit = 200, search = null } = {}) {
     if (r.failed_payments >= FAILED_THRESHOLD) add('failed_payments', `${r.failed_payments} failed or blocked card payments in the last ${FAILED_WINDOW_HOURS} hours`, r.failed_last_at);
     if (r.capped_payments >= 1) add('over_limit', `Tried ${r.capped_payments} card ${r.capped_payments === 1 ? 'payment' : 'payments'} over the new-business limits in the last ${FAILED_WINDOW_HOURS} hours`, r.capped_last_at);
     if (r.signup_country && r.signup_country !== 'US') add('outside_us', `Signed up from outside the US (${r.signup_country})`, null);
-    if (DISPOSABLE_EMAIL_DOMAINS.includes(String(r.email || '').toLowerCase().split('@')[1] || '')) add('throwaway_email', 'Uses a throwaway email address', null);
+    if (isDisposableEmail(r.email)) add('throwaway_email', 'Uses a throwaway email address', null);
     // Only for recent sign-ups: plenty of long-standing honest businesses
     // connected Stripe before this rule existed.
     if (r.stripe_connect_user_id && !r.email_verified_at && created > Date.now() - 60 * 86400e3) add('unverified_email', 'Connected Stripe without confirming their email', null);

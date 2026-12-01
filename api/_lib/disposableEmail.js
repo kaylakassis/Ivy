@@ -4,10 +4,31 @@
 // sign-ups from these domains are refused (api/auth/signup.js) and any
 // older account using one is flagged in Admin > Risk.
 //
-// Curated, not exhaustive: the widely used services and their common
-// alternate domains. Ordinary free mail (Gmail, Outlook, Yahoo, iCloud,
-// Proton...) is never on this list, and neither are forwarding or alias
-// services, which people keep.
+// Two lists, joined:
+//   - the public list kept by volunteers (about ten thousand services),
+//     copied into api/_lib/disposableDomainsData.js by
+//     scripts/update-disposable-domains.mjs;
+//   - Ivy's own short list below, for services the public list does not have.
+// And one list that wins over both, NEVER_DISPOSABLE: ordinary free mail
+// (Gmail, Outlook, Yahoo, iCloud, Proton...) and forwarding or alias
+// services, which people keep. If the public list ever picked one of those
+// up, it would still not be refused here.
+import { PUBLIC_DISPOSABLE_DOMAINS } from './disposableDomainsData.js';
+
+// Never treated as throwaway, whatever any list says.
+export const NEVER_DISPOSABLE = `
+gmail.com googlemail.com outlook.com hotmail.com live.com msn.com yahoo.com ymail.com rocketmail.com
+icloud.com me.com mac.com aol.com proton.me protonmail.com pm.me gmx.com gmx.net gmx.de web.de mail.com
+zoho.com zohomail.com fastmail.com fastmail.fm hey.com yandex.com yandex.ru mail.ru qq.com 163.com 126.com
+naver.com tutanota.com tuta.io tutamail.com mailbox.org posteo.de runbox.com startmail.com hushmail.com
+comcast.net att.net verizon.net sbcglobal.net bellsouth.net cox.net charter.net btinternet.com
+duck.com privaterelay.appleid.com mozmail.com simplelogin.co simplelogin.com aleeas.com slmail.me
+anonaddy.com anonaddy.me addy.io passmail.net passinbox.com passfwd.com
+joinivy.ai market-theory.com
+`.split(/\s+/).filter(Boolean);
+const NEVER = new Set(NEVER_DISPOSABLE);
+
+// Ivy's own additions.
 const DOMAINS = `
 0-mail.com 10minutemail.com 10minutemail.net 10minutemail.org 10minemail.com 10mail.org 20minutemail.com
 anonbox.net anonymbox.com byom.de chacuo.net correotemporal.org
@@ -32,8 +53,8 @@ trbvm.com trbvn.com tyldd.com vomoto.com wegwerfmail.de wegwerfmail.net wegwerfm
 yopmail.net zetmail.com
 `.split(/\s+/).filter(Boolean);
 
-const SET = new Set(DOMAINS);
-export const DISPOSABLE_EMAIL_DOMAINS = DOMAINS;
+const SET = new Set([...PUBLIC_DISPOSABLE_DOMAINS, ...DOMAINS].filter((d) => !NEVER.has(d)));
+export const DISPOSABLE_EMAIL_DOMAINS = [...SET];
 export const DISPOSABLE_EMAIL_MESSAGE = 'Please use an email address you will keep. Temporary inbox services cannot be used for a business account.';
 
 export function emailDomain(email) {
@@ -46,6 +67,7 @@ export function emailDomain(email) {
 export function isDisposableEmail(email) {
   let d = emailDomain(email);
   while (d.includes('.')) {
+    if (NEVER.has(d)) return false;
     if (SET.has(d)) return true;
     d = d.slice(d.indexOf('.') + 1);
   }
