@@ -167,6 +167,9 @@
     "api/ivy/**/*.js": {
       "maxDuration": 60
     },
+    "api/admin/ivy-eval.js": {
+      "maxDuration": 120
+    },
     "api/cron/**/*.js": {
       "maxDuration": 300,
       "includeFiles": "vercel.json"

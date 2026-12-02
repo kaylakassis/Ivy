@@ -282,6 +282,43 @@ UPDATE users SET email_canonical =
   END
  WHERE email_canonical IS NULL AND email LIKE '%@%';
 
+-- Assistant checks (Admin, api/_lib/ivyEval.js): each run of the question
+-- set against the real assistant, and what each answer was marked. The
+-- questions are Ivy's own (api/_lib/ivyEvalCases.js) and the answers come
+-- from a private workspace made for the check, so nothing here is a
+-- customer's.
+CREATE TABLE IF NOT EXISTS ivy_eval_runs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  kind TEXT NOT NULL,
+  grader TEXT NOT NULL,
+  grader_model TEXT NOT NULL,
+  assistant_model TEXT,
+  case_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  started_by TEXT,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  finished_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_ivy_eval_runs_started ON ivy_eval_runs (started_at DESC);
+CREATE TABLE IF NOT EXISTS ivy_eval_results (
+  run_id UUID NOT NULL REFERENCES ivy_eval_runs(id) ON DELETE CASCADE,
+  case_id TEXT NOT NULL,
+  grp TEXT NOT NULL,
+  status TEXT NOT NULL,
+  passed BOOLEAN,
+  expected_pass BOOLEAN,
+  answer TEXT,
+  answered_by TEXT,
+  checks JSONB NOT NULL DEFAULT '{}'::jsonb,
+  reason TEXT,
+  error TEXT,
+  usage JSONB NOT NULL DEFAULT '{}'::jsonb,
+  judge_usage JSONB NOT NULL DEFAULT '{}'::jsonb,
+  assistant_model TEXT,
+  latency_ms INTEGER,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (run_id, case_id)
+);
+
 -- Time tracking was retired (api/_lib/retired.js). A timer left running has
 -- no screen to stop it from any more, so it is stopped here, once, with the
 -- time it had run so far. Entries themselves are kept.

@@ -25,12 +25,14 @@ import RiskTab from './RiskTab.jsx';
 import FirstWeekTab from './FirstWeekTab.jsx';
 import ExitAnswersTab from './ExitAnswersTab.jsx';
 import NewSignupsTab from './NewSignupsTab.jsx';
+import AssistantChecksTab from './AssistantChecksTab.jsx';
 import { confirmAction, showNotice } from '../../lib/confirm.js';
 
 import { labelled } from '../../lib/labelled.js';
 const TABS = [
   { id: 'overview',   label: 'Overview',   icon: 'Trending' },
   { id: 'readiness',  label: 'Readiness',  icon: 'Check' },
+  { id: 'ivychecks',  label: 'Assistant checks', icon: 'Spark' },
   { id: 'partner',    label: 'Accountability partner', icon: 'Bell' },
   { id: 'users',      label: 'Users',      icon: 'Users' },
   { id: 'signups',    label: 'New sign-ups', icon: 'Users' },
@@ -143,6 +145,7 @@ export default function AdminPage() {
 
       {tab === 'overview'   && <Overview/>}
       {tab === 'readiness'  && <ReadinessTab/>}
+      {tab === 'ivychecks'  && <AssistantChecksTab/>}
       {tab === 'partner'    && <AccountabilityPartnerTab/>}
       {tab === 'users'      && <UsersTab/>}
       {tab === 'signups'    && <NewSignupsTab labels={ONB_LABELS}/>}
