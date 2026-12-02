@@ -48,6 +48,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # A report, not a gate: a newly published advisory in someone else's
+      # package must not block an urgent fix from shipping. The weekly run
+      # (dependency-audit.yml) is the one that fails and emails.
+      - name: Known issues in packages (report only)
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Lint
         run: npm run lint
 
@@ -114,3 +121,12 @@ jobs:
         # Remote build on Vercel's infra with the project's own env vars -
         # identical to what a git push used to trigger, just gated.
         run: npx --yes vercel@latest deploy --prod --yes --token="$VERCEL_TOKEN"
+
+      # The deploy above only proves the build finished. This asks the live
+      # site the questions a visitor would (does it load, does the database
+      # answer, can the sign-up form start, are the private parts closed)
+      # and fails the run, which emails the owner, if any answer is wrong.
+      # It changes nothing on the site. Going back a version is by hand:
+      # LAUNCH.md, "Rollback".
+      - name: Check the live site
+        run: node scripts/check-live-site.mjs https://www.joinivy.ai

@@ -9,6 +9,7 @@
 // topbar.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { safeInternalPath } from '../../lib/safeHref.js';
 import { Icons } from '../Icons.jsx';
 import { api } from '../../lib/api.js';
 
@@ -110,8 +111,12 @@ export default function NotificationBell({ isMobile, plain = false }) {
     if (n.url) {
       // External vs internal routing: anything starting with / is a
       // SPA route; full URLs (incl. mailto:) get window.location.
-      if (n.url.startsWith('/')) navigate(n.url);
-      else window.location.href = n.url;
+      // A path inside Ivy goes through the router; a full web address
+      // leaves through the browser. Anything else (a "/\\other-site" that
+      // only looks like a path, a script address) goes nowhere.
+      const inside = safeInternalPath(n.url);
+      if (inside) navigate(inside);
+      else if (/^(https?:|mailto:)/i.test(n.url)) window.location.href = n.url;
     }
   };
 

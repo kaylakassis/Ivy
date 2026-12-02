@@ -4,6 +4,7 @@ import LegalLink from '../../components/LegalLink.jsx';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Icons } from '../../components/Icons.jsx';
 import { useAuth } from '../../lib/auth.jsx';
+import { safeInternalPath } from '../../lib/safeHref.js';
 import { primeFormToken, HONEYPOT_FIELD } from '../../lib/formToken.js';
 import AuthShell from './AuthShell.jsx';
 import CheckEmail from './CheckEmail.jsx';
@@ -22,8 +23,9 @@ export default function AuthPage({ mode = 'signin' }) {
   const nextTarget = (() => {
     const qs = new URLSearchParams(location.search).get('next');
     const cand = location.state?.from || qs;
-    if (typeof cand === 'string' && /^\/(?!\/)/.test(cand) && !cand.includes(':')) return cand;
-    return null;
+    // safeInternalPath also refuses the backslash and tab spellings of
+    // another website ("/\\evil.example"), which the old check let through.
+    return safeInternalPath(cand);
   })();
   // ?ref=CODE survives all the way to the signup POST so affiliate
   // attribution lands. Lowercased keys handled server-side; only

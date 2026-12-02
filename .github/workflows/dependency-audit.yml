@@ -1,0 +1,42 @@
+name: Weekly package audit
+
+# Looks up the packages Ivy is built from against the public list of known
+# security issues. Fails, which makes GitHub email the owner, when a package
+# the live site uses has a high or critical issue. Fixing is done by hand
+# (npm audit fix, run the tests, deploy); nothing is changed automatically.
+on:
+  # Mondays 15:00 UTC.
+  schedule:
+    - cron: '0 15 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: dependency-audit
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+
+      # Everything, including tools only used to build: shown for information.
+      - name: All packages (report only)
+        continue-on-error: true
+        run: npm audit
+
+      # What the live site actually runs. The one known exception is the page
+      # router (react-router 6): its fix exists only in the next major
+      # version, and the one part of it that could affect Ivy is closed in
+      # Ivy's own code (src/lib/safeHref.js, tests/safe-next.test.mjs).
+      # scripts/audit-production.mjs holds that exception and fails on
+      # anything else that is high or critical.
+      - name: Packages the live site uses
+        run: node scripts/audit-production.mjs
