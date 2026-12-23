@@ -552,7 +552,12 @@ async function fulfillProgramSession({ workspaceId, session }) {
   const cli = (await sql`SELECT id, name, email FROM clients WHERE id = ${clientId} AND workspace_id = ${workspaceId}`).rows[0];
   if (!prog || !cli) return { ignored: 'program or client not found' };
   const paidCents = Number.isFinite(session.amount_total) ? Math.max(0, Math.round(session.amount_total)) : Number(prog.price_cents || 0);
-  const discountCents = Math.max(0, Math.round(Number(session.total_details?.amount_discount || 0)));
+  // What the code took off. Normally the provider's own figure; when an
+  // add-on package was in the same checkout the code was taken off the
+  // program line by us instead (api/programs/checkout.js) and the amount
+  // travels in metadata.
+  const providerDiscount = Math.max(0, Math.round(Number(session.total_details?.amount_discount || 0)));
+  const discountCents = providerDiscount || Math.max(0, Math.round(Number(md.coupon_discount_cents) || 0));
   let enrollmentId = (await sql`SELECT id FROM program_enrollments WHERE stripe_session_id = ${session.id}`).rows[0]?.id || null;
   const duplicate = !!enrollmentId;
   if (!enrollmentId) {
