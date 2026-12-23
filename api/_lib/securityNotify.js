@@ -13,15 +13,24 @@
 // email still on its way to the mail provider at that moment is lost. The
 // alert most likely to matter (a sign-in from a new device, a password
 // change, 2-step turned off) comes at the very end of a request, so it
-// was the one most likely to be dropped. Each export now hands its work
-// to keepAlive, which asks the host to stay up until it finishes. The
-// response is still not held up by the email.
+// was the one most likely to be dropped. Each alert now asks the host,
+// through keepAlive, to stay up until it has finished (sendSecurityAlert
+// does it for the two "changed" alerts, maybeNotifyNewSignIn for the
+// sign-in one). The response is still not held up by the email.
 import crypto from 'node:crypto';
 import { sql } from './db.js';
 import { sendEmailToUser, emailShell } from './email.js';
 import { appUrl } from './tokens.js';
 import { reportError } from './monitoring.js';
 import { keepAlive } from './keepAlive.js';
+
+// Asks the host to keep this invocation running, and returns the function
+// to call when it no longer needs to.
+function hostStaysUp() {
+  let release;
+  keepAlive(new Promise((resolve) => { release = resolve; }));
+  return release;
+}
 
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -130,6 +139,11 @@ export function renderSecurityAlert({ kind, firstName: fnRaw, device, ip, when, 
 
 async function sendSecurityAlert({ userId, kind, ip, userAgent, enabled, method, stillOn }) {
   try {
+    // This line runs before the first await, so while the caller is still
+    // inside its own request: the host is asked to stay up until the
+    // alert is finished (the finally below says when that is).
+    // (var, not const: the finally block has to see it.)
+    var finished = hostStaysUp();
     const u = await loadUser(userId);
     if (!u?.email) return;
     const rendered = renderSecurityAlert({
@@ -153,17 +167,19 @@ async function sendSecurityAlert({ userId, kind, ip, userAgent, enabled, method,
     // eslint-disable-next-line no-console
     console.error('[securityNotify] send failed:', err.message);
     reportError(err, { extra: { userId } });
+  } finally {
+    if (finished) finished();
   }
 }
 
-export function notifyPasswordChanged({ userId, ip, userAgent } = {}) {
-  return keepAlive(sendSecurityAlert({ userId, kind: 'password_changed', ip, userAgent }));
+export async function notifyPasswordChanged({ userId, ip, userAgent } = {}) {
+  return sendSecurityAlert({ userId, kind: 'password_changed', ip, userAgent });
 }
 
 // method: 'totp' | 'email' (optional, shown in the email). stillOn: true when
 // one method was removed but another still guards sign-in.
-export function notifyTwoFactorChanged({ userId, enabled, ip, userAgent, method, stillOn } = {}) {
-  return keepAlive(sendSecurityAlert({ userId, kind: 'two_factor', ip, userAgent, enabled, method, stillOn }));
+export async function notifyTwoFactorChanged({ userId, enabled, ip, userAgent, method, stillOn } = {}) {
+  return sendSecurityAlert({ userId, kind: 'two_factor', ip, userAgent, enabled, method, stillOn });
 }
 
 // The 6-digit sign-in (or setup) code for email 2-step verification. Pure
