@@ -1,5 +1,5 @@
 // Hourly operator alerts. The operator should hear about a breakage by
-// email first, not from Admin → Readiness or from a user. Four checks:
+// email first, not from Admin → Readiness or from a user. The checks:
 //
 //   ivy_failures        failed assistant replies in the last 60 minutes
 //                       (>= 5, or >= 20% of at least 10 attempts)
@@ -11,6 +11,9 @@
 //   webhook_signature   >= 5 signature / bearer rejections in the last hour
 //   readiness:<key>     a required Readiness item (secrets, database, email
 //                       provider) reports 'fail'
+//   signin_guessing, signin_failures, two_step_guessing, change_limit
+//                       what the limits and locks turned away in the last
+//                       hour (see checkUnusualTraffic)
 //
 // Dedupe lives in ops_alert_state (api/_lib/opsAlerts.js): one email when
 // a condition starts, a reminder at most every 6 hours while it lasts,
@@ -256,6 +259,88 @@ export async function checkBillingIntegrity() {
   return out;
 }
 
+// unusual_traffic  what the limits and locks have been turning away in the
+//                  last hour, read from the audit log:
+//   signin_guessing     one network address failing sign-in for several
+//                       different emails (trying a password list)
+//   signin_failures     far more failed sign-ins than a normal hour has
+//   two_step_guessing   an account where the password was right and the
+//                       2-step code was wrong again and again: someone
+//                       else may have that password
+//   change_limit        accounts refused for changing things faster than a
+//                       person can (api/_lib/requestPace.js)
+export const SIGNIN_ADDRESS_MIN = 15;
+export const SIGNIN_ADDRESS_EMAILS = 5;
+export const SIGNIN_TOTAL_MIN = 100;
+export const TWO_STEP_ACCOUNT_MIN = 10;
+const AUDIT_PAGE = 'Admin → Audit log';
+
+export async function checkUnusualTraffic() {
+  const { rows } = await sql`
+    SELECT action, ip, actor_user_id, actor_email, LOWER(COALESCE(meta->>'email', '')) AS tried
+      FROM audit_events
+     WHERE created_at > NOW() - INTERVAL '60 minutes'
+       AND action IN ('auth.login_fail', 'auth.mfa_failed', 'api.write_limit')
+     LIMIT 5000`;
+  const out = [];
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+  const fails = rows.filter((r) => r.action === 'auth.login_fail');
+  const byAddress = new Map();
+  for (const r of fails) {
+    const a = byAddress.get(r.ip || 'unknown') || { n: 0, emails: new Set() };
+    a.n += 1; if (r.tried) a.emails.add(r.tried);
+    byAddress.set(r.ip || 'unknown', a);
+  }
+  const guessing = [...byAddress.entries()]
+    .filter(([, a]) => a.n >= SIGNIN_ADDRESS_MIN && a.emails.size >= SIGNIN_ADDRESS_EMAILS)
+    .sort((x, y) => y[1].n - x[1].n);
+  if (guessing.length > 0) {
+    const worst = guessing.slice(0, 3).map(([ip, a]) => `${ip}: ${a.n} failed sign-ins for ${a.emails.size} different emails`).join('; ');
+    out.push({
+      key: 'signin_guessing', severity: 'warning',
+      title: `Password guessing: ${plural(guessing.length, 'network address', 'network addresses')} in the last hour`,
+      detail: `${worst}. Each email is locked from that address after five wrong passwords, and the address after twenty, so this is being held back; it is reported so you know it is happening.`,
+      where: `${AUDIT_PAGE}, action auth.login_fail`,
+    });
+  }
+  if (fails.length >= SIGNIN_TOTAL_MIN) {
+    out.push({
+      key: 'signin_failures', severity: 'warning',
+      title: `Failed sign-ins: ${fails.length} in the last hour`,
+      detail: `From ${plural(byAddress.size, 'network address', 'network addresses')}. A normal hour has a handful. Many addresses each trying a few passwords is how a spread-out attack looks; a sign-in problem after a release looks the same, so check that sign-in works.`,
+      where: `${AUDIT_PAGE}, action auth.login_fail`,
+    });
+  }
+
+  const codes = new Map();
+  for (const r of rows.filter((x) => x.action === 'auth.mfa_failed' && x.actor_user_id)) {
+    const c = codes.get(r.actor_user_id) || { n: 0, email: r.actor_email };
+    c.n += 1; codes.set(r.actor_user_id, c);
+  }
+  const codeGuessing = [...codes.values()].filter((c) => c.n >= TWO_STEP_ACCOUNT_MIN).sort((x, y) => y.n - x.n);
+  if (codeGuessing.length > 0) {
+    out.push({
+      key: 'two_step_guessing', severity: 'warning',
+      title: `Wrong 2-step codes again and again: ${plural(codeGuessing.length, 'account', 'accounts')}`,
+      detail: `${codeGuessing.slice(0, 5).map((c) => `${c.email || 'unknown'} (${c.n})`).join(', ')}. The password was right each time and the code was not. Either the owner is locked out of their authenticator, or someone else has the password. Codes are limited to five tries per 15 minutes.`,
+      where: 'Admin → Users: open the account and contact the owner; they should change their password',
+    });
+  }
+
+  const paced = new Map();
+  for (const r of rows.filter((x) => x.action === 'api.write_limit' && x.actor_user_id)) paced.set(r.actor_user_id, r.actor_email);
+  if (paced.size > 0) {
+    out.push({
+      key: 'change_limit', severity: 'warning',
+      title: `Changing things faster than a person can: ${plural(paced.size, 'account', 'accounts')}`,
+      detail: `${[...paced.values()].slice(0, 5).map((e) => e || 'unknown').join(', ')}. More than 240 changes in a minute or 3,000 in an hour, so the extra requests were refused. A script, or a screen stuck in a loop.`,
+      where: `${AUDIT_PAGE}, action api.write_limit, then Admin → Users for the account`,
+    });
+  }
+  return out;
+}
+
 // Run every check, never letting one broken check hide the others. A check
 // that throws becomes its own warning so the breakage is still reported.
 export async function runOpsChecks({ now = new Date() } = {}) {
@@ -265,6 +350,7 @@ export async function runOpsChecks({ now = new Date() } = {}) {
     ['webhook_failures', () => checkWebhookFailures()],
     ['readiness', () => checkReadiness()],
     ['billing_integrity', () => checkBillingIntegrity()],
+    ['unusual_traffic', () => checkUnusualTraffic()],
   ];
   const firing = [];
   for (const [name, fn] of groups) {

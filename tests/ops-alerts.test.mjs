@@ -59,6 +59,8 @@ async function main() {
   await sql`DELETE FROM webhook_failures`;
   await sql`DELETE FROM ivy_failures WHERE created_at > NOW() - INTERVAL '2 hours'`;
   await sql`DELETE FROM cron_runs WHERE ok = FALSE OR finished_at IS NULL`;
+  // Other suites leave failed sign-ins behind; the traffic check reads those.
+  await sql`DELETE FROM audit_events WHERE action IN ('auth.login_fail', 'auth.mfa_failed', 'api.write_limit') AND created_at > NOW() - INTERVAL '2 hours'`;
   for (const name of crons) await seedHealthyCron(name);
   // Every job has existed with its current schedule for a long time, so the
   // staleness rules below apply in full.
