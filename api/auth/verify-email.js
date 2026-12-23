@@ -6,12 +6,31 @@
 // silently. If a SECOND click finds the token already consumed but the
 // user IS verified, we return 200 instead of 401 so the user doesn't
 // see "this link is invalid" after a successful first hit.
+//
+// WHO MAY CONFIRM. Opening the link proves the inbox. It does not prove
+// that the person opening it made the account or chose its password:
+// anyone can sign up with someone else's address and their own password.
+// If the real owner of the address (or a mail scanner that opens links)
+// then opened the genuine email, the account was confirmed with the
+// stranger's password still working, and the client portal attached every
+// client record with that email to it (api/_lib/clientPortal.js).
+//
+// So the link only confirms an account for someone who also shows they
+// made it, by any one of:
+//   - the sign-up ticket (the same browser or app that signed up),
+//   - being signed in to that account here,
+//   - the account's password:  body { token, password }
+// Otherwise nothing changes and the answer is 403 `password_required`.
+// The page then asks for the password, and offers "reset your password"
+// (which proves the inbox again, sets a password only they know and signs
+// out every other device) for someone who does not have it.
 import { sql } from '../_lib/db.js';
 import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { enforce, getClientIp } from '../_lib/rate-limit.js';
 import { findValidToken, consumeToken, KIND_VERIFY } from '../_lib/tokens.js';
-import { invalidateUserCache, signSession, setSessionCookie, isNativeClient } from '../_lib/auth.js';
+import { invalidateUserCache, signSession, setSessionCookie, isNativeClient, readSession, verifyPassword } from '../_lib/auth.js';
+import { recordAudit } from '../_lib/audit.js';
 import { readSignupTicket } from '../_lib/signupTicket.js';
 import { clearRateLimit } from '../_lib/rate-limit.js';
 import { sendEmail } from '../_lib/email.js';
@@ -34,16 +53,21 @@ export default async function handler(req, res) {
     ]);
     if (blocked) return;
 
-    const { token, ticket } = await readBody(req);
+    const { token, ticket, password } = await readBody(req);
     const valid = await findValidToken({ kind: KIND_VERIFY, raw: token });
     if (!valid) return unauthorized(res, 'This verification link is invalid or has expired');
 
     // Read the user row regardless of whether the token's been used yet.
     const { rows } = await sql`
-      SELECT id, email, name, created_at, email_verified_at, confirm_required, signup_role
+      SELECT id, email, name, created_at, email_verified_at, confirm_required, signup_role,
+             password_hash, password_changed_at
       FROM users WHERE id = ${valid.userId}
     `;
     const user = rows[0];
+    // Kept out of every answer below.
+    const passwordHash = user?.password_hash || null;
+    const passwordChangedAt = user?.password_changed_at || null;
+    if (user) { delete user.password_hash; delete user.password_changed_at; }
     // A confirm-first sign-up being finished by this link.
     const finishing = !!user?.confirm_required && !user.email_verified_at;
     if (user) { delete user.confirm_required; delete user.signup_role; }
@@ -73,6 +97,40 @@ export default async function handler(req, res) {
         return ok(res, { user, alreadyVerified: true });
       }
       return unauthorized(res, 'This verification link is invalid or has expired');
+    }
+
+    // An address that is already confirmed has nothing left to prove. For
+    // one that is not, the person opening the link must show they made
+    // the account (see the top of this file).
+    const sameDevice = readSignupTicket(ticket) === user.id;
+    if (!user.email_verified_at && !sameDevice) {
+      const session = readSession(req);
+      const signedInHere = !!session && session.sub === user.id && !session.imp
+        && !(passwordChangedAt && session.iat && session.iat * 1000 < new Date(passwordChangedAt).getTime());
+      if (!signedInHere) {
+        const typed = typeof password === 'string' ? password : '';
+        if (!typed) {
+          // Nothing is confirmed and the link stays good.
+          return res.status(403).json({
+            error: 'To finish, enter the password you chose when you signed up.',
+            code: 'password_required',
+            email: user.email,
+          });
+        }
+        // Same pace as the sign-in code step, keyed on the account.
+        const slow = await enforce(req, res, [
+          { key: `verify-email:pw:${user.id}`, max: 5, windowSeconds: 60 },
+        ]);
+        if (slow) return;
+        if (!passwordHash || !(await verifyPassword(typed, passwordHash))) {
+          recordAudit(req, { actor: user, targetUserId: user.id, action: 'auth.verify_email.failed', meta: { reason: 'wrong_password' } });
+          return res.status(400).json({
+            error: 'That is not the password this account was created with. Try again, or reset your password.',
+            code: 'wrong_password',
+            email: user.email,
+          });
+        }
+      }
     }
 
     await sql`
@@ -110,11 +168,9 @@ export default async function handler(req, res) {
       console.error('[verify-email] welcome email failed:', mailErr?.message);
     }
     // Signed straight in only on the browser or app that made the sign-up
-    // (it holds the ticket). Whoever opens the link anywhere else has
-    // proved the inbox, not that they chose the password, so they are
-    // asked to sign in: if the password is not theirs, "forgot password"
-    // puts the account in their hands alone.
-    const sameDevice = readSignupTicket(ticket) === valid.userId;
+    // (it holds the ticket). Anywhere else the password was just typed to
+    // get this far; that place is told the account is ready, and the place
+    // the sign-up was made carries on by itself.
     if (!sameDevice) return ok(res, { user: { email: refreshed.rows[0].email }, confirmed: true, signedIn: false, role });
     const sessionToken = signSession(valid.userId);
     setSessionCookie(res, sessionToken);

@@ -71,7 +71,6 @@ const PUBLIC = {
   'api/auth/logout.js': ['sameorigin'],
   'api/auth/mfa/send-code.js': ['token', 'sameorigin'],
   'api/auth/signup-status.js': ['limit', 'sameorigin'],
-  'api/auth/verify-email.js': ['limit', 'token', 'sameorigin'],
   'api/early-access/invite.js': ['limit', 'token', 'sameorigin'],
   'api/early-access/status.js': ['token'],
   'api/early-access/verify.js': ['limit', 'signed', 'sameorigin'],

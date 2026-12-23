@@ -76,7 +76,9 @@ async function run() {
     assert(inv0 && inv0.claimed_at === null, 'invite still unclaimed before confirmation');
     const vtok = await createToken({ userId: newUserId, kind: KIND_VERIFY, ttlMinutes: 60 });
     r = mockRes();
-    await verifyEmailHandler(req({ method: 'POST', body: { token: vtok } }), r);
+    // The link asks whoever opens it to show they made the account; here
+    // that is the sign-up password (tests/verify-email-proof.test.mjs).
+    await verifyEmailHandler(req({ method: 'POST', body: { token: vtok, password: 'sufficiently-long-pass-123' } }), r);
     assert(r.statusCode === 200, `email confirmed (got ${r.statusCode})`);
     row = await wsRow(ws.id);
     assert(!!row.comp_until && new Date(row.comp_until) > new Date(), `comp_until stamped (${row.comp_until})`);

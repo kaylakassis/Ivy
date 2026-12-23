@@ -116,9 +116,17 @@ async function main() {
   console.log('\n[4] opening the link');
   const otherDevice = addr('other');
   const rOther = await call(signupHandler, form(otherDevice, PW, { confirmFirst: true, mode: 'client' }));
+  // Opening the link proves the inbox, not who chose the password, so
+  // anywhere but the place that signed up it asks for the password first
+  // (tests/verify-email-proof.test.mjs covers why).
   let v = await call(verifyHandler, { token: linkToken(mailTo(otherDevice)[0]) });
+  assert(v.statusCode === 403 && v.body.code === 'password_required' && v.body.email === otherDevice && !hasSession(v) && (await userOf(otherDevice)).email_verified_at === null,
+    'opened somewhere else (another phone, the mail app): asks for the password, and nothing is confirmed yet');
+  st = await call(statusHandler, { ticket: rOther.body.ticket });
+  assert(st.body.confirmed === false, 'the screen that is waiting keeps waiting');
+  v = await call(verifyHandler, { token: linkToken(mailTo(otherDevice)[0]), password: PW });
   assert(v.statusCode === 200 && v.body.confirmed === true && v.body.signedIn === false && !hasSession(v) && JSON.stringify(Object.keys(v.body.user)) === '["email"]',
-    'opened somewhere else (another phone, the mail app): confirmed, not signed in, and no account details handed over');
+    'with the password: confirmed, not signed in there, and no account details handed over');
   st = await call(statusHandler, { ticket: rOther.body.ticket });
   assert(st.body.confirmed === true, 'the screen that is waiting sees it has been opened');
   let li = await call(loginHandler, { email: otherDevice, password: PW });
@@ -134,7 +142,7 @@ async function main() {
   const thief = addr('thief');
   const rThief = await call(signupHandler, form(thief, PW, { confirmFirst: true }));
   v = await call(verifyHandler, { token: linkToken(mailTo(thief)[0]), ticket: rNew.body.ticket });
-  assert(v.body.confirmed === true && v.body.signedIn === false && !hasSession(v), 'a ticket from a different sign-up does not sign anyone in');
+  assert(v.statusCode === 403 && !v.body.confirmed && !hasSession(v) && (await userOf(thief)).email_verified_at === null, 'a ticket from a different sign-up neither confirms nor signs anyone in');
   v = await call(verifyHandler, { token: 'made-up-token', ticket: rThief.body.ticket });
   assert(v.statusCode === 401 && !hasSession(v), 'a ticket without a real link does nothing');
   assert(readSignupTicket(makeSignupTicket(done.id, Date.now() - 25 * 3600e3)) === null && readSignupTicket(`${done.id}.9999999999999.${'0'.repeat(64)}`) === null && readSignupTicket(makeDecoyTicket()) !== null,
@@ -150,7 +158,9 @@ async function main() {
   assert(r2.statusCode === 202 && second.id !== firstId && second.name === 'Second Try' && mailTo(redo).length === 2, '"Send it again" (or signing up again) replaces the unfinished attempt and sends a fresh link');
   v = await call(verifyHandler, { token: firstLink });
   assert(v.statusCode === 401, 'the older email\'s link stops working');
-  v = await call(verifyHandler, { token: linkToken(mailTo(redo)[1]) });
+  v = await call(verifyHandler, { token: linkToken(mailTo(redo)[1]), password: 'first-password-123' });
+  assert(v.statusCode === 400 && v.body.code === 'wrong_password', 'the replaced attempt\'s password does not finish the new one');
+  v = await call(verifyHandler, { token: linkToken(mailTo(redo)[1]), password: 'second-password-456' });
   li = await call(loginHandler, { email: redo, password: 'second-password-456' });
   const liOld = await call(loginHandler, { email: redo, password: 'first-password-123' });
   assert(v.body.confirmed === true && li.statusCode === 200 && liOld.statusCode === 401, 'the newest attempt\'s password is the one that counts');
@@ -160,7 +170,8 @@ async function main() {
   const scan = addr('scanned');
   const rScan = await call(signupHandler, form(scan, PW, { confirmFirst: true }));
   const scanLink = linkToken(mailTo(scan)[0]);
-  await call(verifyHandler, { token: scanLink });                      // the mail scanner
+  v = await call(verifyHandler, { token: scanLink });                  // the mail scanner
+  assert(v.statusCode === 403 && (await userOf(scan)).email_verified_at === null, 'a mail scanner opening the link confirms nothing');
   v = await call(verifyHandler, { token: scanLink, ticket: rScan.body.ticket });   // then the person
   assert(v.statusCode === 200 && v.body.signedIn === true && hasSession(v), 'a mail scanner opening the link first does not strand the person: their tap still signs them in');
   v = await call(verifyHandler, { token: scanLink });

@@ -115,7 +115,9 @@ async function run() {
   const wlUserId = (await sql`SELECT id FROM users WHERE email = ${wlEmail}`).rows[0].id;
   const vtok = await createToken({ userId: wlUserId, kind: KIND_VERIFY, ttlMinutes: 60 });
   r = makeRes();
-  await verifyEmailHandler(req({ body: { token: vtok } }), r);
+  // The link asks whoever opens it to show they made the account; here
+  // that is the sign-up password (tests/verify-email-proof.test.mjs).
+  await verifyEmailHandler(req({ body: { token: vtok, password: 'a-sufficiently-long-password' } }), r);
   assert(r.statusCode === 200, 'email confirmed');
   ws = (await sql`SELECT w.waitlist_discount_at FROM workspaces w JOIN users u ON u.id = w.owner_id WHERE u.email = ${wlEmail}`).rows[0];
   assert(ws && ws.waitlist_discount_at !== null, 'waitlisted signup IS discount-eligible once the email is confirmed (stamped)');

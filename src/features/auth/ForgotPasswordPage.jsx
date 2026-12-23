@@ -1,12 +1,15 @@
 // /forgot-password - request a password reset email.
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Icons } from '../../components/Icons.jsx';
 import { api } from '../../lib/api.js';
 import AuthShell from './AuthShell.jsx';
 
 export default function ForgotPasswordPage() {
-  const [email, setEmail] = useState('');
+  // The "confirm your email" page sends people here with their address
+  // filled in (?email=) when they do not have the account's password.
+  const [params] = useSearchParams();
+  const [email, setEmail] = useState(() => params.get('email') || '');
   const [busy, setBusy]   = useState(false);
   const [sent, setSent]   = useState(false);
   const [err, setErr]     = useState(null);
