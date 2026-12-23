@@ -16,7 +16,7 @@ import {
 import { emailIsSuperAdmin } from '../../_lib/admin.js';
 import { readBody } from '../../_lib/body.js';
 import { decrypt } from '../../_lib/secrets.js';
-import { base32Decode, matchTotpStep, hashBackupCode } from '../../_lib/totp.js';
+import { base32Decode, matchTotpStep, totpSecretKey, hashBackupCode } from '../../_lib/totp.js';
 import { enforce, getClientIp, isAdminBypass, reserveAttempt, releaseAttempt } from '../../_lib/rate-limit.js';
 import { requireSameOrigin } from '../../_lib/security.js';
 import { recordAudit } from '../../_lib/audit.js';
@@ -119,9 +119,15 @@ export default async function handler(req, res) {
           // Each code works once. Only the request that moves the stored
           // step forward wins, so the same code sent twice (a replay, or
           // two requests at once) signs in once.
+          // The stored step counts only for the authenticator it was used
+          // with: after a move to a new app, its first code is a new code
+          // even inside the same half minute.
+          const key = totpSecretKey(secretBuf);
           const won = await sql`
-            UPDATE users SET totp_last_step = ${step}
-             WHERE id = ${userId} AND (totp_last_step IS NULL OR totp_last_step < ${step})
+            UPDATE users SET totp_last_step = ${step}, totp_last_step_key = ${key}
+             WHERE id = ${userId}
+               AND (totp_last_step IS NULL OR totp_last_step < ${step}
+                    OR totp_last_step_key IS DISTINCT FROM ${key})
             RETURNING id`;
           if (won.rows.length > 0) { passed = true; via = 'totp'; }
           else reused = true;

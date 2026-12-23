@@ -95,6 +95,14 @@ export function verifyTotp(secretBuf, code, opts = {}) {
 // accepted and refuses that step and any earlier one, so a code works
 // once: someone who sees a code being typed (or relays it through a fake
 // sign-in page) cannot use it again in the minute or so it stays valid.
+// A short fingerprint of an authenticator secret, kept beside the last
+// used step so the "each code works once" rule follows the authenticator:
+// a step used with the old app says nothing about a code from a new one.
+// One-way and cut short, so it cannot be turned back into the secret.
+export function totpSecretKey(secretBuf) {
+  return crypto.createHash('sha256').update(secretBuf).digest('hex').slice(0, 16);
+}
+
 export function matchTotpStep(secretBuf, code, { period = 30, drift = 1 } = {}) {
   const target = String(code || '').trim();
   if (!/^\d{6}$/.test(target)) return null;

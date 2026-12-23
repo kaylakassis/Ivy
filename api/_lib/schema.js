@@ -480,6 +480,10 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS known_login_fingerprints JSONB NOT NU
 -- A code for that step or an earlier one is refused, so each code works
 -- once (api/auth/totp/challenge.js).
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step BIGINT;
+-- Which authenticator the step above was used with (a short fingerprint of
+-- its secret). After someone moves to a new authenticator, the stored step
+-- belongs to the old one and must not block the new app's first code.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step_key TEXT;
 -- Welcome-email sequence tracker. Keys are 'day1' | 'day3' | 'day7' | 'day14',
 -- values are ISO timestamps. Stored as JSONB so we can add new beats later
 -- without another migration.

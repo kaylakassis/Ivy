@@ -14,6 +14,8 @@
 //   [2] twenty wrong six-digit codes in 24 hours, then codes are paused;
 //       a backup code still works; right codes do not use up the allowance
 //   [3] a burst of parallel guesses cannot get past the daily limit
+//   Also in [1]: after moving to a new authenticator, its first code works
+//   (the stored step belongs to the old one)
 //
 // Run: node --import ./tests/bootstrap.mjs ./tests/mfa-code-limits.test.mjs
 process.env.SECRETS_KEY ||= 'a'.repeat(64);
@@ -88,6 +90,22 @@ async function run() {
   await settle();
   r = await challenge(A.uid, generateTotp(A.secret));
   assert(signedIn(r), 'a later code signs in as usual');
+  // Moving to a new authenticator: the step kept on the account belongs to
+  // the old one, so the new app's first code works even when the old app's
+  // code for this same half minute (or a later one) was already used.
+  const fresh = generateSecret();
+  await sql`UPDATE users SET totp_secret_encrypted = ${encrypt(base32Encode(fresh))}, totp_enrolled_at = NOW() WHERE id = ${A.uid}`;
+  await settle();
+  await sql`UPDATE users SET totp_last_step = ${Math.floor(Date.now() / 30000) + 1} WHERE id = ${A.uid}`;
+  await clearMinute(A.uid);
+  const firstNew = generateTotp(fresh);
+  r = await challenge(A.uid, firstNew);
+  assert(signedIn(r), `after moving to a new authenticator, its first code signs in (${r.statusCode})`);
+  r = await challenge(A.uid, firstNew);
+  assert(r.statusCode === 401 && /already been used/i.test(r.body?.error || ''), `and that code still works only once (${r.statusCode})`);
+  await clearMinute(A.uid);
+  r = await challenge(A.uid, generateTotp(A.secret));
+  assert(r.statusCode === 401 && !signedIn(r), 'a code from the old authenticator no longer signs in');
   await clearMinute(A.uid);
   r = await challenge(A.uid, 'ABCD-EFGH');
   assert(signedIn(r), 'a backup code is not affected');
