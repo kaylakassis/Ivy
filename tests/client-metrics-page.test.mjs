@@ -53,7 +53,14 @@ async function mkBusiness(tag) {
   return { uid, ws };
 }
 const mkClient = async (ws, name) => (await sql`INSERT INTO clients (workspace_id, name) VALUES (${ws}, ${name}) RETURNING id`).rows[0].id;
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// The answer is a map keyed by client id, and the endpoint reads the ids
+// with no ORDER BY, so the order of the keys is whatever the database
+// happens to return (it can differ between ?all=1 and ?ids=). Compare the
+// contents, not the order.
+const canon = (v) => (Array.isArray(v) ? v.map(canon)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])]))
+  : v);
+const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 
 async function run() {
   await ensureSchemaApplied();
