@@ -58,6 +58,7 @@ import {
 
 import { labelled } from '../../lib/labelled.js';
 import NotABusiness from '../../components/NotABusiness.jsx';
+import Paywall from '../billing/Paywall.jsx';
 // OTHER / OUTSIDE_US sentinels, validation and the save payload for the
 // About step live in aboutFields.jsx (shared with the dashboard prompt).
 
@@ -150,7 +151,27 @@ function isServerTrouble(e) {
   return !st || st >= 500;
 }
 
+// Setup is free to use for a limited time (the server's setup grace
+// period). When that time is over and the wizard was never finished, every
+// save the wizard makes would be refused, so the owner gets the paywall
+// here instead of steps that cannot save. Once a plan or trial is running
+// the wizard comes back where they left off. On a risk hold the wizard
+// stays (subscribing would not unlock anything; the app shell says so).
 export default function OnboardingPage() {
+  const { ctx, refresh } = useUserContext();
+  const walled = !!(ctx?.isOwner && ctx?.owns?.setupGraceEnded
+    && !ctx?.subscription?.isActive && !ctx?.subscription?.onHold);
+  // Same body class the app shell sets: locks the page behind the wall.
+  useEffect(() => {
+    if (!walled) return undefined;
+    document.body.classList.add('app-walled');
+    return () => document.body.classList.remove('app-walled');
+  }, [walled]);
+  if (walled) return <Paywall ctx={ctx} onRefresh={refresh}/>;
+  return <OnboardingWizard/>;
+}
+
+function OnboardingWizard() {
   const [tweaks] = useTweaks();
   const { user } = useAuth();
   const { ctx } = useUserContext();

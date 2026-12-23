@@ -144,7 +144,7 @@ export async function invalidateOwnerWorkspaceByWorkspaceId(workspaceId) {
 async function ownsWorkspaceFromDb(userId) {
   try {
     const { rows } = await sql`
-      SELECT w.id, w.onboarded_at, w.business_type,
+      SELECT w.id, w.onboarded_at, w.created_at, w.business_type,
              w.subscription_status, w.trial_ends_at, w.subscription_period_end, w.comp_until, w.risk_hold_at,
              w.subscription_source, w.cancel_at_period_end, w.data_deletion_at,
              w.stripe_customer_id, w.stripe_subscription_id,
@@ -158,6 +158,7 @@ async function ownsWorkspaceFromDb(userId) {
     return {
       id: r.id,
       onboardedAt: r.onboarded_at,
+      createdAt: r.created_at,
       businessType: r.business_type || 'both',
       bizName: r.biz_name || null,
       slug:    r.slug || null,
@@ -172,11 +173,12 @@ async function ownsWorkspaceFromDb(userId) {
     // eslint-disable-next-line no-console
     console.error('[clientPortal] ownsWorkspace full query failed; falling back:', err.message);
     try {
-      const { rows } = await sql`SELECT id, onboarded_at FROM workspaces WHERE owner_id = ${userId} ORDER BY created_at ASC, id ASC LIMIT 1`;
+      const { rows } = await sql`SELECT id, onboarded_at, created_at FROM workspaces WHERE owner_id = ${userId} ORDER BY created_at ASC, id ASC LIMIT 1`;
       if (!rows.length) return null;
       return {
         id: rows[0].id,
         onboardedAt: rows[0].onboarded_at,
+        createdAt: rows[0].created_at,
         businessType: 'both',  // safe default - column may be pre-migration
         bizName: null,
         slug: null,
@@ -208,6 +210,25 @@ async function ownsWorkspaceFromDb(userId) {
 // `incomplete` is INTENTIONALLY not on the allowed list - under the
 // hard paywall it shows the wall so the owner sees the right CTA, not
 // a half-broken app.
+// How long a new business may use everything without a plan while it sets
+// up. A new owner starts with no plan and no trial, fills in the setup
+// wizard, and meets the paywall when the wizard is finished. "Finished" is
+// only ever recorded by the app itself (POST /api/onboarding/complete), so
+// with no time limit an account that simply never sent that request kept
+// every paid feature, free, for good. The exemption is therefore bounded
+// by the age of the business: after SETUP_GRACE_DAYS an unfinished setup
+// is treated like any other business with no plan.
+//
+// row needs onboarded_at and created_at. Anything it cannot read counts as
+// "not in the free setup period" (the paywall then decides).
+export const SETUP_GRACE_DAYS = 7;
+const SETUP_GRACE_MS = SETUP_GRACE_DAYS * 24 * 60 * 60 * 1000;
+export function setupGraceOpen(row, now = Date.now()) {
+  if (!row || row.onboarded_at != null) return false;
+  const made = row.created_at ? new Date(row.created_at).getTime() : NaN;
+  return Number.isFinite(made) && now - made < SETUP_GRACE_MS;
+}
+
 export function isWorkspaceActive(row) {
   if (!row) return false;
   // A risk hold (api/_lib/riskHold.js) beats everything, comp included:
@@ -344,6 +365,12 @@ export async function userContext(user) {
       name: workspace.bizName || null,
       slug: workspace.slug || null,
       hasBillingRecord: !!workspace.hasBillingRecord,
+      // Setup was never finished and its free period is over
+      // (setupGraceOpen): the wizard shows the paywall instead of steps
+      // whose saves would be refused. Worked out on every read, not kept
+      // in the cached workspace blob, so it turns on by the clock.
+      setupGraceEnded: !workspace.onboardedAt
+        && !setupGraceOpen({ onboarded_at: null, created_at: workspace.createdAt }),
     } : null,
     onboardedAt: workspace?.onboardedAt || null,
     bizName: workspace?.bizName || null,

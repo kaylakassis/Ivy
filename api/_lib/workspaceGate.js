@@ -31,7 +31,7 @@
 // cache the negative answer, so re-checking right after a successful
 // checkout doesn't get stuck on a stale "blocked".
 import { ensureWorkspace } from './auth.js';
-import { isWorkspaceActive } from './clientPortal.js';
+import { isWorkspaceActive, setupGraceOpen } from './clientPortal.js';
 import { isHelperUser, helperWorkspaceFromRequest, resolveHelperAccess } from './helpers.js';
 import { sql } from './db.js';
 import { stampRequestId } from './monitoring.js';
@@ -152,7 +152,7 @@ export async function ensureActiveWorkspace(user, req, res, opts = {}) {
   try {
     const { rows } = await sql`
       SELECT subscription_status, trial_ends_at, subscription_period_end, comp_until, onboarded_at,
-             risk_hold_at
+             created_at, risk_hold_at
         FROM workspaces
        WHERE id = ${workspaceId}
        LIMIT 1
@@ -208,7 +208,11 @@ export async function ensureActiveWorkspace(user, req, res, opts = {}) {
   // wizard's first calendar PATCH 402s and the new owner can't proceed.
   // We cache this just like a positive subscription so we don't hammer
   // the DB on every request during the onboarding session.
-  if (row.onboarded_at == null) {
+  //
+  // Bounded by the age of the business (setupGraceOpen). onboarded_at is
+  // only ever set by the app's own "I'm done" request, so an account that
+  // never sent it would otherwise keep every paid feature for good.
+  if (setupGraceOpen(row)) {
     cacheStore(workspaceId);
     return workspaceId;
   }
@@ -233,6 +237,10 @@ export async function ensureActiveWorkspace(user, req, res, opts = {}) {
     && row.trial_ends_at
     && new Date(row.trial_ends_at).getTime() <= Date.now();
 
+  // Never finished setup and the free setup period is over: say that,
+  // not "needs a successful payment" (they have never been asked for one).
+  const setupEnded = row.onboarded_at == null && !row.trial_ends_at && (status === 'incomplete' || status === 'inactive');
+
   return deny(res, {
     error: 'subscription-required',
     status: trialExpired ? 'trial-expired' : status,
@@ -240,6 +248,7 @@ export async function ensureActiveWorkspace(user, req, res, opts = {}) {
         status === 'suspended'  ? 'Your subscription is suspended. Update your payment method to restore access.'
       : trialExpired            ? 'Your free trial has ended. Subscribe to keep creating.'
       : status === 'cancelled'  ? 'Your subscription was cancelled. Reactivate to keep creating.'
+      : setupEnded              ? 'Your free setup time has ended. Start your plan to keep going.'
       : status === 'incomplete' ? 'Your subscription needs a successful payment to activate.'
       :                            'Your subscription is no longer active.',
   });
@@ -268,7 +277,7 @@ export async function workspaceStanding(workspaceId) {
   try {
     const { rows } = await sql`
       SELECT w.subscription_status, w.trial_ends_at, w.subscription_period_end, w.comp_until,
-             w.onboarded_at, w.risk_hold_at, u.user_type
+             w.onboarded_at, w.created_at, w.risk_hold_at, u.user_type
         FROM workspaces w LEFT JOIN users u ON u.id = w.owner_id
        WHERE w.id = ${workspaceId}
        LIMIT 1
@@ -282,7 +291,7 @@ export async function workspaceStanding(workspaceId) {
   if (!row) return { onHold: false, canChange: false, reason: 'inactive' };
   if (row.risk_hold_at) return { onHold: true, canChange: false, reason: 'on_hold' };
   if (row.user_type === 'sponsored' || row.user_type === 'beta') return { onHold: false, canChange: true, reason: null };
-  if (row.onboarded_at == null) return { onHold: false, canChange: true, reason: null };
+  if (setupGraceOpen(row)) return { onHold: false, canChange: true, reason: null };
   if (isWorkspaceActive(row)) return { onHold: false, canChange: true, reason: null };
   return { onHold: false, canChange: false, reason: 'inactive' };
 }
