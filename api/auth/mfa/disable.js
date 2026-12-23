@@ -43,16 +43,20 @@ export default async function handler(req, res) {
 
     const totpStays = method === 'email' && !!row.totp_enrolled_at;
     if (totpStays) {
-      await sql`UPDATE users SET mfa_email_enabled_at = NULL, updated_at = NOW() WHERE id = ${user.id}`;
+      await sql`UPDATE users SET mfa_email_enabled_at = NULL,
+                       totp_pending_secret_encrypted = NULL, totp_pending_backup_codes_hashed = NULL,
+                       updated_at = NOW() WHERE id = ${user.id}`;
     } else {
       // Nothing left guarding sign-in: clear every method and the backup codes.
       await sql`
         UPDATE users SET
-          mfa_email_enabled_at     = NULL,
-          totp_secret_encrypted    = NULL,
-          totp_backup_codes_hashed = NULL,
-          totp_enrolled_at         = NULL,
-          updated_at               = NOW()
+          mfa_email_enabled_at             = NULL,
+          totp_secret_encrypted            = NULL,
+          totp_backup_codes_hashed         = NULL,
+          totp_enrolled_at                 = NULL,
+          totp_pending_secret_encrypted    = NULL,
+          totp_pending_backup_codes_hashed = NULL,
+          updated_at                       = NOW()
          WHERE id = ${user.id}
       `;
     }

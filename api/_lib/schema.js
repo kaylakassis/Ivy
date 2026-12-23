@@ -57,6 +57,13 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy_accepted_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret_encrypted TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enrolled_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_backup_codes_hashed JSONB;
+-- An authenticator setup that has been started but not confirmed yet. It
+-- waits here; the secret and backup codes above (the ones sign-in uses)
+-- are only replaced once a code from the new setup is accepted
+-- (api/auth/totp/verify.js). Starting a setup therefore never weakens or
+-- removes the protection already on the account.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_secret_encrypted TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_pending_backup_codes_hashed JSONB;
 
 -- In-app notification feed. push.js' notifyOwner / notifyClient INSERT
 -- a row here BEFORE the push fanout so the bell + dropdown surface

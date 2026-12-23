@@ -6,10 +6,11 @@
 // this succeeds, enrollment is "pending" and login is NOT gated.
 //
 // Used in two places:
-//   1. End of the enrollment flow (Account -> Security): confirms
-//      setup before turning the gate on.
-//   2. Re-confirming a code after a backup-code consume (the user
-//      can re-enroll a different device).
+//   1. End of the enrollment flow (Account -> Security): a code from the
+//      PENDING setup (enroll.js) makes that setup the live one. This is
+//      the only moment an existing secret and its backup codes are
+//      replaced, and the owner is emailed when it happens.
+//   2. Re-confirming a code from the app that is already on.
 //
 // Rate-limited: 5 attempts per minute per user to slow down a
 // brute-force attempt against the 6-digit space (~1M codes).
@@ -51,27 +52,67 @@ export default async function handler(req, res) {
       return badRequest(res, 'Enter the 6-digit code from your authenticator app.');
     }
 
-    // Pull the pending secret. Reject if enrollment was never
-    // initiated (no secret on file).
+    // A setup started by enroll.js waits in the pending columns; the live
+    // secret is what sign-in uses. Reject if neither exists.
     const { rows } = await sql`
-      SELECT totp_secret_encrypted, totp_enrolled_at
+      SELECT totp_secret_encrypted, totp_enrolled_at, mfa_email_enabled_at,
+             totp_pending_secret_encrypted, totp_pending_backup_codes_hashed
         FROM users WHERE id = ${user.id}
     `;
     const row = rows[0];
-    if (!row?.totp_secret_encrypted) {
+    if (!row?.totp_secret_encrypted && !row?.totp_pending_secret_encrypted) {
       return badRequest(res, "Start enrollment first - your secret isn't on file yet.");
     }
+    const matches = (encrypted) => {
+      if (!encrypted) return false;
+      try { return verifyTotp(base32Decode(decrypt(encrypted)), code, { drift: 1 }); }
+      catch (e) {
+        // eslint-disable-next-line no-console
+        console.error('[totp/verify] decrypt failed for user', user.id, e.message);
+        return false;
+      }
+    };
+    const wasEnrolled = !!row.totp_enrolled_at;
 
-    let secretBase32;
-    try { secretBase32 = decrypt(row.totp_secret_encrypted); }
-    catch (e) {
-      // eslint-disable-next-line no-console
-      console.error('[totp/verify] decrypt failed for user', user.id, e.message);
-      return serverError(res, new Error('Could not read your stored 2FA secret. Re-enroll from Account → Security.'));
+    // 1. A code from the PENDING setup: it becomes the live one. Only now
+    //    do the old secret and the old backup codes stop working. The
+    //    WHERE clause makes sure the setup being confirmed is still the one
+    //    on file (a newer setup started meanwhile wins).
+    if (matches(row.totp_pending_secret_encrypted)) {
+      const promoted = await sql`
+        UPDATE users SET
+          totp_secret_encrypted            = totp_pending_secret_encrypted,
+          totp_backup_codes_hashed         = totp_pending_backup_codes_hashed,
+          totp_enrolled_at                 = NOW(),
+          totp_pending_secret_encrypted    = NULL,
+          totp_pending_backup_codes_hashed = NULL,
+          updated_at                       = NOW()
+         WHERE id = ${user.id}
+           AND totp_pending_secret_encrypted = ${row.totp_pending_secret_encrypted}
+        RETURNING id
+      `;
+      if (promoted.rows.length === 0) {
+        return badRequest(res, 'That setup was replaced by a newer one. Start again from Account, Security.');
+      }
+      // Security alert: 2-step turned on, or the authenticator app on an
+      // account that already had one was replaced. Fire-and-forget.
+      notifyTwoFactorChanged({
+        userId: user.id, enabled: true, method: 'totp', replaced: wasEnrolled,
+        ip: getClientIp(req), userAgent: req.headers['user-agent'],
+      });
+      recordAudit(req, {
+        actor: user, targetUserId: user.id,
+        action: wasEnrolled ? 'totp.replaced' : 'totp.enroll.completed',
+        meta: { email_codes_on: !!row.mfa_email_enabled_at },
+      });
+      invalidateUserCache(user.id); // /auth/me shows the new 2FA state at once
+      return ok(res, { ok: true, enrolled: true, enrolledAt: new Date().toISOString() });
     }
 
-    const secretBuf = base32Decode(secretBase32);
-    if (!verifyTotp(secretBuf, code, { drift: 1 })) {
+    // 2. A code from the LIVE secret: re-confirming an app that is already
+    //    on, or finishing a setup that was started before pending setups
+    //    existed (secret on file, not enrolled yet).
+    if (!matches(row.totp_secret_encrypted)) {
       recordAudit(req, {
         actor: user, targetUserId: user.id,
         action: 'totp.verify.failed',
@@ -79,12 +120,6 @@ export default async function handler(req, res) {
       });
       return badRequest(res, "That code didn't match. Double-check your authenticator and try again.");
     }
-
-    // Flip the enrolled_at switch. From here on, login.js will see
-    // a non-null totp_enrolled_at and require the challenge.
-    // (Note: the challenge endpoint + login flow change land in a
-    // separate commit after enrollment is verified working in prod.)
-    const wasEnrolled = !!row.totp_enrolled_at;
     if (!wasEnrolled) {
       await sql`
         UPDATE users SET totp_enrolled_at = NOW(), updated_at = NOW()

@@ -50,6 +50,9 @@ export default async function handler(req, res) {
 
     // Backup codes: keep an existing unused set (from the authenticator app),
     // otherwise make a fresh one to show once.
+    // An authenticator setup that was started (and not confirmed) before
+    // this moment is dropped: it was started without the password, and
+    // from here on changing 2-step needs one (totp/enroll.js).
     const list = Array.isArray(row.totp_backup_codes_hashed) ? row.totp_backup_codes_hashed : [];
     const hasUnused = list.some((c) => c && !c.used_at);
     let backupCodes = null;
@@ -58,11 +61,15 @@ export default async function handler(req, res) {
       const hashed = backupCodes.map((c) => ({ hash: hashBackupCode(c), used_at: null }));
       await sql`
         UPDATE users SET mfa_email_enabled_at = NOW(),
-               totp_backup_codes_hashed = ${JSON.stringify(hashed)}::jsonb, updated_at = NOW()
+               totp_backup_codes_hashed = ${JSON.stringify(hashed)}::jsonb,
+               totp_pending_secret_encrypted = NULL, totp_pending_backup_codes_hashed = NULL,
+               updated_at = NOW()
          WHERE id = ${user.id}
       `;
     } else {
-      await sql`UPDATE users SET mfa_email_enabled_at = NOW(), updated_at = NOW() WHERE id = ${user.id}`;
+      await sql`UPDATE users SET mfa_email_enabled_at = NOW(),
+                       totp_pending_secret_encrypted = NULL, totp_pending_backup_codes_hashed = NULL,
+                       updated_at = NOW() WHERE id = ${user.id}`;
     }
 
     recordAudit(req, { actor: user, targetUserId: user.id, action: 'mfa_email.enabled', meta: { new_backup_codes: !!backupCodes } });

@@ -59,18 +59,22 @@ export default async function handler(req, res) {
     if (emailStays) {
       await sql`
         UPDATE users SET
-          totp_secret_encrypted = NULL,
-          totp_enrolled_at      = NULL,
-          updated_at            = NOW()
+          totp_secret_encrypted            = NULL,
+          totp_enrolled_at                 = NULL,
+          totp_pending_secret_encrypted    = NULL,
+          totp_pending_backup_codes_hashed = NULL,
+          updated_at                       = NOW()
          WHERE id = ${user.id}
       `;
     } else {
       await sql`
         UPDATE users SET
-          totp_secret_encrypted    = NULL,
-          totp_backup_codes_hashed = NULL,
-          totp_enrolled_at         = NULL,
-          updated_at               = NOW()
+          totp_secret_encrypted            = NULL,
+          totp_backup_codes_hashed         = NULL,
+          totp_enrolled_at                 = NULL,
+          totp_pending_secret_encrypted    = NULL,
+          totp_pending_backup_codes_hashed = NULL,
+          updated_at                       = NOW()
          WHERE id = ${user.id}
       `;
     }
