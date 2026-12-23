@@ -38,11 +38,11 @@ export default async function handler(req, res) {
       return unauthorized(res, 'Your sign-in step expired. Please enter your password again.');
     }
 
-    // 5 attempts / minute / user — same posture as totp/verify. Keyed on the
-    // user (not IP) so a distributed brute-force still hits one shared cap.
+    // 5 attempts per 15 minutes per user, same posture as totp/verify. Keyed
+    // on the user (not IP) so a distributed brute-force still hits one cap.
     // Plus a per-IP ceiling so one machine can't work through many accounts.
     const blocked = await enforce(req, res, [
-      { key: `totp:challenge:${userId}`, max: 5, windowSeconds: 60 },
+      { key: `totp:challenge:${userId}`, max: 5, windowSeconds: 15 * 60 },
       { key: `mfa:challenge:ip:${getClientIp(req)}`, max: 30, windowSeconds: 600 },
     ]);
     if (blocked) return;

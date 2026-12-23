@@ -36,12 +36,11 @@ export default async function handler(req, res) {
       return badRequest(res, 'Confirm your email address first, using the link we emailed you. Then come back and turn this on.');
     }
 
-    // 5 attempts / minute / user. A brute-force from a different IP
-    // hits this same cap because we key on user, not IP. 1M codes
-    // / 5 per minute = 200k minutes ≈ 138 days to exhaust the space
-    // even with continuous attack. Acceptable.
+    // 5 attempts per 15 minutes per user. A brute-force from a different IP
+    // hits this same cap because we key on user, not IP: 480 guesses a day
+    // at a six-digit code.
     const blocked = await enforce(req, res, [
-      { key: `totp:verify:${user.id}`, max: 5, windowSeconds: 60 },
+      { key: `totp:verify:${user.id}`, max: 5, windowSeconds: 15 * 60 },
     ]);
     if (blocked) return;
 

@@ -22,8 +22,9 @@ export default async function handler(req, res) {
     if (!user) return;
     if (refuseImpersonated(req, res)) return;
 
+    // 5 per 15 minutes per user: this checks the password (see totp/disable).
     const blocked = await enforce(req, res, [
-      { key: `mfa:disable:${user.id}`, max: 5, windowSeconds: 60 },
+      { key: `mfa:disable:${user.id}`, max: 5, windowSeconds: 15 * 60 },
     ]);
     if (blocked) return;
 
