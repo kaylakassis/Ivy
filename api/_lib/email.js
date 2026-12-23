@@ -346,7 +346,7 @@ export function emailShell({ heading, body, ctaText, ctaUrl, footer, branding, p
          <tr>
            <td align="center" bgcolor="${accent}"
                style="border-radius:10px;background:${accent};">
-             <a href="${ctaUrl}"
+             <a href="${hrefAttr(ctaUrl)}"
                 style="display:inline-block;padding:14px 28px;font-family:${fontSans};font-size:14.5px;font-weight:600;color:${accentInk};text-decoration:none;border-radius:10px;letter-spacing:-0.005em;line-height:1;">
                ${escapeText(ctaText)}
              </a>
@@ -357,7 +357,7 @@ export function emailShell({ heading, body, ctaText, ctaUrl, footer, branding, p
          Trouble with the button? Paste this link into your browser:
        </div>
        <div style="font-size:11.5px;color:${C.fg2};line-height:1.55;word-break:break-all;margin-top:2px;">
-         <a href="${ctaUrl}" style="color:${C.fg2};text-decoration:underline;">${escapeText(ctaUrl)}</a>
+         <a href="${hrefAttr(ctaUrl)}" style="color:${C.fg2};text-decoration:underline;">${escapeText(ctaUrl)}</a>
        </div>`
     : '';
 
@@ -510,6 +510,13 @@ function escapeHeading(s) {
   return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 function escapeAttr(s) { return escapeText(s); }
+// A link written into href="...". Quotes and angle brackets are what could
+// end the attribute and start new markup, so those are escaped. `&` is left
+// as it is: every link the app builds has query strings, and they have
+// always been written this way.
+function hrefAttr(u) {
+  return String(u ?? '').replace(/["'<>]/g, (c) => ({ '"': '&quot;', "'": '&#39;', '<': '&lt;', '>': '&gt;' }[c]));
+}
 
 // ─────────────────────────────────────────────────────────────────────
 // Prefs-aware send wrappers

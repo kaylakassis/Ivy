@@ -28,7 +28,7 @@ import {
 import { appUrl, generateRawToken } from './tokens.js';
 import { sendPushToUser, notifyClientSafe } from './push.js';
 import { addMemory, listMemories, forgetMemoryMatching } from './ivyMemory.js';
-import { fireClientCreatedWorkflows } from './workflows.js';
+import { fireClientCreatedWorkflows, validateWorkflowShape, DEFAULT_CTA_TEXT } from './workflows.js';
 import { findClientForBulk, findServiceForBulk } from './bookingImport.js';
 import { prepareClientImport, insertPreparedClients, CLIENT_IMPORT_MAX_ROWS } from './clientImport.js';
 import { IVY_DETAIL_PROPS, ivyDetailsToBody, clientDetailColumns, writeClientColumns } from './clientDetails.js';
@@ -1290,7 +1290,18 @@ async function describeSensitiveAction(name, a, ctx = {}) {
       const words = [];
       for (const x of acts) {
         const c = (x && typeof x.config === 'object' && x.config) || {};
-        if (x?.type === 'send_email') words.push(`Email subject: "${String(c.subject || '').trim()}"\nEmail: "${String(c.body || '').trim()}"`);
+        if (x?.type === 'send_email') {
+          // Everything the email will carry, not only subject and body: a
+          // heading over the text and a button with its link.
+          const subject = String(c.subject || '').trim();
+          const heading = String(c.heading || '').trim();
+          const link = String(c.ctaUrl || '').trim();
+          const label = String(c.ctaText || '').trim() || DEFAULT_CTA_TEXT;
+          words.push(`Email subject: "${subject}"`
+            + (heading && heading !== subject ? `\nEmail heading: "${heading}"` : '')
+            + `\nEmail: "${String(c.body || '').trim()}"`
+            + (link ? `\nEmail button: "${label}" opens ${link}` : ''));
+        }
         else if (x?.type === 'send_sms') words.push(`Text: "${String(c.body || '').trim()}"`);
         else if (x?.type === 'send_document') words.push(`Document: ${await templateLabel(ctx, c.templateId)}`);
       }
@@ -1494,6 +1505,19 @@ async function refuseBeforeApproval(name, a, ctx) {
   if (name === 'mark_invoice_paid') {
     const inv = await unpaidInvoiceForMarkPaid(a, ctx);
     if (inv.error) return inv.error;
+  }
+  if (name === 'create_workflow') {
+    // An automation that would not be saved (a button link that is not a
+    // plain https:// address, a missing subject...) is refused now, so the
+    // card only ever describes one that can run exactly as shown.
+    try {
+      validateWorkflowShape({
+        name: a?.name, description: a?.description, triggerType: a?.trigger_type,
+        triggerConfig: a?.trigger_config, actions: a?.actions, enabled: a?.enabled,
+      });
+    } catch (err) {
+      return `That automation cannot be created: ${String(err?.message || err).replace(/\.$/, '')}. Nothing was changed.`;
+    }
   }
   if (name === 'add_client') {
     // Someone already on the list, or no name: say so now instead of
@@ -2796,7 +2820,6 @@ async function create_project({ workspaceId, args }) {
 }
 
 async function create_workflow({ workspaceId, args }) {
-  const { validateWorkflowShape } = await import('./workflows.js');
   // Map our snake_case tool args onto validateWorkflowShape's camelCase.
   let clean;
   try {
@@ -2832,7 +2855,6 @@ async function create_workflow({ workspaceId, args }) {
 // internal IDs are exposed. Draft/reminder actions only; nothing auto-sends.
 async function create_suggested_workflow({ workspaceId, args }) {
   const { detectWorkflowSuggestion, dismissedWorkflowSuggestions } = await import('./workflowSuggest.js');
-  const { validateWorkflowShape } = await import('./workflows.js');
   const dismissed = await dismissedWorkflowSuggestions(workspaceId);
   const suggestion = await detectWorkflowSuggestion(workspaceId, { dismissed });
   if (!suggestion) {

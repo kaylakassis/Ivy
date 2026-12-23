@@ -36,6 +36,28 @@ const VALID_ACTIONS  = new Set([
   'if_lacks_tag',   // skip remaining actions if client.tags DOES include cfg.tag
 ]);
 
+// The button on an automation's email. The link is written into mail that
+// goes to clients on its own, so it is held to one shape: a full https://
+// address with no spaces, quotes or angle brackets and no "name@" in front
+// of the host (https://bank.example@elsewhere.example reads as the bank
+// and opens elsewhere). Returns the link, or null when it is not one.
+// {{tokens}} are allowed and checked again once filled in.
+export const DEFAULT_CTA_TEXT = 'Open link';
+export function cleanCtaUrl(raw) {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (!s || s.length > 2000) return null;
+  const filled = s.replace(/\{\{\s*\w+\s*\}\}/g, 'x');
+  if (!/^https:\/\//i.test(filled)) return null;
+  // eslint-disable-next-line no-control-regex
+  if (/["'<>`\\\s\u0000-\u001f\u007f]/.test(filled)) return null;
+  try {
+    const u = new URL(filled);
+    if (u.protocol !== 'https:' || !u.hostname || u.username || u.password) return null;
+  } catch { return null; }
+  return s;
+}
+
 export function validateWorkflowShape(body) {
   const name = (body.name || '').toString().trim();
   if (!name) throw new Error('Workflow name is required');
@@ -58,12 +80,26 @@ export function validateWorkflowShape(body) {
   const cleanedActions = actions.map((a, i) => {
     if (!a || typeof a !== 'object') throw new Error(`Action ${i + 1} is malformed`);
     if (!VALID_ACTIONS.has(a.type)) throw new Error(`Action ${i + 1}: unknown type "${a.type}"`);
-    const cfg = a.config && typeof a.config === 'object' ? a.config : {};
+    let cfg = a.config && typeof a.config === 'object' ? a.config : {};
     if (a.type === 'send_email') {
       const subj = String(cfg.subject || '').trim();
       const body = String(cfg.body || '').trim();
       if (!subj) throw new Error(`Action ${i + 1}: email subject is required`);
       if (!body) throw new Error(`Action ${i + 1}: email body is required`);
+      // Heading and button: everything else the email can carry. Stored
+      // as plain trimmed text, the link only in the one shape above.
+      const heading = String(cfg.heading ?? '').trim();
+      const ctaText = String(cfg.ctaText ?? '').trim();
+      for (const k of ['heading', 'ctaText', 'ctaUrl']) {
+        if (cfg[k] != null && typeof cfg[k] !== 'string') throw new Error(`Action ${i + 1}: ${k} must be text`);
+      }
+      const rawUrl = String(cfg.ctaUrl ?? '').trim();
+      if (heading.length > 200) throw new Error(`Action ${i + 1}: the email heading is too long (200 characters at most)`);
+      if (ctaText.length > 60) throw new Error(`Action ${i + 1}: the button label is too long (60 characters at most)`);
+      const ctaUrl = rawUrl ? cleanCtaUrl(rawUrl) : null;
+      if (rawUrl && !ctaUrl) throw new Error(`Action ${i + 1}: the button link must be a full https:// address with no spaces or quotes`);
+      if (ctaText && !ctaUrl) throw new Error(`Action ${i + 1}: the button needs a link (an https:// address)`);
+      cfg = { ...cfg, heading, ctaText, ctaUrl: ctaUrl || '' };
     }
     if (a.type === 'send_sms') {
       const body = String(cfg.body || '').trim();
@@ -126,11 +162,13 @@ export function validateWorkflowShape(body) {
 
 // Resolves {{token}} placeholders in subject/body strings. Tokens we
 // support today: firstName, clientName, businessName, ownerName.
-function renderTokens(s, ctx) {
+// `enc` is applied to each value: a link passes encodeURIComponent so a
+// client's name cannot add anything to the address but text.
+function renderTokens(s, ctx, enc = (v) => v) {
   if (!s) return s;
   return String(s).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, key) => {
     const v = ctx[key];
-    return v == null ? '' : String(v);
+    return v == null ? '' : enc(String(v));
   });
 }
 
@@ -434,11 +472,17 @@ async function executeAction({ action, workflow, client, tokens, branding }) {
     }
     const subject = renderTokens(cfg.subject, tokens);
     const bodyText = renderTokens(cfg.body, tokens);
+    // The button: only a link that passes cleanCtaUrl once its tokens are
+    // filled in (an automation saved before links were checked may hold
+    // anything). A link with no label gets the standard one: the editor
+    // has always offered the link field as "adds a button".
+    const ctaUrl = cfg.ctaUrl ? cleanCtaUrl(renderTokens(cfg.ctaUrl, tokens, encodeURIComponent)) : null;
+    const ctaText = ctaUrl ? (String(renderTokens(cfg.ctaText, tokens) || '').trim() || DEFAULT_CTA_TEXT) : null;
     const html = emailShell({
       heading: cfg.heading ? renderTokens(cfg.heading, tokens) : subject,
       body: `<p>${escapeHtml(bodyText).replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br/>')}</p>`,
-      ctaText: cfg.ctaText ? renderTokens(cfg.ctaText, tokens) : null,
-      ctaUrl: cfg.ctaUrl ? renderTokens(cfg.ctaUrl, tokens) : null,
+      ctaText,
+      ctaUrl,
       footer: `Sent by ${escapeHtml(tokens.businessName)} via Ivy.`,
       branding,
     });
