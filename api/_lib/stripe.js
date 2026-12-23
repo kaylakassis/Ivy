@@ -305,7 +305,15 @@ export async function createCheckoutSession({
     // Stripe only accepts customer_update alongside an existing customer
     // (it refuses the whole session otherwise); a payer without one gives
     // their address through billing_address_collection below.
-    if (customerId) body['customer_update[address]'] = 'auto';
+    if (customerId) {
+      body['customer_update[address]'] = 'auto';
+      // Tax ID collection (below) needs this too for an existing customer:
+      // without it Stripe refuses the whole session ("Tax ID collection
+      // requires updating business name on the customer"), so a returning
+      // client of a business with Stripe Tax on could not pay by card at
+      // all. Confirmed against a test-mode account.
+      body['customer_update[name]'] = 'auto';
+    }
     body['billing_address_collection'] = 'required';
     body['tax_id_collection[enabled]'] = 'true';
   }

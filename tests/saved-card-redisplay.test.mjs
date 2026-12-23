@@ -240,9 +240,16 @@ async function run() {
   // Stripe refuses the whole session when customer_update is sent without
   // an existing customer (checked): tax on must not break a guest checkout.
   b = await sessionBody({ automaticTax: true, saveCard: true, newCustomer: true });
-  assert(b['automatic_tax[enabled]'] === 'true' && !('customer_update[address]' in b) && b.billing_address_collection === 'required', 'tax on, no existing customer: no customer_update (address comes from the billing form)');
+  assert(b['automatic_tax[enabled]'] === 'true' && !('customer_update[address]' in b) && !('customer_update[name]' in b) && b.billing_address_collection === 'required', 'tax on, no existing customer: no customer_update (address comes from the billing form)');
   b = await sessionBody({ automaticTax: true, saveCard: true, customerId: 'cus_known' });
   assert(b['customer_update[address]'] === 'auto', 'tax on, existing customer: customer_update as before');
+  // Tax ID collection with an existing customer: Stripe refuses the whole
+  // session unless the name may be updated too (checked in test mode: "Tax
+  // ID collection requires updating business name on the customer"). A
+  // returning client of a business with Stripe Tax on could not pay by card.
+  assert(b['tax_id_collection[enabled]'] === 'true' && b['customer_update[name]'] === 'auto', 'tax on, existing customer: the name setting Stripe requires for tax IDs is sent too');
+  b = await sessionBody({ saveCard: true, customerId: 'cus_known' });
+  assert(!('customer_update[name]' in b) && !('customer_update[address]' in b) && !('tax_id_collection[enabled]' in b), 'tax off: no customer_update at all');
 
   // The booking page's helper, for a visitor (not signed in): a deposit
   // never reaches for the client's Stripe customer.
