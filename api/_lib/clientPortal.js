@@ -22,6 +22,14 @@ import { helperMembershipsFor } from './helpers.js';
 // Matches by user_id first, then auto-claims any rows with the same email
 // (so links pre-dating signup get attached to the user).
 //
+// The auto-claim only takes records nobody holds: unlinked ones, and ones
+// still pointing at a deleted account (someone who closed their account
+// and signed up again). It never takes a record from a live account. It
+// used to (`OR user_id <> me`), so whoever could put their own address on
+// a client record took that client's portal identity. An owner changing
+// the address on a record unlinks it (api/clients/[id].js), which is how
+// a record legitimately moves to a different account.
+//
 // SECURITY: the email auto-claim only runs once the user's email is verified.
 // Without this guard, anyone could sign up with a known target's email
 // address and immediately scoop up every workspace's clients-row that
@@ -40,7 +48,8 @@ export async function myClientIds(user) {
         UPDATE clients
         SET user_id = ${user.id}
         WHERE LOWER(email) = ${user.email.toLowerCase()}
-          AND (user_id IS NULL OR user_id <> ${user.id})
+          AND (user_id IS NULL
+               OR user_id IN (SELECT id FROM users WHERE deleted_at IS NOT NULL))
       `;
     }
 

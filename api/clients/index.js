@@ -3,7 +3,7 @@
 //   POST → create a new client / lead
 
 import { sql } from '../_lib/db.js';
-import { requireUser } from '../_lib/auth.js';
+import { requireUser, validEmail } from '../_lib/auth.js';
 import { ensureActiveWorkspace } from '../_lib/workspaceGate.js';
 import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
@@ -235,6 +235,7 @@ export default async function handler(req, res) {
       const body = await readBody(req);
       const name = (body.name || '').toString().trim();
       const email = body.email ? body.email.toString().trim().toLowerCase() : null;
+      if (email && (email.length > 254 || !validEmail(email))) return badRequest(res, "That email doesn't look right");
       const source = body.source ? body.source.toString().slice(0, 60) : null;
       const stage = VALID_STAGES.has(body.stage) ? body.stage : 'lead';
       const address = body.address ? body.address.toString().trim().slice(0, 500) : null;

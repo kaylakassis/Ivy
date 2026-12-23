@@ -103,7 +103,10 @@ function ClientSheet({ client, onClose: onCloseNow, onSaved }) {
     setBusy(true); setErr(null);
     try {
       const body = { name: draft.name.trim(), email: draft.email.trim() || null, phone: draft.phone.trim() || null, notes: draft.notes };
-      if (client) await api.patch(`/clients/${encodeURIComponent(client.id)}`, body);
+      // The email on an existing client is the owner's to change (it decides
+      // who sees that client's records in their own Ivy account), so it is
+      // not sent when editing.
+      if (client) { delete body.email; await api.patch(`/clients/${encodeURIComponent(client.id)}`, body); }
       else await api.post('/clients', body);
       onSaved();
     } catch (e) { setErr(e.message || 'Could not save'); setBusy(false); }
@@ -114,10 +117,16 @@ function ClientSheet({ client, onClose: onCloseNow, onSaved }) {
     catch (e) { setErr(e.message || 'Could not delete'); setBusy(false); }
   };
 
-  const field = (label, key, type = 'text', rows) => (
+  const field = (label, key, type = 'text', rows, locked = null) => (
     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, fontWeight: 600, color: 'var(--muted)', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
       {label}
-      {rows ? (
+      {locked ? (
+        <>
+          <input className="input" type={type} value={draft[key]} readOnly aria-readonly="true"
+            style={{ fontSize: 14, textTransform: 'none', letterSpacing: 0, fontWeight: 400, color: 'var(--muted)' }}/>
+          <span style={{ fontSize: 12, fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>{locked}</span>
+        </>
+      ) : rows ? (
         <textarea className="input" rows={rows} value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
           style={{ fontSize: 14, textTransform: 'none', letterSpacing: 0, fontWeight: 400, resize: 'vertical' }}/>
       ) : (
@@ -150,7 +159,7 @@ function ClientSheet({ client, onClose: onCloseNow, onSaved }) {
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {field('Name', 'name')}
-          {field('Email', 'email', 'email')}
+          {field('Email', 'email', 'email', undefined, client ? "Only the owner can change a client's email." : null)}
           {field('Phone', 'phone', 'tel')}
           {field('Notes', 'notes', 'text', 4)}
         </div>

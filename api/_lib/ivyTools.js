@@ -2843,14 +2843,23 @@ async function create_document_from_template({ workspaceId, args }) {
 
 async function update_client({ workspaceId, args }) {
   if (!args?.client_id) throw new Error('client_id is required');
-  const cl = await sql`SELECT id FROM clients WHERE id = ${args.client_id} AND workspace_id = ${workspaceId}`;
+  const cl = await sql`SELECT id, email FROM clients WHERE id = ${args.client_id} AND workspace_id = ${workspaceId}`;
   if (cl.rows.length === 0) throw new Error('Unknown client');
   const sets = [];
   const values = [];
   const push = (col, val) => { values.push(val); sets.push(`${col} = $${values.length}`); };
 
   if ('name' in args)  push('name', String(args.name).slice(0, 200));
-  if ('email' in args) push('email', args.email ? String(args.email).slice(0, 200).toLowerCase() : null);
+  if ('email' in args) {
+    // Same rules as the Clients screen (api/clients/[id].js): the address
+    // is checked, and a different address unlinks the record from the
+    // portal account that was reached through the old one.
+    const next = args.email ? String(args.email).trim().toLowerCase() : null;
+    if (next && (next.length > 254 || !validEmail(next))) throw new Error("That email doesn't look right");
+    const current = cl.rows[0].email ? String(cl.rows[0].email).trim().toLowerCase() : null;
+    push('email', next);
+    if (next !== current) { push('user_id', null); push('portal_hidden_at', null); }
+  }
   if ('phone' in args) push('phone', args.phone ? String(args.phone).slice(0, 40) : null);
   if ('stage' in args) {
     if (!['lead','active','paused'].includes(args.stage)) throw new Error('Invalid stage');
