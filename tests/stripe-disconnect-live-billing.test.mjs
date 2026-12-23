@@ -111,6 +111,7 @@ async function run() {
     const old = await A.member(`sub_old_${S}`, 'cancelled');
     const p1 = await A.programSub(`sub_p1_${S}`);
     const ap = await A.autopay();
+    const asked = (await sql`INSERT INTO autopay_agreements (workspace_id, status, series_name) VALUES (${A.wid}, 'requested', 'Not answered yet') RETURNING id`).rows[0].id;
     const theirs = await B.member(`sub_b1_${S}`);
 
     // ════════════════════════════════════════════════════════════════
@@ -147,6 +148,7 @@ async function run() {
     assert((await sql`SELECT status FROM program_enrollments WHERE id = ${p1}`).rows[0].status === 'cancelled', 'a program subscription that was already gone at the provider is marked cancelled too');
     const agreement = (await sql`SELECT status, ended_by, ended_reason FROM autopay_agreements WHERE id = ${ap}`).rows[0];
     assert(agreement.status === 'ended' && agreement.ended_reason === 'payments_disconnected', 'automatic invoice payments are ended');
+    assert((await sql`SELECT status FROM autopay_agreements WHERE id = ${asked}`).rows[0].status === 'requested', 'a request the client has not answered yet is left alone (no card behind it)');
     await settle();
     const note = emails.find((e) => /Automatic payments turned off/.test(e.subject || ''));
     assert(!!note && !/[—–]/.test(note.subject + note.html), 'and that client is told their card will not be charged automatically');
