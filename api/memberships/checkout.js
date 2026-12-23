@@ -48,8 +48,12 @@ export default async function handler(req, res) {
     // has a Stripe price provisioned. The public flow can't fall
     // back to "create a price now" - that would let a hostile caller
     // mint Stripe products on someone else's account.
+    // price_cents is what the new-business payment limit is checked against
+    // (amountCents below). It was missing from this list, so the limit saw
+    // no amount and an unverified business could sell a membership at any
+    // price.
     const m = await sql`
-      SELECT id, name, stripe_price_id, active
+      SELECT id, name, stripe_price_id, active, price_cents
         FROM memberships
        WHERE id = ${membershipId} AND workspace_id = ${workspaceId}
     `;
