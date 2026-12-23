@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import cookie from 'cookie';
 import { watchRead, refuseIfSlowed } from './activityWatch.js';
 import { sql } from './db.js';
+import { paceWrites } from './requestPace.js';
 import { getOrSet as hotCacheGetOrSet, invalidate as hotCacheInvalidate } from './hotCache.js';
 
 const COOKIE = 'ivy_session';
@@ -273,6 +274,9 @@ export async function requireUser(req, res) {
     res.status(401).json({ error: 'Session expired - please sign in again' });
     return null;
   }
+  // A ceiling on how fast one account can change things (requestPace.js).
+  // Reads are not counted here; the unusual-activity watch below has them.
+  if (await paceWrites(req, res, row, { viewingAs: !!session.imp })) return null;
   // Usage-recency stamp (retention). Best-effort, non-blocking, throttled: only
   // write when the (cached) last_active_at is stale. Mutate the cached row in
   // place FIRST so other requests in this 15s cache window don't also fire the
