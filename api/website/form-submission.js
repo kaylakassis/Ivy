@@ -100,8 +100,12 @@ export default async function handler(req, res) {
     try {
       if (dest && dest.type === 'webhook' && dest.config?.url) {
         const safeUrl = await assertPublicHttpsUrl(dest.config.url, { what: 'Webhook URL' });
+        // Redirects are not followed. The address above was checked; an
+        // address it redirects to was not, and following it would let a
+        // public webhook URL send this request on to an internal one.
         const r = await fetchWithTimeout(safeUrl, {
           method: 'POST',
+          redirect: 'manual',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             site: site.handle,
@@ -110,6 +114,7 @@ export default async function handler(req, res) {
             submittedAt: new Date().toISOString(),
           }),
         }, 5000);
+        if (r.status >= 300 && r.status < 400) throw new Error('Webhook answered with a redirect. Use the final address.');
         if (!r.ok) throw new Error(`Webhook returned ${r.status}`);
         delivered = true;
       } else if (dest && dest.type === 'email' && dest.config?.to) {
