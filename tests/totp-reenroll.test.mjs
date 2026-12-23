@@ -291,6 +291,23 @@ async function run() {
     assert(/if \(anyOn && mode !== 'app-password'\) \{ open\('app-password'\); return; \}/.test(ui) && /api\.post\('\/auth\/totp\/enroll', anyOn \? \{ password \} : \{\}\)/.test(ui), 'with 2-step on, "Set up" asks for the password and sends it');
     const panel = ui.slice(ui.indexOf("mode === 'app-password' && ("), ui.indexOf("mode === 'app-setup' && setup && ("));
     assert(/Confirm your password to add an authenticator app\./.test(panel) && /label="Continue"/.test(panel) && !/[—–]/.test(panel), 'the prompt says why, in plain words');
+
+    // ═══════════════════════════════════════════════════
+    console.log('\n[9] the password prompt cannot be used to guess the password');
+    const G = await mkUser('g', { app: true });
+    const guesses = [];
+    for (let i = 0; i < 5; i++) guesses.push((await call(enrollHandler, { cookie: G.cookie, body: { password: `guess ${i}` } })).statusCode);
+    assert(guesses.every((c) => c === 401), `five wrong passwords are each turned down (${guesses.join(',')})`);
+    r = await call(enrollHandler, { cookie: G.cookie, body: { password: PASSWORD } });
+    assert(r.statusCode === 429 && /15 minutes/.test(r.body?.error || '') && !r.body?.secret, `the sixth try is refused for about 15 minutes, right password or not (${r.statusCode} "${r.body?.error}")`);
+    await sql`UPDATE rate_limits SET attempted_at = attempted_at - INTERVAL '2 minutes' WHERE key = ${`totp:enroll:${G.id}`}`;
+    r = await call(enrollHandler, { cookie: G.cookie, body: { password: 'another guess' } });
+    assert(r.statusCode === 429, `two minutes later it is still refused (${r.statusCode})`);
+    await sql`UPDATE rate_limits SET attempted_at = attempted_at - INTERVAL '14 minutes' WHERE key = ${`totp:enroll:${G.id}`}`;
+    r = await call(enrollHandler, { cookie: G.cookie, body: { password: PASSWORD } });
+    assert(r.statusCode === 200 && !!r.body?.secret, `after 15 minutes the right password works again (${r.statusCode})`);
+    now = await state(G);
+    assert(!!now.live && !!now.on_at && !!now.pending, 'and the app that is on stays on until the new one is confirmed');
   } finally {
     for (const id of users) await sql`DELETE FROM users WHERE id = ${id}`.catch(() => {});
   }

@@ -62,9 +62,10 @@ export default async function handler(req, res) {
     const current = rows[0] || {};
     const alreadyOn = !!(current.totp_enrolled_at || current.mfa_email_enabled_at);
     if (alreadyOn) {
-      // Same cap as disable.js, so this cannot be used to guess the password.
+      // Five tries per 15 minutes per account, so this cannot be used to
+      // guess the password. (Five a minute was 7,200 guesses a day.)
       const blocked = await enforce(req, res, [
-        { key: `totp:enroll:${user.id}`, max: 5, windowSeconds: 60 },
+        { key: `totp:enroll:${user.id}`, max: 5, windowSeconds: 15 * 60 },
       ]);
       if (blocked) return;
       const body = await readBody(req).catch(() => ({}));
