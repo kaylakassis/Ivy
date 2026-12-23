@@ -246,10 +246,20 @@ export async function applyProgramSubscription({ workspaceId, sub }) {
   });
   // A first-time buyer keeps the customer this checkout created; a client
   // who already has one (a saved card, automatic payments) is left alone.
-  await rememberStripeCustomerIfNone({
-    workspaceId, clientId: c.id,
-    customerId: typeof sub.customer === 'string' ? sub.customer : sub.customer?.id || null,
-  });
+  // Bookkeeping only: if this write fails, the subscriber still has their
+  // access, and the trial, coupon and "new member" steps below must still
+  // run. (An error here used to abort them; on the provider's retry the
+  // enrollment was already active, so the owner was never told.) The next
+  // subscription event stores the customer.
+  try {
+    await rememberStripeCustomerIfNone({
+      workspaceId, clientId: c.id,
+      customerId: typeof sub.customer === 'string' ? sub.customer : sub.customer?.id || null,
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('[programs] could not remember the Stripe customer:', err.message);
+  }
   const who = (await sql`SELECT name, email FROM clients WHERE id = ${c.id}`).rows[0];
   if (trialing && who?.email) {
     // One free trial per person per program (checked at checkout).
