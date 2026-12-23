@@ -1,6 +1,13 @@
 // GET /api/clients/metrics
 //   ?id=<clientId>   → single client metrics
-//   ?all=1           → bulk metrics for every client in the workspace
+//   ?ids=<a>,<b>,... → bulk metrics for just those clients (up to
+//                      MAX_IDS). The Clients screen asks for the rows it
+//                      is showing, one page at a time.
+//   ?all=1           → bulk metrics for every client in the workspace.
+//                      Kept for app versions already installed; the
+//                      screen no longer uses it, because it read every
+//                      package, membership and invoice of the whole
+//                      client book each time the screen opened.
 //
 // Surfaces the "at-a-glance" health numbers the Clients page + drawer
 // need: sessions left across active packages, the most-imminent
@@ -20,6 +27,9 @@ import { requireUser } from '../_lib/auth.js';
 import { ensureActiveWorkspace } from '../_lib/workspaceGate.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
+
+export const MAX_IDS = 100;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Normalize a per-period price into per-month cents.
 // week × 4.345  | month × 1 | quarter ÷ 3 | year ÷ 12
@@ -109,9 +119,18 @@ export default async function handler(req, res) {
     if (!workspaceId) return;
 
     const id = (req.query.id || '').toString();
-    const wantAll = req.query.all === '1' || req.query.all === 'true';
+    const idsParam = (Array.isArray(req.query.ids) ? req.query.ids.join(',') : (req.query.ids || '')).toString();
+    const hasIds = !id && req.query.ids !== undefined;
+    const wantAll = hasIds || req.query.all === '1' || req.query.all === 'true';
 
-    if (!wantAll && !id) return badRequest(res, 'Pass ?id=<clientId> or ?all=1');
+    if (!wantAll && !id) return badRequest(res, 'Pass ?id=<clientId>, ?ids=<clientId>,<clientId> or ?all=1');
+    if (id && !UUID_RE.test(id)) return notFound(res, 'Client not found');
+
+    // Anything that is not a client id cannot match a client: dropped.
+    const askedIds = hasIds
+      ? [...new Set(idsParam.split(',').map((s) => s.trim().toLowerCase()).filter((s) => UUID_RE.test(s)))]
+      : [];
+    if (askedIds.length > MAX_IDS) return badRequest(res, `Ask for at most ${MAX_IDS} clients at a time`);
 
     // Build the client-id filter once so single + bulk share the same
     // queries. For single mode we also verify ownership before doing work.
@@ -122,6 +141,16 @@ export default async function handler(req, res) {
       `;
       if (c.rows.length === 0) return notFound(res, 'Client not found');
       clientIds = [id];
+    } else if (hasIds) {
+      // Only the asked-for clients that belong to this workspace. An id
+      // from anywhere else is simply not in the answer.
+      const c = askedIds.length
+        ? await sql.query(
+          'SELECT id FROM clients WHERE workspace_id = $1 AND id = ANY($2::uuid[])',
+          [workspaceId, askedIds],
+        )
+        : { rows: [] };
+      clientIds = c.rows.map((r) => r.id);
     } else {
       const c = await sql`
         SELECT id FROM clients WHERE workspace_id = ${workspaceId}
