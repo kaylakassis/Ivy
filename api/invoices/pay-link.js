@@ -48,28 +48,37 @@ export default async function handler(req, res) {
     const rawToken = generateRawToken(32);
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
 
-    const newActivity = [
-      ...(inv.activity || []),
-      { ts: new Date().toISOString(), kind: 'pay-link', text: 'In-person pay link generated' },
-    ];
+    const entry = [{ ts: new Date().toISOString(), kind: 'pay-link', text: 'In-person pay link generated' }];
 
+    // One statement that decides from the row as it is NOW, not from the
+    // copy read a moment ago. Writing back the status, sent date and
+    // activity list that were read above meant an invoice paid in between
+    // (the customer finishing on the old link, or the payment webhook
+    // landing) was flipped from "paid" back to "sent", lost its "paid"
+    // activity line, and had the link on its receipt replaced.
+    //
     // Promote draft → 'sent' so the public-pay page accepts the link.
     // /api/invoice-pay/[token] requires the invoice not to be in draft
     // (it's the same gate /send uses). For invoices already in 'sent' or
     // 'overdue', preserve the status.
-    const newStatus = inv.status === 'draft' ? 'sent' : inv.status;
-    const setSentAt = inv.status === 'draft' && !inv.sent_at;
-
     const updated = await sql`
       UPDATE invoices SET
         view_token_hash = ${tokenHash},
-        status          = ${newStatus},
-        sent_at         = ${setSentAt ? new Date() : inv.sent_at},
-        activity        = ${JSON.stringify(newActivity)}::jsonb,
+        sent_at         = CASE WHEN status = 'draft' AND sent_at IS NULL THEN NOW() ELSE sent_at END,
+        status          = CASE WHEN status = 'draft' THEN 'sent' ELSE status END,
+        activity        = (CASE WHEN jsonb_typeof(activity) = 'array' THEN activity ELSE '[]'::jsonb END) || ${JSON.stringify(entry)}::jsonb,
         updated_at      = NOW()
       WHERE id = ${id} AND workspace_id = ${workspaceId}
+        AND status NOT IN ('paid', 'voided')
       RETURNING *
     `;
+    if (updated.rows.length === 0) {
+      // It changed between the read and the write. Say what it is now.
+      const now = await fetchOwnedInvoice({ id, workspaceId });
+      if (!now) return badRequest(res, 'Invoice not found');
+      if (now.status === 'voided') return badRequest(res, 'Invoice voided - restore first');
+      return badRequest(res, 'Invoice already paid');
+    }
 
     const url = `${appUrl()}/invoice/${encodeURIComponent(rawToken)}`;
     // Tell the modal whether online card payment will actually work on
