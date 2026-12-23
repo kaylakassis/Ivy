@@ -5804,4 +5804,16 @@ UPDATE time_entries SET
 -- A code for that step or an earlier one is refused, so each code works
 -- once (api/auth/totp/challenge.js).
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step BIGINT;
+
+-- cooldowns: "this may happen once, then not again until <until>". One row
+-- per key, claimed with INSERT .. ON CONFLICT (key) DO UPDATE .. WHERE the
+-- old claim has run out, which the database decides for one caller at a
+-- time: of any number of requests arriving together exactly one gets the
+-- claim (api/_lib/rate-limit.js claimCooldown). Used for the operator
+-- email blast, where "at most one" and "not zero" both matter.
+CREATE TABLE IF NOT EXISTS cooldowns (
+  key TEXT PRIMARY KEY,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  until TIMESTAMPTZ NOT NULL
+);
 `;

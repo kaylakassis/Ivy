@@ -114,6 +114,34 @@ export async function releaseAttempt(key, reservation) {
   if (i >= 0) hits.splice(i, 1);
 }
 
+// "Once, then not again for N seconds", with exactly one winner. Returns
+// { claimed: true } to the one caller that may go ahead, and to everyone
+// else { claimed: false, waitSeconds, sinceSeconds }. Unlike the counters
+// above this is decided by the database for one caller at a time (the
+// upsert locks the row), so two requests arriving in the same instant
+// cannot both win and cannot both lose. No in-memory fallback: if the
+// database cannot be asked this throws, and the caller should not go ahead.
+export async function claimCooldown(key, seconds) {
+  const won = await sql`
+    INSERT INTO cooldowns (key, started_at, until)
+    VALUES (${key}, NOW(), NOW() + (${String(seconds)} || ' seconds')::interval)
+    ON CONFLICT (key) DO UPDATE
+      SET started_at = EXCLUDED.started_at, until = EXCLUDED.until
+      WHERE cooldowns.until <= NOW()
+    RETURNING key`;
+  if (won.rows.length > 0) return { claimed: true };
+  const cur = await sql`
+    SELECT GREATEST(1, CEIL(EXTRACT(EPOCH FROM (until - NOW()))))::int AS wait,
+           GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - started_at))))::int AS since
+      FROM cooldowns WHERE key = ${key}`;
+  return { claimed: false, waitSeconds: cur.rows[0]?.wait ?? 1, sinceSeconds: cur.rows[0]?.since ?? 0 };
+}
+
+// Give a claim back (what it was guarding did not happen after all).
+export async function releaseCooldown(key) {
+  try { await sql`DELETE FROM cooldowns WHERE key = ${key}`; } catch { /* it runs out by itself */ }
+}
+
 // The keys the failed sign-in counters live under (api/auth/login.js; the
 // confirm-email step clears them). Three different prefixes, so nothing
 // typed into the email box can spell another counter's key.
