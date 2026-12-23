@@ -16,6 +16,12 @@
 //      Cap per-run so a fresh deploy doesn't try to delete 50K
 //      blobs in one cron tick.
 //
+// EVERY place the app saves a file's address must be read in
+// collectReferencedPathnames(). A place that is missed is not a small
+// leak: its files are DELETED a week after upload and cannot be brought
+// back. tests/blob-prune-live-files.test.mjs fails when a table that
+// holds files is not read here.
+//
 // Conservative: prefers leaving an orphan another day vs. deleting
 // something a user references. Anything we can't classify (set
 // build failed, list call failed) → skip, log, succeed.
@@ -30,6 +36,7 @@ const ORPHAN_GRACE_HOURS = 24;     // skip blobs uploaded in the last day
 const MAX_DELETES_PER_RUN = 1000;  // cap per-tick work
 const MAX_LIST_PAGES = 50;         // cap total blob walk
 const COLLECT_BATCH = 2000;        // rows per keyset page when building the ref set
+const VERSION_BATCH = 100;         // website_versions rows per page (each is a whole site)
 // Safety ceiling on ref-collection pages per source. If a source can't be
 // fully drained within this many pages we ABORT the prune (return null)
 // rather than diff against a partial reference set and risk deleting a
@@ -110,7 +117,7 @@ async function handler(req, res) {
 // ordered by `cursorField` (id/workspace_id); onRow extracts pathnames.
 // Returns true if the source fully drained, false if it hit the page cap
 // (an incomplete walk - caller must abort rather than risk false deletes).
-async function drainSource(queryFn, cursorField, onRow) {
+async function drainSource(queryFn, cursorField, onRow, batch = COLLECT_BATCH) {
   let cursor = null;
   for (let page = 0; page < MAX_COLLECT_PAGES; page++) {
     // eslint-disable-next-line no-await-in-loop
@@ -118,7 +125,7 @@ async function drainSource(queryFn, cursorField, onRow) {
     if (rows.length === 0) return true;
     for (const r of rows) onRow(r);
     cursor = rows[rows.length - 1][cursorField];
-    if (rows.length < COLLECT_BATCH) return true;
+    if (rows.length < batch) return true;
   }
   return false; // page cap hit - did NOT finish draining this source
 }
@@ -146,6 +153,16 @@ export async function collectReferencedPathnames() {
       add(p);
       add(decodeURIComponent(p));
     } catch { /* not a URL - ignore */ }
+  };
+  // A stored list of files, in every shape the app has written one: a bare
+  // address, or an object with a `url`, a `blobPathname`, or both. Message
+  // attachments carry only `url`; reading `blobPathname` alone missed every
+  // one of them, and their files were deleted a week after being sent.
+  const addFiles = (list) => {
+    for (const f of (Array.isArray(list) ? list : [])) {
+      if (typeof f === 'string') { add(f); addUrl(f); continue; }
+      add(f?.blobPathname); addUrl(f?.url);
+    }
   };
   // Pull every blob-storage URL out of a JSON/text blob (website sections,
   // published pages, etc.) without caring about its exact shape.
@@ -218,14 +235,15 @@ export async function collectReferencedPathnames() {
     // documents - scalar pathname columns.
     drained.push(await drainSource(
       (cur) => sql.query(
-        `SELECT id, pdf_blob_pathname, final_pdf_blob_pathname FROM documents
-          WHERE (pdf_blob_pathname IS NOT NULL OR final_pdf_blob_pathname IS NOT NULL)
+        `SELECT id, pdf_blob_pathname, final_pdf_blob_pathname, file_url, final_pdf_url FROM documents
+          WHERE (pdf_blob_pathname IS NOT NULL OR final_pdf_blob_pathname IS NOT NULL
+              OR file_url IS NOT NULL OR final_pdf_url IS NOT NULL)
             ${cur ? 'AND id > $1' : ''}
           ORDER BY id LIMIT ${COLLECT_BATCH}`,
         cur ? [cur] : [],
       ),
       'id',
-      (r) => { add(r.pdf_blob_pathname); add(r.final_pdf_blob_pathname); },
+      (r) => { add(r.pdf_blob_pathname); add(r.final_pdf_blob_pathname); addUrl(r.file_url); addUrl(r.final_pdf_url); },
     ));
 
     // calendar_settings - brand logo (keyed by workspace_id).
@@ -252,13 +270,14 @@ export async function collectReferencedPathnames() {
         cur ? [cur] : [],
       ),
       'id',
-      (r) => {
-        for (const a of (r.attachments || [])) add(a?.blobPathname);
-        for (const p of (r.gallery_photos || [])) add(p?.blobPathname);
-      },
+      (r) => { addFiles(r.attachments); addFiles(r.gallery_photos); },
     ));
 
-    // messages - JSONB attachments[].
+    // Every kind of message: photos, files and voice memos sent between a
+    // business and a client (messages), in a group chat (group_messages)
+    // and between clients (client_dm_messages). All three are uploaded
+    // through api/messages/upload-token.js and saved as
+    // attachments[] of { url, type, name, durationMs }.
     drained.push(await drainSource(
       (cur) => sql.query(
         `SELECT id, attachments FROM messages
@@ -268,7 +287,58 @@ export async function collectReferencedPathnames() {
         cur ? [cur] : [],
       ),
       'id',
-      (r) => { for (const a of (r.attachments || [])) add(a?.blobPathname); },
+      (r) => addFiles(r.attachments),
+    ));
+    drained.push(await drainSource(
+      (cur) => sql.query(
+        `SELECT id, attachments FROM group_messages
+          WHERE attachments <> '[]'::jsonb
+            ${cur ? 'AND id > $1' : ''}
+          ORDER BY id LIMIT ${COLLECT_BATCH}`,
+        cur ? [cur] : [],
+      ),
+      'id',
+      (r) => addFiles(r.attachments),
+    ));
+    drained.push(await drainSource(
+      (cur) => sql.query(
+        `SELECT id, attachments FROM client_dm_messages
+          WHERE attachments <> '[]'::jsonb
+            ${cur ? 'AND id > $1' : ''}
+          ORDER BY id LIMIT ${COLLECT_BATCH}`,
+        cur ? [cur] : [],
+      ),
+      'id',
+      (r) => addFiles(r.attachments),
+    ));
+
+    // shops - the photos on a shared location's page (uploaded from the
+    // Shops screen through the service photo endpoint).
+    drained.push(await drainSource(
+      (cur) => sql.query(
+        `SELECT id, photos FROM shops
+          WHERE photos <> '[]'::jsonb
+            ${cur ? 'AND id > $1' : ''}
+          ORDER BY id LIMIT ${COLLECT_BATCH}`,
+        cur ? [cur] : [],
+      ),
+      'id',
+      (r) => addFiles(r.photos),
+    ));
+
+    // website_versions - saved earlier versions of a site. An image taken
+    // off the live site is still used by the version the owner can restore.
+    // Whole-site snapshots are large, so this source pages 100 at a time.
+    drained.push(await drainSource(
+      (cur) => sql.query(
+        `SELECT id, snapshot::text AS snap FROM website_versions
+          ${cur ? 'WHERE id > $1' : ''}
+          ORDER BY id LIMIT ${VERSION_BATCH}`,
+        cur ? [cur] : [],
+      ),
+      'id',
+      (r) => addUrlsFromText(r.snap),
+      VERSION_BATCH,
     ));
 
     // bookings.completion_log - JSONB OBJECT keyed by date, each value has
@@ -285,7 +355,7 @@ export async function collectReferencedPathnames() {
       (r) => {
         const log = r.completion_log || {};
         for (const date of Object.keys(log)) {
-          for (const a of (log[date]?.attachments || [])) add(a?.blobPathname);
+          addFiles(log[date]?.attachments);
         }
       },
     ));
