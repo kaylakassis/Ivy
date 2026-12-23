@@ -24,7 +24,6 @@ import { sql } from '../_lib/db.js';
 import { requireUser } from '../_lib/auth.js';
 import { ensureActiveWorkspace } from '../_lib/workspaceGate.js';
 import { requireSameOrigin } from '../_lib/security.js';
-import { readBody } from '../_lib/body.js';
 import { loadStripeCreds } from '../_lib/stripeCreds.js';
 import { cancelSubscription } from '../_lib/stripe.js';
 import { endForDisconnectedAccount } from '../_lib/autopay.js';
@@ -64,7 +63,11 @@ export default async function handler(req, res) {
     if (!user) return;
     const workspaceId = await ensureActiveWorkspace(user, req, res);
     if (!workspaceId) return;
-    const body = await readBody(req).catch(() => ({}));
+    // A plain disconnect is sent with no body at all, so never wait on the
+    // request stream for one: use what the platform already parsed.
+    let body = {};
+    if (req.body && typeof req.body === 'object') body = req.body;
+    else if (typeof req.body === 'string' && req.body) { try { body = JSON.parse(req.body) || {}; } catch { body = {}; } }
 
     const live = await liveStripeBilling(workspaceId);
     const counts = { memberships: live.memberships.length, programs: live.programs.length, autopay: live.autopay };
