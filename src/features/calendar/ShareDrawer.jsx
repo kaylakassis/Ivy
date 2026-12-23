@@ -5,7 +5,7 @@ import React, { useState, useEffect } from 'react';
 import { Icons } from '../../components/Icons.jsx';
 import Drawer, { inputSty } from './Drawer.jsx';
 import { slugify } from './utils.js';
-import { api } from '../../lib/api.js';
+import { api, apiUrl } from '../../lib/api.js';
 import { publicOrigin } from '../../lib/publicUrl.js';
 import QRCodeModal from '../../components/QRCodeModal.jsx';
 import { CATEGORY_IDS } from '../../lib/categories.js';
@@ -420,7 +420,7 @@ function LinkTest({ slug }) {
   const test = async () => {
     setState({ kind: 'pending' });
     try {
-      const res = await fetch('/api/calendar/public/' + encodeURIComponent(slug), { credentials: 'omit' });
+      const res = await fetch(apiUrl('/calendar/public/' + encodeURIComponent(slug)), { credentials: 'omit' });
       if (res.ok) {
         const j = await res.json();
         const services = j.calendar?.services?.length || 0;

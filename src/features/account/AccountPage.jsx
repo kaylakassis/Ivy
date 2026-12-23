@@ -17,7 +17,7 @@ import { useAuth } from '../../lib/auth.jsx';
 import { useUserContext } from '../../lib/userContext.jsx';
 import Referrals from '../referrals/Referrals.jsx';
 import TwoFactor from './TwoFactor.jsx';
-import { api } from '../../lib/api.js';
+import { api, apiFetch, httpError } from '../../lib/api.js';
 import { BlockedCard, ReportsCard, ownerModeration } from '../../components/Moderation.jsx';
 import { hideableNav } from '../../lib/nav.js';
 import ExitInterviewForm from '../../components/ExitInterviewForm.jsx';
@@ -86,11 +86,8 @@ export default function AccountPage() {
     setBusyExport(true);
     setExportErr(null);
     try {
-      const res = await fetch('/api/account/export', { credentials: 'include' });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error || `HTTP ${res.status}`);
-      }
+      const res = await apiFetch('GET', '/account/export');
+      if (!res.ok) throw await httpError(res);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -112,9 +109,7 @@ export default function AccountPage() {
     setExportErr(null);
     setEmailedNote(null);
     try {
-      const res = await fetch('/api/account/export', { method: 'POST', credentials: 'include' });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+      const j = (await api.post('/account/export')) || {};
       setEmailedNote(j.attached
         ? `Sent. Check ${user?.email || 'your inbox'} for your data as a .json attachment.`
         : `Your export was too large to attach, so we emailed you instructions to download it instead.`);
@@ -224,9 +219,12 @@ export default function AccountPage() {
           }}>{emailedNote}</div>
         )}
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button className="btn btn-outline" onClick={downloadExport} disabled={busyExport}>
-            <Icons.Doc size={14}/> {busyExport ? 'Preparing…' : 'Download my data'}
-          </button>
+          {/* The iPhone app cannot save a downloaded file; "Email me a copy" is the way there. */}
+          {!isNative() && (
+            <button className="btn btn-outline" onClick={downloadExport} disabled={busyExport}>
+              <Icons.Doc size={14}/> {busyExport ? 'Preparing…' : 'Download my data'}
+            </button>
+          )}
           <button className="btn btn-ghost" onClick={emailExport} disabled={busyEmail}>
             <Icons.Mail size={14}/> {busyEmail ? 'Sending…' : 'Email me a copy'}
           </button>
@@ -310,16 +308,10 @@ function DeleteAccountModal({ email, onCancel, onConfirmed }) {
         // Never in the way of deleting: a failure here is ignored.
         await api.post('/me/exit-interview', { source: 'delete', reasons: why.reasons, comment: why.comment }).catch(() => {});
       }
-      const res = await fetch('/api/account/delete', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ confirmEmail: confirm.trim() }),
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error || `HTTP ${res.status}`);
-      }
+      // api.post, not fetch: it reaches the server from the iPhone app and
+      // carries the app's sign-in. A bare fetch failed there, so an account
+      // could not be deleted from inside the app.
+      await api.post('/account/delete', { confirmEmail: confirm.trim() });
       onConfirmed();
     } catch (ex) {
       setErr(ex.message || 'Could not delete account');

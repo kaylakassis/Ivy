@@ -19,6 +19,7 @@ import PdfFieldSigner from './PdfFieldSigner.jsx';
 import { fieldLabel, initialsOf } from './fieldTypes.js';
 import { sanitizeDocHtml } from '../../lib/docHtml.js';
 import { TermsNote } from '../../components/PrivacyNote.jsx';
+import { apiUrl } from '../../lib/apiUrl.js';
 
 const isFilled = (f, v) => (f.type === 'checkbox' ? v === 'true' : !!String(v ?? '').trim());
 
@@ -49,7 +50,7 @@ export default function SignPage() {
 
   useEffect(() => {
     let live = true;
-    fetch('/api/sign/' + encodeURIComponent(token), { credentials: 'omit' })
+    fetch(apiUrl('/sign/' + encodeURIComponent(token)), { credentials: 'omit' })
       .then(async (res) => {
         if (!res.ok) {
           const j = await res.json().catch(() => ({}));
@@ -147,7 +148,7 @@ export default function SignPage() {
     if (!consent) { setSubmitErr('Please tick the box to agree to sign electronically.'); return; }
     setSubmitting(true); setSubmitErr(null);
     try {
-      const res = await fetch('/api/sign/' + encodeURIComponent(token), {
+      const res = await fetch(apiUrl('/sign/' + encodeURIComponent(token)), {
         method: 'POST',
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json' },
@@ -172,7 +173,7 @@ export default function SignPage() {
   const decline = async () => {
     setDeclining(true); setSubmitErr(null);
     try {
-      const res = await fetch('/api/sign/' + encodeURIComponent(token), {
+      const res = await fetch(apiUrl('/sign/' + encodeURIComponent(token)), {
         method: 'DELETE',
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json' },

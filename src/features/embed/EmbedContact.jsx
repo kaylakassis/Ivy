@@ -12,6 +12,7 @@ import { useEmbedResize } from '../../lib/embedResize.js';
 import ArchivedBusinessCard from '../../components/ArchivedBusiness.jsx';
 
 import PrivacyNote from '../../components/PrivacyNote.jsx';
+import { apiUrl } from '../../lib/apiUrl.js';
 export default function EmbedContact() {
   const { slug } = useParams();
   useEmbedResize(slug);
@@ -40,7 +41,7 @@ export default function EmbedContact() {
       // Direct fetch (no api.js helper - that prefixes /api and includes
       // session-auth cookies we don't want flying around on a 3rd-party
       // site). Same-origin since this iframe is served from our domain.
-      const r = await fetch('/api/calendar/public/contact?slug=' + encodeURIComponent(slug || ''), {
+      const r = await fetch(apiUrl('/calendar/public/contact?slug=' + encodeURIComponent(slug || '')), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, message }),

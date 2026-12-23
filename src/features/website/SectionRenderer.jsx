@@ -27,6 +27,7 @@ import CancellationPolicySection, { PolicyFooterLink } from './CancellationPolic
 import { showNotice } from '../../lib/confirm.js';
 
 import PrivacyNote from '../../components/PrivacyNote.jsx';
+import { apiUrl } from '../../lib/apiUrl.js';
 // Link context for the public site: section anchors on this page, the
 // site's pages and the link base. The editor renders without a provider,
 // so links there are left as typed (they're disabled while editing).
@@ -592,7 +593,7 @@ function Gallery({ data }) {
 // routing + persistence live server-side). Same-origin plain fetch - the
 // endpoint is public (no auth). Returns true on success.
 async function postSiteForm({ handle, formId, payload, hp }) {
-  const res = await fetch('/api/website/form-submission', {
+  const res = await fetch(apiUrl('/website/form-submission'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ handle, formId, payload, hp }),
@@ -1455,7 +1456,7 @@ function Shop({ data, handle }) {
 
   React.useEffect(() => {
     if (!handle) return;
-    fetch(`/api/site/${encodeURIComponent(handle)}/products`)
+    fetch(apiUrl(`/site/${encodeURIComponent(handle)}/products`))
       .then((r) => r.ok ? r.json() : Promise.reject(new Error('Failed to load')))
       .then((j) => setProducts(j.products || []))
       .catch((e) => setErr(e.message || 'Failed'));
@@ -1494,7 +1495,7 @@ function Shop({ data, handle }) {
     }
     setBusy(true);
     try {
-      const r = await fetch(`/api/site/${encodeURIComponent(handle)}/checkout`, {
+      const r = await fetch(apiUrl(`/site/${encodeURIComponent(handle)}/checkout`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

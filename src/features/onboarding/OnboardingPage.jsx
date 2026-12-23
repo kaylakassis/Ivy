@@ -37,7 +37,9 @@ import { browserTimeZone, tzDisplay } from '../../lib/timezones.js';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Icons } from '../../components/Icons.jsx';
 import ResendVerifyLink from '../../components/ResendVerifyLink.jsx';
-import { api } from '../../lib/api.js';
+import { api, apiUrl } from '../../lib/api.js';
+import { isNative } from '../../lib/platform.js';
+import { openInSystemBrowser } from '../../lib/native.js';
 import { useTweaks } from '../../lib/tweaks.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { useUserContext } from '../../lib/userContext.jsx';
@@ -1299,6 +1301,34 @@ function AvailabilityStep({ availability, setAvailability }) {
 }
 
 // Compact pill-shaped quick-set button.
+// iPhone app: start the card processor connection. The server hands back
+// the address (it needs the app's sign-in to do so), then the phone's
+// browser opens it.
+function ConnectFromPhoneButton() {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const go = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const r = await api.get('/finance/stripe-oauth-init?mode=json&from=app');
+      if (!r?.url) throw new Error('No connection link came back');
+      openInSystemBrowser(r.url);
+    } catch (e) {
+      setErr(e.message || 'Could not start the connection. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button type="button" className="btn btn-primary" onClick={go} disabled={busy} style={{ alignSelf: 'flex-start' }}>
+        <Icons.Spark size={13} sw={1.8}/> {busy ? 'Opening…' : 'Connect Stripe'}
+      </button>
+      {err && <div role="alert" style={{ fontSize: 12.5, color: 'var(--danger)' }}>{err}</div>}
+    </>
+  );
+}
+
 function PresetChip({ label, onClick, tone = 'normal' }) {
   return (
     <button onClick={onClick} type="button" style={{
@@ -1375,10 +1405,18 @@ function PaymentsStep({ stripeStatus }) {
             <div style={{ fontSize: 14 }}>
               Stripe handles the cards. Connect once - funds settle to your own bank account.
             </div>
-            <a href="/api/finance/stripe-oauth-init?from=onboarding" className="btn btn-primary"
-              style={{ alignSelf: 'flex-start' }}>
-              <Icons.Spark size={13} sw={1.8}/> Connect Stripe
-            </a>
+            {isNative() ? (
+              // Phone: a bare /api link points into the app bundle and could
+              // not carry the app's sign-in anyway. Ask the server for the
+              // connection address, then open it in the browser (the same
+              // way Money > Payment settings does it).
+              <ConnectFromPhoneButton/>
+            ) : (
+              <a href={apiUrl('/finance/stripe-oauth-init?from=onboarding')} className="btn btn-primary"
+                style={{ alignSelf: 'flex-start' }}>
+                <Icons.Spark size={13} sw={1.8}/> Connect Stripe
+              </a>
+            )}
             <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
               Takes ~3 minutes. We never see your bank info - it goes direct to Stripe.
             </div>

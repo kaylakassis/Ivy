@@ -15,6 +15,7 @@ import InvoiceDocument, { printInvoice } from './InvoiceDocument.jsx';
 import { invoiceMoney, invoiceStatusLine } from '../../lib/invoiceRules.js';
 import { paymentErrorMessage } from '../../lib/paymentErrors.js';
 import { TermsNote } from '../../components/PrivacyNote.jsx';
+import { apiUrl } from '../../lib/apiUrl.js';
 
 const MANUAL_LABELS = { zelle: 'Zelle', venmo: 'Venmo', cashapp: 'Cash App', cash: 'Cash', check: 'Check', other: 'Other' };
 const manualLabel = (t) => MANUAL_LABELS[t] || 'Other';
@@ -96,7 +97,7 @@ export default function PublicInvoice() {
       // that may never have been configured.
       if (paidFlag) {
         try {
-          const cr = await fetch('/api/invoice-pay/' + encodeURIComponent(token) + '?action=confirm', {
+          const cr = await fetch(apiUrl('/invoice-pay/' + encodeURIComponent(token) + '?action=confirm'), {
             method: 'POST', credentials: 'omit',
           });
           const cj = await cr.json().catch(() => ({}));
@@ -104,7 +105,7 @@ export default function PublicInvoice() {
         } catch { if (live) setConfirmState('unknown'); }
       }
       try {
-        const res = await fetch('/api/invoice-view/' + encodeURIComponent(token), { credentials: 'omit' });
+        const res = await fetch(apiUrl('/invoice-view/' + encodeURIComponent(token)), { credentials: 'omit' });
         if (!res.ok) {
           const j = await res.json().catch(() => ({}));
           throw Object.assign(new Error(j.error || `HTTP ${res.status}`), { status: res.status });
@@ -132,7 +133,7 @@ export default function PublicInvoice() {
     setSubmitting(method);
     setMarkPaidErr(null);
     try {
-      const res = await fetch('/api/invoice-pay/claim', {
+      const res = await fetch(apiUrl('/invoice-pay/claim'), {
         method: 'POST',
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json' },
@@ -150,7 +151,7 @@ export default function PublicInvoice() {
   };
 
   const giftPost = async (action) => {
-    const r = await fetch('/api/invoice-pay/gift-card', {
+    const r = await fetch(apiUrl('/invoice-pay/gift-card'), {
       method: 'POST', credentials: 'omit',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token, code: giftCode, action }),
@@ -192,7 +193,7 @@ export default function PublicInvoice() {
   const payWithCard = async () => {
     setPaying(true); setPayErr(null);
     try {
-      const r = await fetch('/api/invoice-pay/' + encodeURIComponent(token), {
+      const r = await fetch(apiUrl('/invoice-pay/' + encodeURIComponent(token)), {
         method: 'POST',
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json' },
@@ -214,7 +215,7 @@ export default function PublicInvoice() {
   const payWithSavedCard = async () => {
     setPaying(true); setPayErr(null);
     try {
-      const r = await fetch('/api/invoice-pay/' + encodeURIComponent(token), {
+      const r = await fetch(apiUrl('/invoice-pay/' + encodeURIComponent(token)), {
         method: 'POST',
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json' },

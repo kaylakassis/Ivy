@@ -19,7 +19,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Icons } from '../../components/Icons.jsx';
 import EmptyNote from '../../components/EmptyNote.jsx';
-import { api } from '../../lib/api.js';
+import { api, apiUrl } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { safeHref } from '../../lib/safeHref.js';
 import { useTweaks } from '../../lib/tweaks.js';
@@ -1180,7 +1180,7 @@ export default function PublicBooking({ embedded = false }) {
                       onClick={async () => {
                         setGiftCardErr(null);
                         try {
-                          const res = await fetch('/api/gift-cards/check', {
+                          const res = await fetch(apiUrl('/gift-cards/check'), {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ slug, code: giftCardCode.trim() }),
@@ -1622,7 +1622,7 @@ function JoinMembershipModal({ slug, membership, bizName, onClose }) {
     }
     setBusy(true); setErr(null);
     try {
-      const res = await fetch('/api/memberships/checkout', {
+      const res = await fetch(apiUrl('/memberships/checkout'), {
         method: 'POST',
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json' },
@@ -1717,7 +1717,7 @@ function BuyPackageModal({ slug, pkg, bizName, onClose, defaultName = '', defaul
     }
     setBusy(true); setErr(null);
     try {
-      const res = await fetch('/api/packages/checkout', {
+      const res = await fetch(apiUrl('/packages/checkout'), {
         method: 'POST',
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json' },
@@ -1820,7 +1820,7 @@ function BuyGiftCardModal({ slug, bizName, onClose }) {
     }
     setBusy(true); setErr(null);
     try {
-      const res = await fetch('/api/gift-cards/checkout', {
+      const res = await fetch(apiUrl('/gift-cards/checkout'), {
         method: 'POST',
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json' },
@@ -1958,7 +1958,7 @@ function ContactModal({ slug, bizName, onClose }) {
     setBusy(true); setErr(null);
     try {
       const res = await fetch(
-        '/api/calendar/public/contact?slug=' + encodeURIComponent(slug),
+        apiUrl('/calendar/public/contact?slug=' + encodeURIComponent(slug)),
         {
           method: 'POST',
           credentials: 'omit',
@@ -2080,7 +2080,7 @@ function ProgramBuyModal({ program, bizName, onClose }) {
     if (!name.trim() || !email.trim()) { setErr('Both fields are required'); return; }
     setBusy(true); setErr(null);
     try {
-      const res = await fetch('/api/programs/checkout', {
+      const res = await fetch(apiUrl('/programs/checkout'), {
         method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ programId: program.id, name: name.trim(), email: email.trim() }),
       });

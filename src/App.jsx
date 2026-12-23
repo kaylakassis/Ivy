@@ -28,6 +28,7 @@ import { ErrorBoundary } from './lib/monitoring.js';
 import { tryStaleChunkRecovery } from './lib/staleChunk.js';
 import { isPlatformHost } from './lib/publicUrl.js';
 import { api } from './lib/api.js';
+import { clearNativeAuthToken } from './lib/nativeAuth.js';
 import { lazyRoute } from './lib/lazyRoute.js';
 import { rememberedLanding } from './lib/landing.js';
 import GetAppBanner from './components/GetAppBanner.jsx';
@@ -293,7 +294,11 @@ function RouteCrash({ resetError, error }) {
     window.location.href = '/';
   };
   const signOut = async () => {
-    try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
+    // api.post reaches the server from the iPhone app; the app's own
+    // sign-in is kept on the device, so it is cleared there too. Otherwise
+    // "Sign out" on this screen left the person signed in.
+    try { await api.post('/auth/logout'); } catch {}
+    if (isNative()) { try { await clearNativeAuthToken(); } catch {} }
     try { localStorage.clear(); } catch {}
     window.location.href = '/';
   };
