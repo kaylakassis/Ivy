@@ -3984,6 +3984,23 @@ CREATE TABLE IF NOT EXISTS program_coupon_redemptions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_program_coupon_redemptions_ref ON program_coupon_redemptions(coupon_id, ref);
+-- A place held while a checkout is open (api/_lib/programHolds.js): one
+-- seat of a cohort with a seat limit (kind 'cohort', limit_id = the
+-- cohort) or one use of a code with a use limit (kind 'coupon', limit_id =
+-- the code). Counts as taken for everyone else until it runs out or the
+-- payment lands.
+CREATE TABLE IF NOT EXISTS program_checkout_holds (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  program_id UUID NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+  client_id UUID NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('cohort','coupon')),
+  limit_id UUID NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_program_checkout_holds_limit ON program_checkout_holds(kind, limit_id, expires_at);
+CREATE INDEX IF NOT EXISTS idx_program_checkout_holds_client ON program_checkout_holds(client_id);
 -- What the buyer used: the coupon, how much it took off, and whether a
 -- subscription is still in its free trial (a trial has paid nothing).
 ALTER TABLE program_enrollments ADD COLUMN IF NOT EXISTS coupon_id UUID REFERENCES program_coupons(id) ON DELETE SET NULL;

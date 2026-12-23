@@ -15,6 +15,7 @@ import { verifyWebhookSignature, fetchPaymentMethod, setDefaultPaymentMethod } f
 import { loadStripeCreds } from '../../_lib/stripeCreds.js';
 import { applySubscriptionState } from '../../_lib/memberships.js';
 import { applyProgramSubscription, revokeProgramPurchaseForRefund } from '../../_lib/programs.js';
+import { releaseProgramHolds } from '../../_lib/programHolds.js';
 import {
   fulfillCheckoutSession, fulfillInvoicePaymentIntent, failInvoiceAsyncPayment,
   syncRefundToPurchases,
@@ -168,6 +169,12 @@ export default async function handler(req, res) {
       const session = event.data?.object || {};
       if (session.metadata?.workspace_id && session.metadata.workspace_id !== workspaceId) {
         return res.status(400).json({ error: 'workspace mismatch' });
+      }
+      // A program paid by bank debit that bounced: the seat (or the use of
+      // a code) that was kept for the buyer goes back on sale.
+      if (session.metadata?.purpose === 'program') {
+        await releaseProgramHolds({ workspaceId, metadata: session.metadata })
+          .catch((e) => console.warn('[programs] hold release failed:', e?.message));
       }
       if (!session.metadata?.invoice_id || String(session.metadata.invoice_id).startsWith('bookdep_')) {
         return ok(res, { received: true, ignored: 'async failure outside the invoice flow' });

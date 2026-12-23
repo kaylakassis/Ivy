@@ -20,6 +20,7 @@ import { markInvoicePaid } from './invoicePayments.js';
 import { computeTotals } from './finance.js';
 import { storeCardFromPaymentIntent } from './savedCards.js';
 import { grantEnrollment, expiryFor } from './programs.js';
+import { releaseProgramHolds, keepProgramHolds } from './programHolds.js';
 import { reportError } from './monitoring.js';
 import { notifyPurchaseRefunded, clientContact } from './purchaseRefundNotify.js';
 
@@ -576,6 +577,14 @@ async function fulfillProgramSession({ workspaceId, session }) {
                 ON CONFLICT (coupon_id, ref) DO NOTHING`;
     }
   }
+  // The buyer is a member now (and the code's use is recorded), so the
+  // place that was held for them while they paid is no longer needed.
+  // After the writes above on purpose: there is no moment when the place
+  // counts as free. A failure here only leaves the hold to run out.
+  if (md.cohort_id || md.coupon_id) {
+    await releaseProgramHolds({ workspaceId, metadata: md, clientIds: [clientId] })
+      .catch((e) => console.warn('[programs] hold release failed:', e?.message));
+  }
   // Bundled package: idempotent on the session id, so a retry after a
   // half-finished first delivery still grants it, and never twice.
   let bundle = null;
@@ -731,6 +740,13 @@ export async function fulfillCheckoutSession({ workspaceId, session, creds = nul
     if (invoiceId && !isDeposit && !purpose) {
       const r = await markInvoiceProcessing({ workspaceId, invoiceId, session });
       return { applied: 'invoice-processing', result: r };
+    }
+    // A program paid by bank debit: the buyer finished the checkout and
+    // the money takes days. Their seat (or their use of a code) stays
+    // held until it settles or bounces.
+    if (purpose === 'program' && isPendingSession(session)) {
+      await keepProgramHolds({ workspaceId, metadata: session.metadata })
+        .catch((e) => console.warn('[programs] hold extension failed:', e?.message));
     }
     return { ignored: `payment_status=${session.payment_status || 'unknown'} - awaiting settlement` };
   }

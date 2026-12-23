@@ -12,6 +12,9 @@
 //               trial days and this email has never had a trial (or been a
 //               member) of it; otherwise full price and trialUsed: true
 //   cohortId    cohort programs: the picked cohort if still open, else the next
+//   limits      a cohort with a seat limit, or a code with a use limit: one
+//               place is HELD for this buyer while the checkout is open, and
+//               the checkout closes after 31 minutes (api/_lib/programHolds.js)
 //   addOn       one-time programs with an optional add-on package: a second
 //               line item; an "included" package rides in metadata only
 import { sql } from '../_lib/db.js';
@@ -28,9 +31,15 @@ import { findValidCoupon, ensureStripeCoupon, trialEligible, pickCohort, bundleF
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
 import { loadWorkspaceAccess, archivedForbidden } from '../_lib/businessAccess.js';
 import { answeredLimitRefusal } from '../_lib/newBusinessLimits.js';
+import { openCohorts, redemptionCount } from '../_lib/programCommerce.js';
+import { holdPlace, dropHolds, cohortMembers, CHECKOUT_MINUTES } from '../_lib/programHolds.js';
+
+const SPOTS_HELD = 'The last spots are being held for people who are checking out right now. Please try again in a few minutes.';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
+  // Places held for this checkout; given back if it does not open.
+  const held = [];
   try {
     const ip = getClientIp(req);
     if (await enforce(req, res, [{ key: `program:co:${ip}`, max: 10, windowSeconds: 60 * 60 }])) return;
@@ -76,6 +85,34 @@ export default async function handler(req, res) {
     if (existing) { clientId = existing.id; stripeCustomerId = existing.stripe_customer_id; }
     else {
       clientId = (await sql`INSERT INTO clients (workspace_id, name, email, stage, source) VALUES (${workspaceId}, ${buyerName}, ${buyerEmail}, 'lead', 'program') RETURNING id`).rows[0].id;
+    }
+
+    // A limit is only real if it still holds when the money arrives. The
+    // checks above looked at who has PAID; everyone else with this
+    // checkout open right now would get through them too. So take one
+    // place for this buyer here, before anything is created on the
+    // payment account: a held place counts as taken for the next person.
+    const place = { workspaceId, programId: p.id, clientId };
+    if (cohort && cohort.capacity != null) {
+      const pickedOne = !!(body.cohortId && isUuid(String(body.cohortId)));
+      let h = await holdPlace({ ...place, kind: 'cohort', limitId: cohort.id, limit: cohort.capacity, taken: () => cohortMembers(cohort.id) });
+      if (!h.ok && !pickedOne) {
+        // No start date was picked: the next one that has room.
+        for (const next of (await openCohorts(p)).filter((c) => c.id !== cohort.id)) {
+          // eslint-disable-next-line no-await-in-loop
+          h = next.capacity == null ? { ok: true, id: null }
+            : await holdPlace({ ...place, kind: 'cohort', limitId: next.id, limit: next.capacity, taken: () => cohortMembers(next.id) });
+          if (h.ok) { cohort = next; break; }
+        }
+      }
+      if (!h.ok) return badRequest(res, h.full && pickedOne ? 'That start date is no longer open. Please pick another.' : SPOTS_HELD);
+      if (h.id) held.push(h.id);
+    }
+    if (coupon && coupon.max_redemptions != null) {
+      const h = await holdPlace({ ...place, kind: 'coupon', limitId: coupon.id, limit: coupon.max_redemptions, taken: () => redemptionCount(coupon.id) });
+      // The same answer as every other code that cannot be used.
+      if (!h.ok) { await dropHolds(held); return badRequest(res, INVALID_CODE); }
+      held.push(h.id);
     }
     // Existing Stripe customer only for the client's own signed-in account;
     // a typed email gets a clean checkout (api/_lib/checkoutIdentity.js).
@@ -142,6 +179,9 @@ export default async function handler(req, res) {
       bodyParams['payment_intent_data[metadata][client_id]'] = clientId;
       bodyParams['payment_intent_data[metadata][purpose]'] = 'program';
     }
+    // A held place is held for as long as this checkout can be paid, so
+    // the checkout must not stay open for the usual day.
+    if (held.length) bodyParams.expires_at = Math.floor(Date.now() / 1000) + CHECKOUT_MINUTES * 60;
     const session = await stripeFetch('/checkout/sessions', { method: 'POST', secretKey: creds.secretKey, stripeAccount: creds.stripeAccount, body: bodyParams });
     return ok(res, {
       url: session.url,
@@ -149,6 +189,11 @@ export default async function handler(req, res) {
       couponApplied: !!coupon, addOn: !!addOn, cohortId: cohort?.id || null,
     });
   } catch (err) {
+    // No checkout was opened: nobody is paying for these places.
+    await dropHolds(held).catch(() => {});
+    // The payment account says the code has no uses left (it keeps its own
+    // count): the same answer as when ours says so.
+    if (err?.stripeCode === 'coupon_expired') return badRequest(res, INVALID_CODE);
     if (answeredLimitRefusal(res, err)) return undefined;
     return serverError(res, err);
   }
