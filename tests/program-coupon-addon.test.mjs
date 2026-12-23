@@ -15,9 +15,11 @@
 //   [4] the sale still records the code and what it took off, once
 //   [5] without the add-on, and for subscriptions, the code works through
 //       the provider exactly as before
+//   [6] the sales page shows the buyer the total they are charged
 //
 // Run with: node --import ./tests/bootstrap.mjs ./tests/program-coupon-addon.test.mjs
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 process.env.STRIPE_SECRET_KEY = 'sk_test_coupon_addon';
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_coupon_addon';
 process.env.SECRETS_KEY ||= 'a'.repeat(64);
@@ -174,6 +176,12 @@ async function run() {
     const sr = await call(programCheckout, req({ method: 'POST', body: { programId: monthly.id, name: 'Sub Buyer', email: `${T}-sub@example.com`, couponCode: half.code, addOn: true } }));
     s = sessions.at(-1);
     assert(sr.statusCode === 200 && s.body.mode === 'subscription' && !!s.body['discounts[0][coupon]'] && s.lines.length === 1 && s.body['line_items[0][price_data][unit_amount]'] === '2900', 'a subscription keeps the provider coupon (it has no add-on)');
+
+    // ════════════════════════════════════════════════════════════════
+    console.log('\n[6] the sales page shows the same total');
+    const page = readFileSync(new URL('../src/features/programs/PublicProgram.jsx', import.meta.url), 'utf8');
+    const offLine = page.split('\n').find((l) => /^\s*const off = coupon \?/.test(l)) || '';
+    assert(/Math\.min\(program\.priceCents,/.test(offLine) && /program\.priceCents \* coupon\.percentOff/.test(offLine) && !/subtotal/.test(offLine), 'the discount shown to the buyer is worked out on the program price only');
   } finally {
     for (const id of users) await sql`DELETE FROM users WHERE id = ${id}`.catch(() => {});
   }

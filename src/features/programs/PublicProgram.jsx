@@ -73,7 +73,10 @@ export default function PublicProgram() {
   const closed = cohorts && cohorts.length === 0;
   const bundle = data.bundle || null;
   const subtotal = program.priceCents + (bundle?.mode === 'addon' && addOn ? bundle.priceCents : 0);
-  const off = coupon ? Math.min(subtotal, coupon.kind === 'percent' ? Math.round((subtotal * coupon.percentOff) / 100) : coupon.amountOffCents) : 0;
+  // A code is for the program, never the add-on package (the checkout
+  // does the same: api/programs/checkout.js), so the total shown here is
+  // the total the buyer is charged.
+  const off = coupon ? Math.min(program.priceCents, coupon.kind === 'percent' ? Math.round((program.priceCents * coupon.percentOff) / 100) : coupon.amountOffCents) : 0;
   const fmtDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'long', day: 'numeric' });
   return shell(<>
     <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--accent)' }}>{business.name}</div>
