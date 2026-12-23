@@ -66,7 +66,10 @@ async function mkOwner(tag, { status = 'active', periodEnd = "30 days", onboarde
 }
 const count = (table, wid) => sql.query(`SELECT COUNT(*)::int AS n FROM ${table} WHERE workspace_id = $1`, [wid]).then((r) => r.rows[0].n);
 // One tool of each kind: changes at once / waits for approval / only reads.
-const writeNow = (o) => executeIvyTool('add_client', { name: `New Person ${S}`, email: `new-${Math.random().toString(36).slice(2, 8)}-${S}@example.com` }, o.ctx);
+// No email address: adding a client WITH one can send an invite, which is a
+// send to someone outside the business and so goes through an approval
+// card. This helper is for a change that happens straight away.
+const writeNow = (o) => executeIvyTool('add_client', { name: `New Person ${S} ${Math.random().toString(36).slice(2, 8)}` }, o.ctx);
 const needsCard = (o) => executeIvyTool('send_message_to_client', { client_id: o.clientId, text: 'Hi, see you Tuesday' }, o.ctx);
 const readOnly = (o) => executeIvyTool('list_clients', {}, o.ctx);
 
