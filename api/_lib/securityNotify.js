@@ -7,11 +7,21 @@
 // All exports are best-effort: they catch internally and never throw, so a
 // Resend hiccup can't break the auth flow they hang off of. Callers fire
 // them without awaiting (same pattern as recordAudit).
+//
+// "Without awaiting" used to mean "may never be sent": on the serverless
+// host the function is frozen as soon as the response goes out, and an
+// email still on its way to the mail provider at that moment is lost. The
+// alert most likely to matter (a sign-in from a new device, a password
+// change, 2-step turned off) comes at the very end of a request, so it
+// was the one most likely to be dropped. Each export now hands its work
+// to keepAlive, which asks the host to stay up until it finishes. The
+// response is still not held up by the email.
 import crypto from 'node:crypto';
 import { sql } from './db.js';
 import { sendEmailToUser, emailShell } from './email.js';
 import { appUrl } from './tokens.js';
 import { reportError } from './monitoring.js';
+import { keepAlive } from './keepAlive.js';
 
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -146,14 +156,14 @@ async function sendSecurityAlert({ userId, kind, ip, userAgent, enabled, method,
   }
 }
 
-export async function notifyPasswordChanged({ userId, ip, userAgent } = {}) {
-  return sendSecurityAlert({ userId, kind: 'password_changed', ip, userAgent });
+export function notifyPasswordChanged({ userId, ip, userAgent } = {}) {
+  return keepAlive(sendSecurityAlert({ userId, kind: 'password_changed', ip, userAgent }));
 }
 
 // method: 'totp' | 'email' (optional, shown in the email). stillOn: true when
 // one method was removed but another still guards sign-in.
-export async function notifyTwoFactorChanged({ userId, enabled, ip, userAgent, method, stillOn } = {}) {
-  return sendSecurityAlert({ userId, kind: 'two_factor', ip, userAgent, enabled, method, stillOn });
+export function notifyTwoFactorChanged({ userId, enabled, ip, userAgent, method, stillOn } = {}) {
+  return keepAlive(sendSecurityAlert({ userId, kind: 'two_factor', ip, userAgent, enabled, method, stillOn }));
 }
 
 // The 6-digit sign-in (or setup) code for email 2-step verification. Pure
@@ -198,7 +208,11 @@ export { prettyDevice, fmtWhen };
 // haven't recorded. The FIRST tracked sign-in for a user just seeds the
 // baseline silently, so neither brand-new signups nor the rollout itself
 // trigger an alert storm. Best-effort; callers fire-and-forget.
-export async function maybeNotifyNewSignIn({ userId, ip, userAgent } = {}) {
+export function maybeNotifyNewSignIn(args = {}) {
+  return keepAlive(newSignInCheck(args));
+}
+
+async function newSignInCheck({ userId, ip, userAgent } = {}) {
   try {
     if (!userId) return;
     const fp = crypto.createHash('sha256').update(String(userAgent || 'unknown')).digest('hex').slice(0, 32);
