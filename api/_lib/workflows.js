@@ -204,6 +204,65 @@ export async function hasClientCreatedWorkflows(workspaceId) {
   return rows.length > 0;
 }
 
+// ── One run at a time ────────────────────────────────────────────────
+// The dedupe check below reads workflow_runs, and the run's row is only
+// written after its emails and texts have gone. Two runs for the same
+// automation and client that overlap (a client saved twice in a moment,
+// a retried request, two scheduler runs) both found "no earlier run" and
+// both sent. A run now takes a lease first, in one statement, so only one
+// of them can be inside at a time; the other skips, exactly as if the
+// dedupe check had caught it.
+const RUN_LEASE_MINUTES = 15; // longer than any one function may run
+
+// true = the lease is ours. A row left by a run that was cut off is taken
+// over once it has expired.
+export async function takeRunLease(key) {
+  try {
+    const { rows } = await sql`
+      INSERT INTO workflow_run_leases (lease_key, expires_at)
+      VALUES (${key}, NOW() + ${`${RUN_LEASE_MINUTES} minutes`}::interval)
+      ON CONFLICT (lease_key) DO UPDATE SET expires_at = EXCLUDED.expires_at
+        WHERE workflow_run_leases.expires_at < NOW()
+      RETURNING lease_key
+    `;
+    return rows.length > 0;
+  } catch (err) {
+    // The lease is an extra guard on top of the dedupe check. If its
+    // table cannot be reached, automations keep running as they did
+    // before it existed instead of stopping altogether.
+    // eslint-disable-next-line no-console
+    console.error('[workflows] run lease unavailable:', err.message);
+    return true;
+  }
+}
+export async function releaseRunLease(key) {
+  await sql`DELETE FROM workflow_run_leases WHERE lease_key = ${key}`.catch(() => {});
+}
+
+// The same thing the dedupe check keys on: one booking occurrence for a
+// booking trigger, otherwise one client per UTC day. null = nothing to
+// guard (no client row), or a resumed run (leased by its waiting row in
+// resumeWaitingWorkflows).
+export function runLeaseKey({ workflow, client, context = {}, isResume = false }) {
+  if (isResume || !client?.id || !workflow?.id) return null;
+  if (context?.bookingId) {
+    const occ = context.occurrenceDate != null ? String(context.occurrenceDate) : '';
+    return `run:${workflow.id}:${client.id}:b:${context.bookingId}:${occ}`;
+  }
+  return `run:${workflow.id}:${client.id}:d:${new Date().toISOString().slice(0, 10)}`;
+}
+
+async function runWorkflow(args) {
+  const key = runLeaseKey(args);
+  if (!key) return runWorkflowNow(args);
+  if (!(await takeRunLease(key))) return { status: 'skipped' };
+  try {
+    return await runWorkflowNow(args);
+  } finally {
+    await releaseRunLease(key);
+  }
+}
+
 // Executes one workflow for one client. Handles dedupe + per-action
 // error trapping + insert of the workflow_runs audit row.
 //
@@ -211,7 +270,7 @@ export async function hasClientCreatedWorkflows(workspaceId) {
 // action, the cron passes the index of the next action to execute.
 // isResume tells us to skip the same-day dedupe check (a wait that
 // crosses midnight would otherwise re-trigger dedupe).
-async function runWorkflow({ workflow, client, context = {}, startIndex = 0, isResume = false }) {
+async function runWorkflowNow({ workflow, client, context = {}, startIndex = 0, isResume = false }) {
   // Dedupe: skip if this workflow already fired for this client today.
   // Resumed runs bypass dedupe - they're the SAME logical run, just
   // continuing across a wait boundary.
@@ -583,7 +642,34 @@ export async function resumeWaitingWorkflows({ limit = 200, shardFilter = '', pr
   );
   let resumed = 0;
   for (const row of pending) {
-    // The JOIN aliased some columns - rebuild the workflow object
+    // One resume per waiting run: two scheduler runs that overlap both
+    // read the same row above. The second one finds the lease held and
+    // leaves the row to the first.
+    const leaseKey = `pending:${row.pending_id}`;
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await takeRunLease(leaseKey))) continue;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      if (await resumeOne(row)) resumed++;
+    } finally {
+      // eslint-disable-next-line no-await-in-loop
+      await releaseRunLease(leaseKey);
+    }
+  }
+  await pruneWaitingRuns(prune);
+  return { resumed };
+}
+
+// Resumes one waiting run (its lease is held by the caller). true when it
+// ran to the end and its row was removed.
+async function resumeOne(row) {
+  // Re-read under the lease: the run that held it a moment ago may have
+  // finished and removed the row since the list above was read.
+  const still = await sql`SELECT 1 FROM workflow_pending_runs WHERE id = ${row.pending_id}`;
+  if (still.rows.length === 0) return false;
+  {
+    // The row carries its automation's columns too (the list is a JOIN):
+    // rebuild the workflow object
     // from the row. workflows columns: id, workspace_id, name, ...,
     // actions, trigger_type, etc.
     const workflow = {
@@ -601,7 +687,6 @@ export async function resumeWaitingWorkflows({ limit = 200, shardFilter = '', pr
     // shows up as a null client_id with an id still in the snapshot.
     const clientId = row.client_id || snapshot.id || null;
     if (clientId) {
-      // eslint-disable-next-line no-await-in-loop
       const live = await sql`
         SELECT * FROM clients
          WHERE id = ${clientId} AND workspace_id = ${row.workspace_id}
@@ -610,14 +695,12 @@ export async function resumeWaitingWorkflows({ limit = 200, shardFilter = '', pr
       if (live.rows.length === 0) {
         // eslint-disable-next-line no-console
         console.warn(`[resumeWaitingWorkflows] pending=${row.pending_id} client ${clientId} no longer exists - dropping run`);
-        // eslint-disable-next-line no-await-in-loop
         await sql`DELETE FROM workflow_pending_runs WHERE id = ${row.pending_id}`.catch(() => {});
-        continue;
+        return false;
       }
       client = live.rows[0];
     }
     try {
-      // eslint-disable-next-line no-await-in-loop
       await runWorkflow({
         workflow,
         client,
@@ -625,17 +708,19 @@ export async function resumeWaitingWorkflows({ limit = 200, shardFilter = '', pr
         startIndex: row.next_action_index || 0,
         isResume: true,
       });
-      // eslint-disable-next-line no-await-in-loop
       await sql`DELETE FROM workflow_pending_runs WHERE id = ${row.pending_id}`;
-      resumed++;
+      return true;
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error(`[resumeWaitingWorkflows] pending=${row.pending_id} failed:`, err.message);
       // Leave the row in place; next cron pass retries. Auto-prune
-      // happens below at the end of every run.
+      // happens at the end of every run.
+      return false;
     }
   }
+}
 
+async function pruneWaitingRuns(prune) {
   // Auto-prune pending rows that have been stuck for >7 days. These
   // are workflows that hit a permanent error (deleted action template,
   // missing recipient, etc.) and would otherwise re-fail forever every
@@ -656,9 +741,9 @@ export async function resumeWaitingWorkflows({ limit = 200, shardFilter = '', pr
     } catch (pruneErr) {
       console.error('[resumeWaitingWorkflows] prune failed:', pruneErr.message);
     }
+    // Leases whose run was cut off before it could remove its own.
+    await sql`DELETE FROM workflow_run_leases WHERE expires_at < NOW() - INTERVAL '1 day'`.catch(() => {});
   }
-
-  return { resumed };
 }
 
 // Evaluate every enabled time-based workflow. Two scaling concerns the
