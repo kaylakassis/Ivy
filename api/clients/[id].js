@@ -17,6 +17,7 @@ import { blobPathnameForWorkspace } from '../_lib/blobScope.js';
 import { normalizePhone } from '../_lib/sms.js';
 import { cleanClientOverride } from '../_lib/reminderSettings.js';
 import { clientDetailColumns, loadFieldDefs, mergeCustomFields } from '../_lib/clientDetails.js';
+import { clientsStillBilling, stillBillingMessage } from '../_lib/clientLiveBilling.js';
 import { badRequest, methodNotAllowed, noContent, notFound, ok, serverError } from '../_lib/json.js';
 
 export default async function handler(req, res) {
@@ -230,16 +231,10 @@ export default async function handler(req, res) {
       // charging, and the reconcile job would then auto-provision a
       // brand-new client for the still-live subscription - silently
       // resurrecting the person the owner just deleted.
-      const liveMem = await sql`
-        SELECT id FROM client_memberships
-         WHERE client_id = ${id} AND workspace_id = ${workspaceId}
-           AND status IN ('active', 'past_due')
-           AND stripe_subscription_id IS NOT NULL
-         LIMIT 1
-      `;
-      if (liveMem.rows.length > 0) {
-        return badRequest(res, "This client has an active membership that's still billing. Cancel their membership first (client profile → Memberships), then delete.");
-      }
+      // The same holds for a PayPal-billed membership and for a program
+      // subscription; api/_lib/clientLiveBilling.js checks all three.
+      const live = await clientsStillBilling(workspaceId, [id]);
+      if (live.length > 0) return badRequest(res, stillBillingMessage(live, 1));
       await sql`DELETE FROM clients WHERE id = ${id} AND workspace_id = ${workspaceId}`;
       return noContent(res);
     }
