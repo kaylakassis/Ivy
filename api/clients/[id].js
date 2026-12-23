@@ -8,6 +8,7 @@
 import crypto from 'node:crypto';
 import { sql } from '../_lib/db.js';
 import { requireUser, validEmail } from '../_lib/auth.js';
+import { forbidden } from '../_lib/json.js';
 import { ensureActiveWorkspace } from '../_lib/workspaceGate.js';
 import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
@@ -17,7 +18,7 @@ import { blobPathnameForWorkspace } from '../_lib/blobScope.js';
 import { normalizePhone } from '../_lib/sms.js';
 import { cleanClientOverride } from '../_lib/reminderSettings.js';
 import { clientDetailColumns, loadFieldDefs, mergeCustomFields } from '../_lib/clientDetails.js';
-import { badRequest, forbidden, methodNotAllowed, noContent, notFound, ok, serverError } from '../_lib/json.js';
+import { badRequest, methodNotAllowed, noContent, notFound, ok, serverError } from '../_lib/json.js';
 
 export default async function handler(req, res) {
   if (!requireSameOrigin(req, res)) return;
