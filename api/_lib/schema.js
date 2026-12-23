@@ -5809,4 +5809,8 @@ ALTER TABLE finance_settings ADD COLUMN IF NOT EXISTS stripe_reconciled_at TIMES
 CREATE INDEX IF NOT EXISTS idx_workspaces_billing_reconciled ON workspaces(billing_reconciled_at NULLS FIRST) WHERE stripe_subscription_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_workspaces_ivy_agent_ran ON workspaces(ivy_agent_ran_at NULLS FIRST);
 CREATE INDEX IF NOT EXISTS idx_finance_settings_stripe_reconciled ON finance_settings(stripe_reconciled_at NULLS FIRST);
+
+-- The nightly clean-up removes rate limit rows by age; the only other
+-- index starts with the key, so finding old rows meant reading the table.
+CREATE INDEX IF NOT EXISTS idx_rate_limits_attempted_at ON rate_limits(attempted_at);
 `;
