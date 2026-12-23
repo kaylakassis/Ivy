@@ -4,11 +4,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icons } from './Icons.jsx';
-import { api } from '../lib/api.js';
-import { clearDeviceCache } from '../lib/deviceCache.js';
+import { useAuth } from '../lib/auth.jsx';
 import { isNative } from '../lib/platform.js';
-import { clearNativeAuthToken } from '../lib/nativeAuth.js';
 import { biometricUnlock, biometryInfo, isLockEnabled } from '../lib/biometric.js';
+import { leaveLockedApp } from '../lib/appLockExit.js';
 
 const RELOCK_AFTER_MS = 60_000;
 
@@ -18,9 +17,11 @@ function signedIn() {
 
 export default function NativeAppLock() {
   const navigate = useNavigate();
+  const { signOut } = useAuth();
   const [locked, setLocked] = useState(() => isNative() && isLockEnabled() && signedIn());
   const [label, setLabel] = useState('Face ID');
   const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [note, setNote] = useState('');
   const hiddenAt = useRef(0);
 
@@ -47,14 +48,16 @@ export default function NativeAppLock() {
   // Prompt the moment the lock engages - the owner should not have to tap.
   useEffect(() => { if (locked) attempt(); }, [locked]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The real sign-out, so nothing of the account (the signed-in user in
+  // memory, the offline copy of clients and schedule) is left behind the
+  // sign-in screen. The lock stays up until it has finished.
   const usePassword = async () => {
-    setBusy(true);
-    try { await api.post('/auth/logout', {}); } catch { /* clearing locally is what matters */ }
-    try { await clearNativeAuthToken(); } catch { /* ignore */ }
-    try { localStorage.removeItem('ivy_signed_in'); } catch { /* ignore */ }
-    clearDeviceCache();
-    setLocked(false); setBusy(false);
-    navigate('/signin', { replace: true });
+    setBusy(true); setLeaving(true);
+    await leaveLockedApp({
+      signOut,
+      unlock: () => { setLocked(false); setBusy(false); setLeaving(false); },
+      goToSignIn: () => navigate('/signin', { replace: true }),
+    });
   };
 
   if (!locked) return null;
@@ -80,11 +83,11 @@ export default function NativeAppLock() {
         <button type="button" onClick={attempt} disabled={busy} style={{
           background: '#ECF0F1', color: '#012B24', border: 0, borderRadius: 14, padding: 16,
           font: 'inherit', fontSize: 17, fontWeight: 700, opacity: busy ? 0.7 : 1,
-        }}>{busy ? 'Checking…' : `Unlock with ${label}`}</button>
+        }}>{busy && !leaving ? 'Checking…' : `Unlock with ${label}`}</button>
         <button type="button" onClick={usePassword} disabled={busy} style={{
           background: 'transparent', color: '#F3F3EE', border: '1.5px solid rgba(255,255,255,.28)', borderRadius: 14, padding: 15,
           font: 'inherit', fontSize: 16, fontWeight: 600,
-        }}>Use password instead</button>
+        }}>{leaving ? 'Signing out…' : 'Use password instead'}</button>
       </div>
     </div>
   );
