@@ -196,7 +196,14 @@ export async function markReferralConverted(referredUserId) {
 // Deliver ONE earned week to a Stripe-billed workspace: a customer-balance
 // credit, recorded on the ledger row as applied. Throws on Stripe failure
 // so the caller can roll the claim back.
-async function applyStripeWeek({ ws, ledgerId, description }) {
+//
+// The credit is keyed on the referral, not on the ledger row: when the call
+// times out after the credit was in fact applied, the claim and the ledger
+// row are rolled back and the next sweep asks again with a NEW ledger row.
+// The same key makes that second ask return the first credit instead of
+// adding another free week. (The provider keeps keys for 24 hours, which
+// covers the retries: a sweep runs on the owner's next payment event.)
+async function applyStripeWeek({ ws, ledgerId, referralId, description }) {
   const secretKey = platformStripeSecret();
   if (!secretKey) throw new Error('no-stripe');
   await applyCustomerCredit({
@@ -204,6 +211,7 @@ async function applyStripeWeek({ ws, ledgerId, description }) {
     customerId: ws.stripe_customer_id,
     amountCents: REWARD_CENTS,
     description,
+    idempotencyKey: referralId ? `referral-reward-${referralId}-referrer` : undefined,
   });
   await sql`
     UPDATE referral_reward_ledger
@@ -262,7 +270,7 @@ export async function grantPendingReferralCredits(referrerUserId) {
       `;
       ledgerId = led.rows[0]?.id || null;
       if (platform === 'stripe') {
-        await applyStripeWeek({ ws, ledgerId, description: 'Ivy referral reward - one free week' });
+        await applyStripeWeek({ ws, ledgerId, referralId: row.id, description: 'Ivy referral reward - one free week' });
         // Best-effort: tell the referrer they earned a free week. Never blocks
         // or rolls back the credit if the notification fails.
         notifyReferralReward({ workspaceId: ws.id, variant: 'referrer', weeks: 1, delivery: 'stripe' })
