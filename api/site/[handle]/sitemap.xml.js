@@ -4,6 +4,7 @@
 
 import { ensureSchemaApplied } from '../../_lib/ensureSchema.js';
 import { loadCrawlableSite } from '../../_lib/publicSite.js';
+import { publicReadsExceeded } from '../../_lib/publicPace.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -11,6 +12,7 @@ export default async function handler(req, res) {
     res.statusCode = 405;
     return res.end('Method Not Allowed');
   }
+  if (publicReadsExceeded(req, res, 'site-sitemap')) return undefined;
   try {
     await ensureSchemaApplied();
     const { handle } = req.query;

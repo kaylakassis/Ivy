@@ -9,6 +9,7 @@
 // (loadCrawlableSite in api/_lib/publicSite.js). The allow comes back on
 // republish / resubscribe.
 import { loadCrawlableSite } from '../../_lib/publicSite.js';
+import { publicReadsExceeded } from '../../_lib/publicPace.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -16,6 +17,7 @@ export default async function handler(req, res) {
     res.statusCode = 405;
     return res.end('Method Not Allowed');
   }
+  if (publicReadsExceeded(req, res, 'site-robots')) return undefined;
   const { handle } = req.query;
   const host = req.headers['x-forwarded-host'] || req.headers.host || 'joinivy.ai';
   let live = true;
