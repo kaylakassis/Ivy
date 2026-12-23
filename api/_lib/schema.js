@@ -406,6 +406,18 @@ CREATE TABLE IF NOT EXISTS rate_limits (
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limits_key_time ON rate_limits(key, attempted_at DESC);
 
+-- cooldowns: "this may happen once, then not again until <until>". One row
+-- per key, claimed with INSERT .. ON CONFLICT (key) DO UPDATE .. WHERE the
+-- old claim has run out, which the database decides for one caller at a
+-- time: of any number of requests arriving together exactly one gets the
+-- claim (api/_lib/rate-limit.js claimCooldown). Used for the operator
+-- email blast, where "at most one" and "not zero" both matter.
+CREATE TABLE IF NOT EXISTS cooldowns (
+  key TEXT PRIMARY KEY,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  until TIMESTAMPTZ NOT NULL
+);
+
 -- Cached rollups for /api/admin/analytics. Without this, the admin
 -- dashboard fires 23 parallel COUNT(*) queries on every pageview —
 -- several of them full-table scans (users, workspaces, invoices, etc.).
@@ -463,6 +475,11 @@ CREATE INDEX IF NOT EXISTS idx_users_last_active ON users(last_active_at);
 -- FIRST tracked sign-in just seeds the baseline silently (no alert), so
 -- neither fresh signups nor the rollout itself cause an alert storm.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS known_login_fingerprints JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+-- The 30-second step of the last authenticator code accepted at sign-in.
+-- A code for that step or an earlier one is refused, so each code works
+-- once (api/auth/totp/challenge.js).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step BIGINT;
 -- Welcome-email sequence tracker. Keys are 'day1' | 'day3' | 'day7' | 'day14',
 -- values are ISO timestamps. Stored as JSONB so we can add new beats later
 -- without another migration.
@@ -5799,21 +5816,4 @@ UPDATE time_entries SET
        duration_seconds = COALESCE(duration_seconds, GREATEST(0, EXTRACT(EPOCH FROM (NOW() - started_at))::int)),
        status = 'stopped', updated_at = NOW()
  WHERE status = 'running';
-
--- The 30-second step of the last authenticator code accepted at sign-in.
--- A code for that step or an earlier one is refused, so each code works
--- once (api/auth/totp/challenge.js).
-ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step BIGINT;
-
--- cooldowns: "this may happen once, then not again until <until>". One row
--- per key, claimed with INSERT .. ON CONFLICT (key) DO UPDATE .. WHERE the
--- old claim has run out, which the database decides for one caller at a
--- time: of any number of requests arriving together exactly one gets the
--- claim (api/_lib/rate-limit.js claimCooldown). Used for the operator
--- email blast, where "at most one" and "not zero" both matter.
-CREATE TABLE IF NOT EXISTS cooldowns (
-  key TEXT PRIMARY KEY,
-  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  until TIMESTAMPTZ NOT NULL
-);
 `;
