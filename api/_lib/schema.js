@@ -5799,4 +5799,9 @@ UPDATE time_entries SET
        duration_seconds = COALESCE(duration_seconds, GREATEST(0, EXTRACT(EPOCH FROM (NOW() - started_at))::int)),
        status = 'stopped', updated_at = NOW()
  WHERE status = 'running';
+
+-- The 30-second step of the last authenticator code accepted at sign-in.
+-- A code for that step or an earlier one is refused, so each code works
+-- once (api/auth/totp/challenge.js).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step BIGINT;
 `;

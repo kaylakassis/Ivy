@@ -16,17 +16,32 @@ import {
 import { emailIsSuperAdmin } from '../../_lib/admin.js';
 import { readBody } from '../../_lib/body.js';
 import { decrypt } from '../../_lib/secrets.js';
-import { base32Decode, verifyTotp, hashBackupCode } from '../../_lib/totp.js';
-import { enforce, getClientIp } from '../../_lib/rate-limit.js';
+import { base32Decode, matchTotpStep, hashBackupCode } from '../../_lib/totp.js';
+import { enforce, getClientIp, isAdminBypass, reserveAttempt, releaseAttempt } from '../../_lib/rate-limit.js';
 import { requireSameOrigin } from '../../_lib/security.js';
 import { recordAudit } from '../../_lib/audit.js';
 import { maybeNotifyNewSignIn } from '../../_lib/securityNotify.js';
 import { verifyEmailCode, emailCodeError, hasTwoStep } from '../../_lib/mfaEmail.js';
 import { badRequest, methodNotAllowed, ok, serverError, serviceUnavailable, unauthorized } from '../../_lib/json.js';
 
+// Wrong 6-digit codes allowed per account in any 24 hours. Five tries a
+// minute on its own is 7,200 guesses a day at a code that has three valid
+// values at any moment: about a 1 in 50 chance per day for someone who
+// already has the password. Twenty a day makes that about 1 in 17,000.
+// Backup codes are not capped by this (they are long random strings, not
+// six digits), so the owner can always still get in with one.
+export const MFA_WRONG_CODES_PER_DAY = 20;
+const DAY_SECONDS = 24 * 60 * 60;
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
   if (!requireSameOrigin(req, res)) return;
+  // The place this attempt holds in the day's count of wrong codes. Given
+  // back when the code is right, or when the request ends without a code
+  // having been judged.
+  let dayKey = null;
+  let dayHold = null;
+  let judged = false;
   try {
     await warmupDb();
     const body = await readBody(req);
@@ -69,9 +84,27 @@ export default async function handler(req, res) {
     let usedBackup = false;
     let via = null;
     let emailFail = null;
+    let reused = false;
 
     if (/^\d{6}$/.test(code)) {
-      // Authenticator app first (no side effects), then the emailed code.
+      // The daily ceiling on wrong codes. The place is taken BEFORE the
+      // code is checked, so a burst of parallel guesses cannot all get in
+      // under it (see reserveAttempt).
+      if (!(await isAdminBypass(req))) {
+        dayKey = `mfa:wrong:day:${userId}`;
+        dayHold = await reserveAttempt(dayKey, DAY_SECONDS);
+        if (dayHold.count > MFA_WRONG_CODES_PER_DAY) {
+          await releaseAttempt(dayKey, dayHold);
+          dayHold = null;
+          recordAudit(req, { actor: user, targetUserId: userId, action: 'auth.mfa_failed', meta: { reason: 'daily_limit' } });
+          res.setHeader('Retry-After', String(60 * 60));
+          return res.status(429).json({
+            error: 'Too many wrong codes. For your security, codes are paused on this account for up to 24 hours. You can still sign in with a backup code.',
+            locked: true,
+          });
+        }
+      }
+      // Authenticator app first, then the emailed code.
       if (totpOn) {
         let secretBuf = null;
         try { secretBuf = base32Decode(decrypt(user.totp_secret_encrypted)); }
@@ -81,7 +114,18 @@ export default async function handler(req, res) {
             return serverError(res, new Error('Could not read your 2FA secret. Re-enroll from Account → Security.'));
           }
         }
-        if (secretBuf && verifyTotp(secretBuf, code, { drift: 1 })) { passed = true; via = 'totp'; }
+        const step = secretBuf ? matchTotpStep(secretBuf, code, { drift: 1 }) : null;
+        if (step !== null) {
+          // Each code works once. Only the request that moves the stored
+          // step forward wins, so the same code sent twice (a replay, or
+          // two requests at once) signs in once.
+          const won = await sql`
+            UPDATE users SET totp_last_step = ${step}
+             WHERE id = ${userId} AND (totp_last_step IS NULL OR totp_last_step < ${step})
+            RETURNING id`;
+          if (won.rows.length > 0) { passed = true; via = 'totp'; }
+          else reused = true;
+        }
       }
       if (!passed && user.mfa_email_enabled_at) {
         const r = await verifyEmailCode({ userId, purpose: 'login', code });
@@ -115,13 +159,19 @@ export default async function handler(req, res) {
       }
     }
 
+    judged = true;
     if (!passed) {
-      recordAudit(req, { actor: user, targetUserId: userId, action: 'auth.mfa_failed', meta: emailFail ? { email: emailFail } : {} });
+      recordAudit(req, { actor: user, targetUserId: userId, action: 'auth.mfa_failed', meta: reused ? { reason: 'code_reused' } : (emailFail ? { email: emailFail } : {}) });
+      if (reused) return unauthorized(res, 'That code has already been used. Wait for your app to show a new one, then try again.');
       // Email-only accounts get the specific reason (expired, too many tries);
       // with an app on too, a mistyped app code reads the same as before.
       if (emailFail && !totpOn && emailFail !== 'wrong') return unauthorized(res, emailCodeError(emailFail));
       return unauthorized(res, "That code didn't match. Try again, or use a backup code.");
     }
+
+    // A right code does not count toward the day's wrong ones.
+    await releaseAttempt(dayKey, dayHold);
+    dayHold = null;
 
     // Second factor cleared → issue the real session and drop the mfa token.
     const token = signSession(userId);
@@ -144,5 +194,9 @@ export default async function handler(req, res) {
   } catch (err) {
     if (isConnectionError(err)) return serviceUnavailable(res);
     return serverError(res, err);
+  } finally {
+    // The request ended before the code was judged (an error on the way):
+    // that is not a wrong code.
+    if (dayHold && !judged) await releaseAttempt(dayKey, dayHold).catch(() => {});
   }
 }
