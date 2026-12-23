@@ -60,7 +60,15 @@ async function handler(req, res) {
       while (Date.now() < deadline) {
         // eslint-disable-next-line no-await-in-loop
         const due = await sql.query(
+          // A business whose owner has deleted their account produces
+          // nothing: no invoice is minted, no card charged, no receipt sent
+          // (the account can still be restored for 30 days, and this job
+          // used to keep billing its clients all that time). The joins are
+          // inner on purpose: no owner, a deleted owner, or data already
+          // purged all mean "not running".
           `SELECT ri.id FROM recurring_invoices ri
+            JOIN workspaces w ON w.id = ri.workspace_id AND w.data_purged_at IS NULL
+            JOIN users u ON u.id = w.owner_id AND u.deleted_at IS NULL
             LEFT JOIN calendar_settings cs ON cs.workspace_id = ri.workspace_id
             WHERE ri.status = 'active'
               AND ri.next_run_at <= (NOW() AT TIME ZONE COALESCE(cs.timezone, 'UTC'))::date

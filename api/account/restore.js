@@ -30,6 +30,7 @@ import { findValidToken, consumeToken, invalidateUserTokens, KIND_RECOVER } from
 import { sendEmail, emailShell } from '../_lib/email.js';
 import { recordAudit } from '../_lib/audit.js';
 import { reportError } from '../_lib/monitoring.js';
+import { skipMissedRecurringPeriods } from '../_lib/recurring.js';
 import { badRequest, methodNotAllowed, ok, serverError, unauthorized } from '../_lib/json.js';
 
 export default async function handler(req, res) {
@@ -117,6 +118,14 @@ export default async function handler(req, res) {
       if (finalEmail === u.email || !isUniqueViolation(restoreErr)) throw restoreErr;
       finalEmail = u.email;
       await restoreRow(finalEmail);
+    }
+    // Recurring invoices stood still while the account was deleted. Left as
+    // they are, the next daily run would mint every missed period at once
+    // and charge clients' cards for all of them. Each one is moved on to its
+    // next date from today; the missed periods are skipped, not billed.
+    try { await skipMissedRecurringPeriods(u.id); } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error('[restore] could not move recurring invoices on:', e.message);
     }
     // Drop the cached (deleted) user row so requireUser sees the
     // restored, non-deleted state on the very next request rather than
