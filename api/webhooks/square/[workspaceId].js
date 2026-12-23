@@ -92,6 +92,59 @@ export default async function handler(req, res) {
   }
 }
 
+// A booking deposit paid through Square. Until this existed a Square
+// deposit was never recorded: the client paid, the webhook found no
+// invoice for the order and ignored it, and the booking kept showing the
+// deposit as unpaid.
+//
+// The order id is the link, as for invoices. Once applied, the column
+// holds Square's payment id instead (what a refund is keyed on), so a
+// repeat of the event matches nothing and deposit_paid_at IS NULL keeps
+// it from applying twice. A payment smaller than the deposit is not
+// treated as the deposit. Returns true when the order belongs to a
+// booking deposit (applied now or already).
+async function applyPaymentToBookingDeposit({ workspaceId, orderId, parsed }) {
+  const paidCents = Math.round(Number(parsed.amountCents || 0));
+  const dep = await sql`
+    UPDATE bookings SET
+      deposit_paid = deposit_required,
+      deposit_paid_at = NOW(),
+      deposit_payment_intent = ${parsed.paymentId || orderId},
+      updated_at = NOW()
+    WHERE workspace_id = ${workspaceId}
+      AND deposit_payment_intent = ${orderId}
+      AND deposit_paid_at IS NULL
+      AND deposit_required > 0
+      AND ${paidCents} >= ROUND(deposit_required * 100) - 1
+    RETURNING id
+  `;
+  if (dep.rows.length === 0) {
+    // Already recorded (payment.created then payment.updated carry the
+    // same payment), or short of the deposit.
+    if (parsed.paymentId) {
+      const seen = await sql`
+        SELECT 1 FROM bookings WHERE workspace_id = ${workspaceId}
+           AND deposit_payment_intent = ${parsed.paymentId} AND deposit_paid_at IS NOT NULL LIMIT 1`;
+      if (seen.rows.length > 0) return true;
+    }
+    const short = await sql`
+      SELECT id FROM bookings WHERE workspace_id = ${workspaceId}
+         AND deposit_payment_intent = ${orderId} AND deposit_paid_at IS NULL LIMIT 1`;
+    if (short.rows.length > 0) {
+      console.warn('[webhooks/square] payment on order', orderId, 'is less than the booking deposit - not recorded as paid');
+      return true;
+    }
+    return false;
+  }
+  const bookingId = dep.rows[0].id;
+  notifyOwnerSafe({
+    workspaceId, type: 'bookings',
+    payload: { title: 'Deposit paid', body: `Booking deposit for ${String(bookingId).slice(0, 8)} just came in.`,
+      url: '/calendar', tag: `deposit-${bookingId}` },
+  });
+  return true;
+}
+
 // Square's hosted checkout doesn't round-trip metadata, so we can't
 // recover an invoice_id from the payment event. Instead, the order id
 // is the link: createCheckoutSession() stashes payment_link.order_id
@@ -115,7 +168,11 @@ async function applyPaymentToInvoice({ workspaceId, parsed }) {
   `;
   const inv = invRows[0];
   if (!inv) {
-    console.warn('[webhooks/square] no invoice matches order', orderId, '- ignoring');
+    // Not an invoice: it may be a booking deposit. Those have no invoice
+    // at all; the booking page stores Square's order id on the booking
+    // (bookings.deposit_payment_intent) when it creates the payment link.
+    if (await applyPaymentToBookingDeposit({ workspaceId, orderId, parsed })) return;
+    console.warn('[webhooks/square] no invoice or booking deposit matches order', orderId, '- ignoring');
     return;
   }
   const invoiceId = inv.id;
