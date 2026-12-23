@@ -13,6 +13,7 @@ import {
 import { badRequest, created, methodNotAllowed, ok, serverError } from '../_lib/json.js';
 import { withIdempotency } from '../_lib/idempotency.js';
 import { encodeCursor, decodeCursor, cursorPageSize, looksLikeDate, looksLikeTimestamp } from '../_lib/listCursor.js';
+import { workspaceToday } from '../_lib/businessDay.js';
 // ?status= takes one invoice status, or "unpaid": everything a client still
 // owes (sent and overdue together), which is what the Money screen opens on.
 function statusFilter(raw) {
@@ -142,7 +143,8 @@ export default async function handler(req, res) {
         if (!Number.isFinite(discount) || discount < 0)
           return { status: 400, body: { error: 'discount must be a non-negative number' } };
 
-        const issueDate = body.issueDate || new Date().toISOString().slice(0, 10);
+        // No date sent: today where the business is, not the server's UTC date.
+        const issueDate = body.issueDate || await workspaceToday(workspaceId);
         const dueDate   = body.dueDate || null;
         if (issueDate && !/^\d{4}-\d{2}-\d{2}$/.test(issueDate))
           return { status: 400, body: { error: 'issueDate must be YYYY-MM-DD' } };

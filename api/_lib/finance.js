@@ -1,5 +1,6 @@
 // Shared serializers + helpers for invoices.
 import { sql } from './db.js';
+import { workspaceToday, addDaysISO } from './businessDay.js';
 import { invoiceMoney, invoiceActions, invoiceStatusLine } from '../../src/lib/invoiceRules.js';
 
 export const VALID_STATUS = new Set(['draft', 'sent', 'paid', 'overdue', 'voided', 'refunded']);
@@ -275,11 +276,10 @@ export async function createDraftInvoice({
   }
   const num = await nextInvoiceNumber(workspaceId);
   const number = `INV-${num}`;
-  const issueDate = new Date().toISOString().slice(0, 10);
+  // Today where the business is, and due that many calendar days later.
+  const issueDate = await workspaceToday(workspaceId);
   const d = Number(dueInDays);
-  const due = new Date();
-  due.setDate(due.getDate() + (Number.isFinite(d) && d >= 0 ? d : 14));
-  const dueDate = due.toISOString().slice(0, 10);
+  const dueDate = addDaysISO(issueDate, Number.isFinite(d) && d >= 0 ? Math.floor(d) : 14);
   const { rows } = await sql`
     INSERT INTO invoices (
       workspace_id, number, client_id, client_name, client_email,

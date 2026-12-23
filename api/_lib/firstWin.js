@@ -29,6 +29,7 @@ import { nextInvoiceNumber } from './finance.js';
 import { appUrl } from './tokens.js';
 import { notifyOwnerSafe } from './push.js';
 import { invalidateCalendarSettings, VALID_HANDLE } from './calendar.js';
+import { workspaceToday } from './businessDay.js';
 import { validateAvailability } from './settingsValidation.js';
 import { addressNameRefusal } from './ivyAddress.js';
 
@@ -355,8 +356,8 @@ export async function prepareFirstWin(workspaceId, answers = {}) {
     const fs = await sql`SELECT default_tax_rate FROM finance_settings WHERE workspace_id = ${workspaceId}`;
     const taxRate = Number(fs.rows[0]?.default_tax_rate || 0);
     const ins = await sql`
-      INSERT INTO invoices (workspace_id, number, client_id, client_name, client_email, items, tax_rate, discount, status, currency)
-      VALUES (${workspaceId}, ${`INV-${num}`}, NULL, NULL, NULL, ${JSON.stringify(items)}::jsonb, ${taxRate}, 0, 'draft', ${p.currency})
+      INSERT INTO invoices (workspace_id, number, client_id, client_name, client_email, issue_date, items, tax_rate, discount, status, currency)
+      VALUES (${workspaceId}, ${`INV-${num}`}, NULL, NULL, NULL, ${await workspaceToday(workspaceId)}, ${JSON.stringify(items)}::jsonb, ${taxRate}, 0, 'draft', ${p.currency})
       RETURNING id
     `;
     await sql`UPDATE workspaces SET first_win_invoice_id = ${ins.rows[0].id} WHERE id = ${workspaceId} AND first_win_invoice_id IS NULL`;

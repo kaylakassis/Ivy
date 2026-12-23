@@ -16,6 +16,7 @@ import { normalizePhone } from './sms.js';
 import { countDuplicatesInvolving } from './clientDuplicates.js';
 import { sql } from './db.js';
 import { workspaceTimeZone, VALID_HANDLE, invalidateCalendarSettings } from './calendar.js';
+import { workspaceToday } from './businessDay.js';
 import { invalidateOwnerWorkspace } from './clientPortal.js';
 import { validateAvailability, availabilityFromPreset, validateBookingRules, validateBusinessBasics, AVAILABILITY_PRESETS } from './settingsValidation.js';
 import { sendEmail, emailShell } from './email.js';
@@ -3066,7 +3067,7 @@ async function create_quote({ workspaceId, args }) {
   const taxRate = args.tax_rate != null && Number.isFinite(Number(args.tax_rate)) ? Number(args.tax_rate) : 0;
   const discount = args.discount != null && Number.isFinite(Number(args.discount)) ? Number(args.discount) : 0;
   const number = await nextQuoteNumber(workspaceId);
-  const issueDate = new Date().toISOString().slice(0, 10);
+  const issueDate = await workspaceToday(workspaceId);
   const expiryDate = args.expiry_date && /^\d{4}-\d{2}-\d{2}$/.test(args.expiry_date) ? args.expiry_date : null;
   const { rows } = await sql`
     INSERT INTO quotes (

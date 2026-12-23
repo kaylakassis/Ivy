@@ -14,6 +14,7 @@ import { nextInvoiceNumber } from '../_lib/finance.js';
 import { serializeQuotePublic, isIncluded } from '../_lib/quotes.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
 import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
+import { workspaceToday, addDaysISO } from '../_lib/businessDay.js';
 import crypto from 'node:crypto';
 
 function hashToken(raw) {
@@ -126,9 +127,9 @@ export default async function handler(req, res) {
       `;
       if (claim.rowCount === 0) return badRequest(res, 'This estimate is no longer active.');
 
-      const issueDate = new Date().toISOString().slice(0, 10);
-      const due = new Date(); due.setDate(due.getDate() + 14);
-      const dueDate = due.toISOString().slice(0, 10);
+      // Today where the business is, not the server's UTC date.
+      const issueDate = await workspaceToday(row.workspace_id);
+      const dueDate = addDaysISO(issueDate, 14);
 
       // Clamp a fixed discount to the SELECTED subtotal. The proposal discount
       // was sized for the full option list; if the client deselected options,

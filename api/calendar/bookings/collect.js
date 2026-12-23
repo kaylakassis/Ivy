@@ -22,6 +22,7 @@ import { requireSameOrigin } from '../../_lib/security.js';
 import { nextInvoiceNumber, serializeInvoice } from '../../_lib/finance.js';
 import { generateRawToken, appUrl } from '../../_lib/tokens.js';
 import { badRequest, methodNotAllowed, ok, serverError } from '../../_lib/json.js';
+import { workspaceToday } from '../../_lib/businessDay.js';
 import crypto from 'node:crypto';
 
 export default async function handler(req, res) {
@@ -94,10 +95,10 @@ export default async function handler(req, res) {
       const inserted = await sql`
         INSERT INTO invoices (
           workspace_id, number, client_id, client_name, client_email,
-          items, tax_rate, discount, status, currency
+          issue_date, items, tax_rate, discount, status, currency
         ) VALUES (
           ${workspaceId}, ${number}, ${bk.client_id}, ${bk.client_name}, ${bk.client_email},
-          ${JSON.stringify(items)}::jsonb, 0, 0, 'draft',
+          ${await workspaceToday(workspaceId)}, ${JSON.stringify(items)}::jsonb, 0, 0, 'draft',
           COALESCE((SELECT currency FROM finance_settings WHERE workspace_id = ${workspaceId}), 'USD')
         )
         RETURNING *
