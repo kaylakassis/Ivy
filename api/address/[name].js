@@ -9,9 +9,21 @@
 //
 // This sits in front of first-level paths, so it must never fail: any
 // problem at all ends in the normal app page.
+//
+// Two things keep it from being a way to find out who has an account:
+//   • a name only answers once its business has pages to show. Sign-up
+//     seeds the name from the person's own name, and an account that
+//     never started a trial or plan has no public pages; its booking page
+//     answers "not found" and so does this (same rule, same helper).
+//   • one visitor can look up a limited number of names a minute. Past
+//     that the answer is "not found" for everything until the minute is up.
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveIvyAddress, cleanAddressName, isReservedName } from '../_lib/ivyAddress.js';
+import { loadWorkspaceAccess } from '../_lib/businessAccess.js';
+import { rateLimit, getClientIp } from '../_lib/rate-limit.js';
+
+export const ADDRESS_LOOKUPS_PER_MINUTE = 40;
 
 // Names are looked up often and change rarely: remember answers briefly.
 const CACHE = new Map();
@@ -20,7 +32,11 @@ const MAX = 500;
 async function lookup(name) {
   const hit = CACHE.get(name);
   if (hit && hit.until > Date.now()) return hit.value;
-  const value = await resolveIvyAddress(name);
+  let value = await resolveIvyAddress(name);
+  if (value) {
+    const access = await loadWorkspaceAccess(value.workspaceId);
+    if (!access.active && !access.everActive) value = null;
+  }
   if (CACHE.size >= MAX) CACHE.delete(CACHE.keys().next().value);
   CACHE.set(name, { value, until: Date.now() + TTL_MS });
   return value;
@@ -60,7 +76,27 @@ export default async function handler(req, res) {
   const wantsJson = String(req.query?.json || '') === '1';
   try {
     const name = cleanAddressName(req.query?.name);
-    const found = name && !isReservedName(name) ? await lookup(name) : null;
+    const real = !!name && !isReservedName(name);
+    // Counted only for something that could be a business's name, so the
+    // app's own pages and stray paths cost nothing. If the limiter itself
+    // has a problem the look-up goes ahead: this route must not fail.
+    let limited = false;
+    if (real) {
+      const lim = await rateLimit({ key: `address:ip:${getClientIp(req)}`, max: ADDRESS_LOOKUPS_PER_MINUTE, windowSeconds: 60 })
+        .catch(() => ({ allowed: true }));
+      limited = lim && lim.allowed === false;
+    }
+    if (limited) {
+      if (wantsJson) {
+        res.statusCode = 429;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Retry-After', '60');
+        return res.end(JSON.stringify({ found: false, error: 'Too many requests. Please wait a minute and try again.' }));
+      }
+      return await sendApp(req, res);
+    }
+    const found = real ? await lookup(name) : null;
     if (wantsJson) {
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
