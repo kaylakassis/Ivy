@@ -241,7 +241,7 @@ function ProviderRow({
         ].filter(Boolean).join(', ');
         const goAhead = await confirmAction({
           title: 'Clients are still being billed',
-          body: `Still running through ${label}: ${lines}. Disconnecting will cancel these now. Your clients will not be charged again, and they would need to sign up again if you reconnect later.`,
+          body: `Still running through ${label}: ${lines}. Disconnecting will cancel these now. Your clients will not be charged again, each of them will be emailed to say it has ended, and they would need to sign up again if you reconnect later.`,
           confirmLabel: 'Cancel them and disconnect',
           danger: true,
         });

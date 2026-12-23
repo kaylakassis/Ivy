@@ -15,6 +15,10 @@
 //       can be tried again
 //   [4] with nothing live, disconnecting works in one step as before
 //   [5] another business's memberships are never counted or cancelled
+//   [7] every member and program subscriber whose billing is ended this
+//       way is emailed, once, whether or not they pay invoices
+//       automatically; a client is told even when the disconnect did not
+//       finish, because theirs really has ended
 //
 // Run with: node --import ./tests/bootstrap.mjs ./tests/stripe-disconnect-live-billing.test.mjs
 process.env.STRIPE_SECRET_KEY = 'sk_test_disconnect';
@@ -100,6 +104,9 @@ async function mkBiz(label) {
 const connected = async (wid) => !!(await sql`SELECT stripe_connect_user_id FROM finance_settings WHERE workspace_id = ${wid}`).rows[0]?.stripe_connect_user_id;
 const memberStatus = (id) => sql`SELECT status, cancelled_at FROM client_memberships WHERE id = ${id}`.then((r) => r.rows[0]);
 const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
+const emailOf = (table, id) => sql.query(`SELECT c.email, c.name FROM ${table} t JOIN clients c ON c.id = t.client_id WHERE t.id = $1`, [id]).then((r) => r.rows[0].email);
+const sentTo = (addr) => emails.filter((e) => [].concat(e.to || []).includes(addr));
+const endedNote = (addr) => sentTo(addr).filter((e) => /has ended/.test(e.subject || ''));
 
 async function run() {
   await ensureSchemaApplied();
@@ -113,6 +120,8 @@ async function run() {
     const ap = await A.autopay();
     const asked = (await sql`INSERT INTO autopay_agreements (workspace_id, status, series_name) VALUES (${A.wid}, 'requested', 'Not answered yet') RETURNING id`).rows[0].id;
     const theirs = await B.member(`sub_b1_${S}`);
+    await sql`INSERT INTO calendar_settings (workspace_id, biz_name) VALUES (${A.wid}, 'Alder Studio')
+              ON CONFLICT (workspace_id) DO UPDATE SET biz_name = EXCLUDED.biz_name`;
 
     // ════════════════════════════════════════════════════════════════
     console.log('\n[1] a plain disconnect with clients still billing');
@@ -127,25 +136,33 @@ async function run() {
     // ════════════════════════════════════════════════════════════════
     console.log('\n[3] the provider cannot cancel one of them');
     broken.add(`sub_m2_${S}`);
+    emails.length = 0;
     r = await post(A, { endLiveBilling: true });
     assert(r.statusCode === 502 && r.body?.code === 'live_billing_cancel_failed' && r.body.failed === 1, `the disconnect does not happen (${r.statusCode})`);
     assert(await connected(A.wid), 'the account is still connected, so it can be tried again');
     assert((await memberStatus(m2)).status === 'past_due', 'the one that could not be cancelled is still shown as billing');
     assert((await sql`SELECT status FROM autopay_agreements WHERE id = ${ap}`).rows[0].status === 'active', 'automatic invoice payments are not ended yet');
+    const [m1Mail, m2Mail, p1Mail] = [await emailOf('client_memberships', m1), await emailOf('client_memberships', m2), await emailOf('program_enrollments', p1)];
+    assert((await memberStatus(m1)).status === 'cancelled' && endedNote(m1Mail).length === 1, 'the member whose subscription was cancelled is told, even though the disconnect did not finish');
+    assert(endedNote(p1Mail).length === 1 && /^Your subscription to Coaching with Alder Studio has ended$/.test(endedNote(p1Mail)[0].subject), `so is the program subscriber (${endedNote(p1Mail)[0]?.subject})`);
+    assert(endedNote(m2Mail).length === 0, 'the member who is still being billed is not told anything yet');
     broken.clear();
+    const m3 = await A.member(`sub_m3_${S}`);
+    const p2 = await A.programSub(`sub_p2_${S}`);
+    const [m3Mail, p2Mail] = [await emailOf('client_memberships', m3), await emailOf('program_enrollments', p2)];
 
     // ════════════════════════════════════════════════════════════════
     console.log('\n[2] confirming ends the billing, then disconnects');
-    gone.add(`sub_p1_${S}`);                          // already cancelled at the provider by hand
-    emails.length = 0;
+    gone.add(`sub_p2_${S}`);                          // already cancelled at the provider by hand
     r = await post(A, { endLiveBilling: true });
     assert(r.statusCode === 200 && r.body?.connected === false, `disconnected (${r.statusCode} ${JSON.stringify(r.body).slice(0, 100)})`);
     const ids = cancels.map((c) => c.id);
-    assert(ids.includes(`sub_m1_${S}`) && ids.includes(`sub_m2_${S}`), 'both live memberships were cancelled at the provider');
+    assert(ids.includes(`sub_m1_${S}`) && ids.includes(`sub_m2_${S}`) && ids.includes(`sub_m3_${S}`), 'every live membership was cancelled at the provider');
+    assert(ids.filter((x) => x === `sub_m1_${S}`).length === 1, 'one that was already cancelled on the first try is not cancelled again');
     assert(cancels.every((c) => c.acct === A.acct && !c.atPeriodEnd), "on this business's own account, effective right away");
     assert(!ids.includes(`sub_old_${S}`), 'a membership that had already ended was left alone');
     assert((await memberStatus(m1)).status === 'cancelled' && !!(await memberStatus(m1)).cancelled_at && (await memberStatus(m2)).status === 'cancelled', 'and are shown as cancelled here');
-    assert((await sql`SELECT status FROM program_enrollments WHERE id = ${p1}`).rows[0].status === 'cancelled', 'a program subscription that was already gone at the provider is marked cancelled too');
+    assert((await sql`SELECT status FROM program_enrollments WHERE id = ${p2}`).rows[0].status === 'cancelled' && !ids.includes(`sub_p2_${S}`), 'a program subscription that was already gone at the provider is marked cancelled too');
     const agreement = (await sql`SELECT status, ended_by, ended_reason FROM autopay_agreements WHERE id = ${ap}`).rows[0];
     assert(agreement.status === 'ended' && agreement.ended_reason === 'payments_disconnected', 'automatic invoice payments are ended');
     assert((await sql`SELECT status FROM autopay_agreements WHERE id = ${asked}`).rows[0].status === 'requested', 'a request the client has not answered yet is left alone (no card behind it)');
@@ -154,6 +171,22 @@ async function run() {
     assert(!!note && !/[—–]/.test(note.subject + note.html), 'and that client is told their card will not be charged automatically');
     assert(!(await connected(A.wid)), 'the account is disconnected');
     assert((await memberStatus(old)).status === 'cancelled', 'old records are untouched');
+
+    // ════════════════════════════════════════════════════════════════
+    console.log('\n[7] every client whose billing ended is emailed');
+    const m2Note = endedNote(m2Mail)[0];
+    assert(endedNote(m2Mail).length === 1 && endedNote(m3Mail).length === 1 && endedNote(p2Mail).length === 1, 'each member and program subscriber cancelled by the disconnect gets one email');
+    assert(endedNote(m1Mail).length === 1 && endedNote(p1Mail).length === 1, 'the two told on the first try are not emailed a second time');
+    assert(/^Your Gold membership with Alder Studio has ended$/.test(m2Note?.subject || ''), `the subject says what ended and with whom (${m2Note?.subject})`);
+    assert(/Alder Studio has stopped taking payments/.test(m2Note?.html || '') && /ended today/.test(m2Note.html) && /will not be charged for it again/.test(m2Note.html) && /<strong>Gold<\/strong> membership/.test(m2Note.html), 'it says the membership ended today and the card will not be charged again');
+    assert(emails.filter((e) => /has ended/.test(e.subject || '')).every((e) => !/[—–]/.test(e.subject + e.html) && !/claude|anthropic/i.test(e.subject + e.html)), 'no long dashes, and nothing about how the app is built');
+    assert(!sentTo(m2Mail).some((e) => /Automatic payments turned off/.test(e.subject || '')), 'a member who never set up automatic invoice payments is still told (with the membership email, not the autopay one)');
+    assert((await sql`SELECT email FROM clients WHERE workspace_id = ${B.wid}`).rows.every((c) => sentTo(c.email).length === 0), "another business's clients hear nothing");
+    const { renderClientSubscriptionEnded } = await import('../api/_lib/clientSubscriptionNotify.js');
+    const bare = renderClientSubscriptionEnded({ business: '', firstName: '', kind: 'membership', label: '', branding: {} });
+    assert(bare.subject === 'Your membership has ended' && /Hi there/.test(bare.html) && /Your provider has stopped taking payments through the account that billed your membership/.test(bare.html) && /reach your provider/.test(bare.html), `reads properly when the business name and tier are missing (${bare.subject})`);
+    const tricky = renderClientSubscriptionEnded({ business: 'A & B <Studio>', firstName: 'Jo', kind: 'program', label: '<b>Reset</b>', branding: {} });
+    assert(!/<b>Reset<\/b>/.test(tricky.html) && /&lt;b&gt;Reset/.test(tricky.html) && /A &amp; B &lt;Studio&gt;/.test(tricky.html), 'names are escaped in the email');
 
     // ════════════════════════════════════════════════════════════════
     console.log('\n[5] another business');
@@ -175,6 +208,7 @@ async function run() {
     const screen = readFileSync(new URL('../src/features/finance/PaymentProviderCard.jsx', import.meta.url), 'utf8');
     assert(/code !== 'live_billing'/.test(screen) && /endLiveBilling: true/.test(screen) && /confirmAction\(\{\s*title: 'Clients are still being billed'/.test(screen), 'the screen asks before ending billing, and only then confirms');
     assert(/onError\?\.\(e\.message/.test(screen), 'and shows a failed disconnect instead of doing nothing');
+    assert(/each of them will be emailed to say it has ended/.test(screen), 'the owner is told their clients will be emailed');
   } finally {
     for (const u of users) await sql`DELETE FROM users WHERE id = ${u}`.catch(() => {});
   }
