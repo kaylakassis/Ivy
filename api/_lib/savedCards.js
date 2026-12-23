@@ -160,31 +160,46 @@ export async function chargeInvoiceWithSavedCard({ creds, inv, client, amountCen
 // looked at, all of its cards, not only the one on the row.
 //
 // apply=false (the default) changes nothing and only counts. Returns
-// { customers, notFound, cards, alreadyHidden, toHide, hidden, failed, errors }.
+// { customers, notFound, cards, alreadyHidden, toHide, hidden, failed, errors, unreachable }.
+// unreachable: Stripe refused the account itself (401: the key is not
+// valid; 403: this key may not act on this account, for example after the
+// business disconnected it on Stripe's side). Every further customer of
+// that business would be refused the same way, so the sweep stops there
+// and reports it once: { status, message, customersLeft }. It is null when
+// the account answered.
 // notFound: customers Stripe says it does not have. One or two were deleted
 // there. ALL of them means the wrong key or the wrong mode (a test key
 // answers "not found" for every live customer), so the caller must not read
 // that as "nothing to change".
 export async function hideSavedCardsForWorkspace({ workspaceId, creds, apply = false, onCard = null }) {
-  const out = { customers: 0, notFound: 0, cards: 0, alreadyHidden: 0, toHide: 0, hidden: 0, failed: 0, errors: [] };
+  const out = { customers: 0, notFound: 0, cards: 0, alreadyHidden: 0, toHide: 0, hidden: 0, failed: 0, errors: [], unreachable: null };
   if (!workspaceId || !creds) return out;
   const { rows } = await sql`
     SELECT DISTINCT stripe_customer_id FROM clients
      WHERE workspace_id = ${workspaceId} AND stripe_customer_id IS NOT NULL
      ORDER BY stripe_customer_id
   `;
-  for (const { stripe_customer_id: customerId } of rows) {
-    out.customers += 1;
+  for (let i = 0; i < rows.length; i += 1) {
+    const customerId = rows[i].stripe_customer_id;
     let cards;
     try {
       cards = await listCustomerCards({ secretKey: creds.secretKey, stripeAccount: creds.stripeAccount, customerId });
     } catch (err) {
+      // The account itself was refused. Asking again for each of its other
+      // customers would only repeat the refusal (thousands of calls and
+      // error lines for a large business), so stop and say it once.
+      if (err.status === 401 || err.status === 403) {
+        out.unreachable = { status: err.status, message: err.message, customersLeft: rows.length - i };
+        return out;
+      }
+      out.customers += 1;
       // A customer deleted in Stripe has no cards to show anyone; counted,
       // so a run where none can be found is not mistaken for a clean one.
       if (err.status === 404) out.notFound += 1;
       else { out.failed += 1; out.errors.push(`${customerId}: ${err.message}`); }
       continue;
     }
+    out.customers += 1;
     for (const pm of cards) {
       out.cards += 1;
       if (pm.allow_redisplay !== 'always') { out.alreadyHidden += 1; continue; }

@@ -633,14 +633,30 @@ export async function hideCardFromCheckout({ secretKey, stripeAccount, paymentMe
   }
 }
 
-// A customer's saved cards (up to 100, which is also the most Checkout shows).
+// ALL of a customer's saved cards. Stripe returns at most 100 at a time, so
+// this follows has_more until there are none left; stopping at the first
+// page would leave a long-standing customer's older cards unlooked-at while
+// the sweep reported everything done. The page cap is only a guard against
+// an answer that never ends.
+const CARD_PAGE_SIZE = 100;
+const CARD_MAX_PAGES = 50;
 export async function listCustomerCards({ secretKey, stripeAccount, customerId }) {
   if (!customerId) throw new Error('customerId is required');
-  const list = await stripeFetch(
-    `/customers/${encodeURIComponent(customerId)}/payment_methods?type=card&limit=100`,
-    { secretKey, stripeAccount },
-  );
-  return Array.isArray(list?.data) ? list.data : [];
+  const base = `/customers/${encodeURIComponent(customerId)}/payment_methods?type=card&limit=${CARD_PAGE_SIZE}`;
+  const cards = [];
+  let after = null;
+  for (let page = 0; page < CARD_MAX_PAGES; page += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const list = await stripeFetch(after ? `${base}&starting_after=${encodeURIComponent(after)}` : base, { secretKey, stripeAccount });
+    const data = Array.isArray(list?.data) ? list.data : [];
+    cards.push(...data);
+    const last = data[data.length - 1]?.id;
+    if (!list?.has_more || !last || last === after) return cards;
+    after = last;
+  }
+  const err = new Error(`More than ${CARD_PAGE_SIZE * CARD_MAX_PAGES} saved cards on one customer; not all were read.`);
+  err.code = 'too_many_cards';
+  throw err;
 }
 
 export async function fetchPaymentIntent({ secretKey, stripeAccount, paymentIntentId }) {

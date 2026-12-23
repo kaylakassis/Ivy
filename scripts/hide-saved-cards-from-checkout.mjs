@@ -56,7 +56,7 @@ async function main() {
         SELECT DISTINCT workspace_id FROM clients
          WHERE stripe_customer_id IS NOT NULL
          ORDER BY workspace_id`;
-  const total = { businesses: 0, skipped: 0, blind: 0, customers: 0, notFound: 0, cards: 0, alreadyHidden: 0, toHide: 0, hidden: 0, failed: 0 };
+  const total = { businesses: 0, skipped: 0, unreachable: 0, badKey: 0, blind: 0, customers: 0, notFound: 0, cards: 0, alreadyHidden: 0, toHide: 0, hidden: 0, failed: 0 };
   for (const { workspace_id: workspaceId } of rows) {
     let creds;
     try {
@@ -79,6 +79,23 @@ async function main() {
       workspaceId, creds, apply,
       onCard: verbose ? (c) => console.log(`    ${workspaceId} ${c.customerId} ${c.brand || 'card'} ending ${c.last4 || '????'}`) : null,
     });
+    // Stripe refused the account itself, so the sweep stopped at once
+    // instead of asking again for every customer. Said once per business.
+    if (r.unreachable) {
+      for (const k of ['customers', 'notFound', 'cards', 'alreadyHidden', 'toHide', 'hidden', 'failed']) total[k] += r[k];
+      if (r.unreachable.status === 401) {
+        // The key itself is not valid: nothing can be read for anyone.
+        total.badKey += 1;
+        console.log(`  ${workspaceId}: NOT LOOKED AT, Stripe did not accept the key (${r.unreachable.message})`);
+      } else {
+        // This key may not act on this account any more (disconnected on
+        // Stripe's side). No checkout can be made on it either, so its
+        // saved cards cannot be offered to anyone.
+        total.unreachable += 1;
+        console.log(`  ${workspaceId}: could not be reached, ${r.unreachable.customersLeft} customers not looked at (${r.unreachable.message})`);
+      }
+      continue;
+    }
     total.businesses += 1;
     for (const k of ['customers', 'notFound', 'cards', 'alreadyHidden', 'toHide', 'hidden', 'failed']) total[k] += r[k];
     // Stripe knows none of this business's customers: the wrong key, the
@@ -94,13 +111,19 @@ async function main() {
     }
   }
   console.log('');
-  console.log(`Businesses looked at: ${total.businesses} (skipped, Stripe not connected: ${total.skipped})`);
+  console.log(`Businesses looked at: ${total.businesses} (skipped, Stripe not connected: ${total.skipped}; Stripe account could not be reached: ${total.unreachable})`);
   console.log(`Customers: ${total.customers}   Not found in Stripe: ${total.notFound}   Cards: ${total.cards}   Already off payment pages: ${total.alreadyHidden}`);
   console.log(apply
     ? `Changed to "limited": ${total.hidden} of ${total.toHide}   Failed: ${total.failed}`
     : `Would change to "limited": ${total.toHide}   Could not read: ${total.failed}`);
-  if (total.blind) console.log(`NOT A CLEAN RUN: ${total.blind} business${total.blind === 1 ? '' : 'es'} could not really be looked at (see above).`);
-  process.exit(total.failed || total.blind ? 1 : 0);
+  // An account that cannot be reached is not a failure of the run: the
+  // businesses that could be reached were all handled. It is one when the
+  // key was refused, or when not a single business could be reached (then
+  // it is the key or the platform, not the businesses).
+  const noneReached = total.unreachable > 0 && total.businesses === 0;
+  const blind = total.blind + total.badKey + (noneReached ? total.unreachable : 0);
+  if (blind) console.log(`NOT A CLEAN RUN: ${blind} business${blind === 1 ? '' : 'es'} could not really be looked at (see above).`);
+  process.exit(total.failed || blind ? 1 : 0);
 }
 
 main().catch((err) => { console.error(err); process.exit(1); });

@@ -52,6 +52,7 @@ const cards = new Map();
 const failUpdate = new Set();   // pm ids whose update Stripe refuses
 const onFileWhenTold = new Map(); // pm id → was the card already on the client row when Stripe was told?
 const goneCustomers = new Set(); // customers deleted in Stripe
+const refusedAccounts = new Map(); // connected account → the status Stripe refuses it with (401, 403)
 const calls = [];
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
 const pmObj = (id) => { const c = cards.get(id); return { id, object: 'payment_method', type: 'card', customer: c.customer, allow_redisplay: c.allow_redisplay, card: { brand: c.brand, last4: c.last4, exp_month: 12, exp_year: 2034 } }; };
@@ -63,8 +64,16 @@ globalThis.fetch = async (url, init = {}) => {
   calls.push({ url: u, method, body, headers: init.headers || {} });
   let m;
   if ((m = u.match(/\/v1\/customers\/([^/?]+)\/payment_methods/))) {
+    const refused = refusedAccounts.get((init.headers || {})['Stripe-Account']);
+    if (refused) return json({ error: { message: refused === 401 ? 'Invalid API Key provided' : 'The provided key does not have access to this account' } }, refused);
     if (goneCustomers.has(m[1])) return json({ error: { message: 'No such customer' } }, 404);
-    return json({ data: [...cards.keys()].filter((id) => cards.get(id).customer === m[1]).map(pmObj) });
+    // Paged the way Stripe pages: at most `limit` at a time, the next page
+    // starts after the last id of the one before, has_more says if there is one.
+    const q = new URL(u).searchParams;
+    const all = [...cards.keys()].filter((id) => cards.get(id).customer === m[1]);
+    const size = Math.min(Number(q.get('limit')) || 10, 100);
+    const from = q.get('starting_after') ? all.indexOf(q.get('starting_after')) + 1 : 0;
+    return json({ data: all.slice(from, from + size).map(pmObj), has_more: from + size < all.length });
   }
   if ((m = u.match(/\/v1\/payment_methods\/([^/?]+)$/))) {
     if (!cards.has(m[1])) return json({ error: { message: 'No such payment_method' } }, 404);
@@ -161,6 +170,16 @@ async function run() {
   assert(await hideCardFromCheckout({ secretKey: KEY, stripeAccount: A.acct }) === false, 'no card id: false');
   const listed = await listCustomerCards({ secretKey: KEY, stripeAccount: A.acct, customerId: 'cus_h' });
   assert(listed.length === 3 && calls.at(-1).url.includes('/v1/customers/cus_h/payment_methods?type=card&limit=100'), 'listCustomerCards reads the customer\'s cards');
+
+  // More cards than one page holds: every one is read, not just the first 100.
+  for (let i = 0; i < 230; i += 1) addCard(`pm_many_${String(i).padStart(3, '0')}`, 'cus_many', i === 150 || i === 229 ? 'always' : 'limited', String(1000 + i));
+  calls.length = 0;
+  const many = await listCustomerCards({ secretKey: KEY, stripeAccount: A.acct, customerId: 'cus_many' });
+  const pages = calls.filter((c) => c.url.includes('/v1/customers/cus_many/payment_methods'));
+  assert(many.length === 230 && new Set(many.map((c) => c.id)).size === 230, `a customer with 230 cards: all 230 are read (${many.length})`);
+  assert(pages.length === 3 && !pages[0].url.includes('starting_after') && pages[1].url.includes('starting_after=pm_many_099') && pages[2].url.includes('starting_after=pm_many_199'), 'in three pages, each starting after the last card of the one before');
+  assert(many.filter((c) => c.allow_redisplay === 'always').map((c) => c.id).join() === 'pm_many_150,pm_many_229', 'so the two older cards past the first page are seen');
+  for (const id of [...cards.keys()]) if (cards.get(id).customer === 'cus_many') cards.delete(id);
 
   // ════════════════════════════════════════════════════════════════════
   console.log('\n[2] a card saved in setup mode is limited as it is stored');
@@ -323,6 +342,35 @@ async function run() {
   rep = await hideSavedCardsForWorkspace({ workspaceId: A.wid, creds: credsA, apply: true });
   assert(rep.toHide === 2 && rep.hidden === 1 && rep.failed === 1 && rep.errors.length === 1 && rep.errors[0].includes(`pm_s1_x_${STAMP}`), 'a card Stripe refuses is counted and named; the others still change');
   assert((await hideSavedCardsForWorkspace({ workspaceId: A.wid, creds: null, apply: true })).customers === 0, 'no credentials: does nothing');
+  // A long-standing customer with more cards than one page: the sweep
+  // reaches the older ones too.
+  const P = await mkBiz('paged');
+  cleanupUsers.push(P.uid);
+  await mkClient(P.wid, 'pg1', `cus_pg_${STAMP}`);
+  for (let i = 0; i < 120; i += 1) addCard(`pm_pg_${STAMP}_${String(i).padStart(3, '0')}`, `cus_pg_${STAMP}`, i >= 100 ? 'always' : 'limited', String(2000 + i));
+  rep = await hideSavedCardsForWorkspace({ workspaceId: P.wid, creds: { secretKey: KEY, stripeAccount: P.acct }, apply: true });
+  assert(rep.cards === 120 && rep.toHide === 20 && rep.hidden === 20 && rep.failed === 0, `a customer with 120 cards: the 20 past the first page are changed too (${JSON.stringify({ ...rep, errors: undefined })})`);
+  assert([...cards.keys()].filter((id) => cards.get(id).customer === `cus_pg_${STAMP}`).every((id) => cards.get(id).allow_redisplay === 'limited'), 'none of that customer\'s cards is left on payment pages');
+  // Stripe refuses the ACCOUNT (disconnected on Stripe's side): asked once,
+  // reported once, not once per customer.
+  const U = await mkBiz('unreach');
+  cleanupUsers.push(U.uid);
+  for (const n of [1, 2, 3, 4, 5]) { await mkClient(U.wid, `un${n}`, `cus_un${n}_${STAMP}`); addCard(`pm_un${n}_${STAMP}`, `cus_un${n}_${STAMP}`, 'always'); }
+  refusedAccounts.set(U.acct, 403);
+  calls.length = 0;
+  rep = await hideSavedCardsForWorkspace({ workspaceId: U.wid, creds: { secretKey: KEY, stripeAccount: U.acct }, apply: true });
+  assert(calls.length === 1, `an account Stripe refuses is asked once, not once per customer (${calls.length} calls for 5 customers)`);
+  assert(rep.unreachable?.status === 403 && rep.unreachable.customersLeft === 5 && /does not have access/.test(rep.unreachable.message), `and reported once, with how many customers were not looked at (${JSON.stringify(rep.unreachable)})`);
+  assert(rep.failed === 0 && rep.errors.length === 0 && rep.customers === 0 && rep.hidden === 0, 'it is not counted as five failures, and nothing is claimed as looked at');
+  refusedAccounts.set(U.acct, 401);
+  rep = await hideSavedCardsForWorkspace({ workspaceId: U.wid, creds: { secretKey: KEY, stripeAccount: U.acct } });
+  assert(rep.unreachable?.status === 401 && rep.unreachable.customersLeft === 5, 'a key Stripe does not accept stops the same way');
+  refusedAccounts.delete(U.acct);
+  rep = await hideSavedCardsForWorkspace({ workspaceId: U.wid, creds: { secretKey: KEY, stripeAccount: U.acct }, apply: true });
+  assert(rep.unreachable === null && rep.customers === 5 && rep.hidden === 5, 'once the account answers again, the same run does the work');
+  // One bad customer in the middle is still only that customer.
+  rep = await hideSavedCardsForWorkspace({ workspaceId: A.wid, creds: credsA });
+  assert(rep.unreachable === null && rep.notFound === 1 && rep.customers > 1, 'a single customer Stripe does not have does not stop the business');
 
   // ════════════════════════════════════════════════════════════════════
   console.log('\n[5] the code paths cannot quietly go back');
@@ -336,8 +384,10 @@ async function run() {
     'the public booking form keeps a visitor\'s card on a new customer, and asks who is really there on all three card paths');
   const script = fs.readFileSync(path.join(root, 'scripts/hide-saved-cards-from-checkout.mjs'), 'utf8');
   assert(/const apply = args\.includes\('--apply'\)/.test(script) && /hideSavedCardsForWorkspace\(\{\s*workspaceId, creds, apply,/.test(script), 'the one-off script changes nothing unless --apply is given');
-  assert(/r\.customers > 0 && r\.notFound === r\.customers/.test(script) && /\^\(sk\|rk\)_test_/.test(script) && /process\.exit\(total\.failed \|\| total\.blind \? 1 : 0\)/.test(script),
+  assert(/r\.customers > 0 && r\.notFound === r\.customers/.test(script) && /\^\(sk\|rk\)_test_/.test(script) && /process\.exit\(total\.failed \|\| blind \? 1 : 0\)/.test(script) && /const blind = total\.blind \+ total\.badKey \+ \(noneReached \? total\.unreachable : 0\)/.test(script),
     'the script fails the run when a test key is loaded or Stripe has none of a business\'s customers, instead of reporting a clean one');
+  assert(/if \(r\.unreachable\) \{/.test(script) && /r\.unreachable\.status === 401/.test(script) && /const noneReached = total\.unreachable > 0 && total\.businesses === 0/.test(script),
+    'the script reports an unreachable account once, fails the run for a refused key or when no business could be reached, and not for one disconnected account');
   for (const rel of ['api/webhooks/stripe-platform.js', 'api/webhooks/stripe/[workspaceId].js', 'api/_lib/autopay.js']) {
     const src = code(rel);
     assert(src.indexOf('payment_method_id = ${') > -1 && src.indexOf('hideCardFromCheckout({') > src.indexOf('payment_method_id = ${'), `${rel}: the card is stored before Stripe is told to limit it`);
