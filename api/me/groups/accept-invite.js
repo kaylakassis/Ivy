@@ -5,6 +5,7 @@
 // (or creates one keyed to their verified email). Inserts a
 // group_thread_members row. Returns { groupId, threadName }.
 import { sql } from '../../_lib/db.js';
+import { findClientByEmail } from '../../_lib/clientResolve.js';
 import { requireUser } from '../../_lib/auth.js';
 import { requireSameOrigin } from '../../_lib/security.js';
 import { readBody } from '../../_lib/body.js';
@@ -56,12 +57,8 @@ export default async function handler(req, res) {
        LIMIT 1
     `).rows[0];
     if (!client && user.email && user.email_verified_at) {
-      client = (await sql`
-        SELECT id FROM clients
-         WHERE workspace_id = ${invite.workspace_id}
-           AND email = ${user.email.toLowerCase()}
-         LIMIT 1
-      `).rows[0];
+      // Capitals do not matter (findClientByEmail).
+      client = await findClientByEmail(invite.workspace_id, user.email);
     }
     if (!client) {
       const ins = await sql`

@@ -60,6 +60,31 @@ export async function rememberStripeCustomerIfNone({ workspaceId, clientId, cust
   return upd.rows.length > 0;
 }
 
+// The one rule for "which client record is this email?".
+//
+// Capitals never matter: a client the owner typed in as Jane@Example.com is
+// the same person who books or buys as jane@example.com, and must not
+// become a second client record (with its own bookings, reminders, credits
+// and card on file). Where a business already has more than one record for
+// an address, every caller lands on the SAME one, whatever spelling it was
+// handed: the all-lowercase record first (the one an exact match used to
+// find), then the oldest. Without that order, two purchases by one person
+// could attach to two different records.
+//
+// Workspace-pinned. Returns the row ({ id, stripe_customer_id, phone,
+// sms_consent_at }) or null.
+export async function findClientByEmail(workspaceId, email) {
+  const key = String(email || '').trim().toLowerCase();
+  if (!workspaceId || !key) return null;
+  const { rows } = await sql`
+    SELECT id, stripe_customer_id, phone, sms_consent_at FROM clients
+     WHERE workspace_id = ${workspaceId} AND LOWER(email) = ${key}
+     ORDER BY (email = ${key}) DESC, created_at ASC, id ASC
+     LIMIT 1
+  `;
+  return rows[0] || null;
+}
+
 // A copy of provider metadata with client_id resolved (or the same object
 // when there is nothing to resolve).
 export async function withResolvedClientId(workspaceId, metadata) {

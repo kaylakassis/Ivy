@@ -4,6 +4,7 @@
 // client_id (instead of always creating a lead).
 
 import { sql } from '../_lib/db.js';
+import { findClientByEmail } from '../_lib/clientResolve.js';
 import { requireUser, validEmail } from '../_lib/auth.js';
 import { ensureActiveWorkspace } from '../_lib/workspaceGate.js';
 import { readBody } from '../_lib/body.js';
@@ -91,9 +92,9 @@ export default async function handler(req, res) {
       // Try to attach by email, then by phone; create a client if missing.
       let existing = { rows: [] };
       if (clientEmail) {
-        existing = await sql`
-          SELECT id FROM clients WHERE workspace_id = ${workspaceId} AND email = ${clientEmail} LIMIT 1
-        `;
+        // Capitals do not matter (findClientByEmail).
+        const known = await findClientByEmail(workspaceId, clientEmail);
+        if (known) existing = { rows: [known] };
       }
       if (existing.rows.length === 0 && clientPhone) {
         existing = await sql`

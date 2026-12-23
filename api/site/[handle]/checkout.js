@@ -8,6 +8,7 @@
 //
 // Public + rate-limited per IP because checkout creates DB rows.
 import { sql } from '../../_lib/db.js';
+import { findClientByEmail } from '../../_lib/clientResolve.js';
 import { readBody } from '../../_lib/body.js';
 import { enforce, getClientIp } from '../../_lib/rate-limit.js';
 import { loadStripeCreds } from '../../_lib/stripeCreds.js';
@@ -99,13 +100,10 @@ export default async function handler(req, res) {
     // membership checkout uses so the order links to a client profile.
     let clientId = null;
     try {
-      const existing = await sql`
-        SELECT id FROM clients
-         WHERE workspace_id = ${workspaceId} AND email = ${customerEmail}
-         LIMIT 1
-      `;
-      if (existing.rows.length > 0) {
-        clientId = existing.rows[0].id;
+      // Capitals do not matter (findClientByEmail).
+      const existing = await findClientByEmail(workspaceId, customerEmail);
+      if (existing) {
+        clientId = existing.id;
       } else {
         const ins = await sql`
           INSERT INTO clients (workspace_id, name, email, stage, source)

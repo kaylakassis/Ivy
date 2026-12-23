@@ -9,6 +9,7 @@
 // (api/webhooks/stripe-platform.js) reads metadata.purpose='package' and
 // provisions a client_packages row with credits_remaining = session_count.
 import { sql } from '../_lib/db.js';
+import { findClientByEmail } from '../_lib/clientResolve.js';
 import { readBody } from '../_lib/body.js';
 import { enforce, getClientIp } from '../_lib/rate-limit.js';
 import { validEmail } from '../_lib/auth.js';
@@ -79,19 +80,12 @@ export default async function handler(req, res) {
     // re-query by email (which races with concurrent purchases).
     let clientId = null;
     let stripeCustomerId = null;
-    // Case-insensitive, like memberships and programs: a client the owner
-    // typed in as Jane@Example.com must not become a second client row.
-    // Where there is already more than one, the exact spelling wins (the
-    // record this matched before), then the oldest.
-    const existing = await sql`
-      SELECT id, stripe_customer_id FROM clients
-       WHERE workspace_id = ${workspaceId} AND LOWER(email) = ${buyerEmail}
-       ORDER BY (email = ${buyerEmail}) DESC, created_at ASC, id ASC
-       LIMIT 1
-    `;
-    if (existing.rows.length > 0) {
-      clientId = existing.rows[0].id;
-      stripeCustomerId = existing.rows[0].stripe_customer_id;
+    // Capitals do not matter, and every checkout picks the same record
+    // when a business has more than one for an address (findClientByEmail).
+    const existing = await findClientByEmail(workspaceId, buyerEmail);
+    if (existing) {
+      clientId = existing.id;
+      stripeCustomerId = existing.stripe_customer_id;
     } else {
       const ins = await sql`
         INSERT INTO clients (workspace_id, name, email, stage, source)

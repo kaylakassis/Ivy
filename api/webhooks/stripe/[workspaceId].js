@@ -8,7 +8,7 @@
 // over the exact raw bytes; any re-encoding (e.g. JSON parse + stringify)
 // would break verification.
 import { sql } from '../../_lib/db.js';
-import { resolveMergedClientId } from '../../_lib/clientResolve.js';
+import { resolveMergedClientId, findClientByEmail } from '../../_lib/clientResolve.js';
 import { readRawBody } from '../../_lib/body.js';
 import { decrypt } from '../../_lib/secrets.js';
 import { verifyWebhookSignature, fetchPaymentMethod, setDefaultPaymentMethod, hideCardFromCheckout } from '../../_lib/stripe.js';
@@ -345,13 +345,9 @@ export default async function handler(req, res) {
 
       let clientId = clientIdMeta;
       if (!clientId && session.customer_details?.email) {
-        const cl = await sql`
-          SELECT id FROM clients
-           WHERE workspace_id = ${workspaceId}
-             AND email = ${String(session.customer_details.email).toLowerCase()}
-           LIMIT 1
-        `;
-        if (cl.rows.length > 0) clientId = cl.rows[0].id;
+        // Capitals do not matter (findClientByEmail).
+        const known = await findClientByEmail(workspaceId, session.customer_details.email);
+        if (known) clientId = known.id;
         else {
           // First-time buyer with no clients-row yet - provision one
           // as a 'lead' so the membership has somewhere to attach.

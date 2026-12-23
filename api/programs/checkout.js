@@ -15,6 +15,7 @@
 //   addOn       one-time programs with an optional add-on package: a second
 //               line item; an "included" package rides in metadata only
 import { sql } from '../_lib/db.js';
+import { findClientByEmail } from '../_lib/clientResolve.js';
 import { readBody } from '../_lib/body.js';
 import { enforce, getClientIp } from '../_lib/rate-limit.js';
 import { validEmail } from '../_lib/auth.js';
@@ -72,7 +73,8 @@ export default async function handler(req, res) {
     const addOn = bundle?.mode === 'addon' && body.addOn === true ? bundle : null;
 
     let clientId = null; let stripeCustomerId = null;
-    const existing = (await sql`SELECT id, stripe_customer_id FROM clients WHERE workspace_id = ${workspaceId} AND LOWER(email) = ${buyerEmail} LIMIT 1`).rows[0];
+    // The same record the membership and package checkouts would pick.
+    const existing = await findClientByEmail(workspaceId, buyerEmail);
     if (existing) { clientId = existing.id; stripeCustomerId = existing.stripe_customer_id; }
     else {
       clientId = (await sql`INSERT INTO clients (workspace_id, name, email, stage, source) VALUES (${workspaceId}, ${buyerName}, ${buyerEmail}, 'lead', 'program') RETURNING id`).rows[0].id;

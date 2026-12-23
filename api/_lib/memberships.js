@@ -1,6 +1,6 @@
 // Helpers for membership tier templates + per-client subscription state.
 import { sql } from './db.js';
-import { resolveMergedClientId } from './clientResolve.js';
+import { resolveMergedClientId, findClientByEmail } from './clientResolve.js';
 import { fetchStripeCustomer } from './stripe.js';
 import { notifyClientSubscriptionPastDue } from './clientSubscriptionNotify.js';
 
@@ -253,11 +253,8 @@ export async function applySubscriptionState({ workspaceId, sub, stripeContext }
       // Match an existing client by email first (the owner may have
       // added the contact in Ivy before the Stripe-side subscription)
       // - that's a stronger link than always inserting a new row.
-      const byEmail = (await sql`
-        SELECT id FROM clients
-         WHERE workspace_id = ${workspaceId} AND email = ${email}
-         LIMIT 1
-      `).rows[0];
+      // Capitals do not matter (findClientByEmail).
+      const byEmail = await findClientByEmail(workspaceId, email);
       if (byEmail) {
         await sql`
           UPDATE clients SET stripe_customer_id = ${customerId}
