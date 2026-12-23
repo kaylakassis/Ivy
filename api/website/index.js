@@ -18,7 +18,7 @@ import { readBody } from '../_lib/body.js';
 import { badRequest, methodNotAllowed, ok, serverError } from '../_lib/json.js';
 import { requireSameOrigin } from "../_lib/security.js";
 import { removeProjectDomain } from '../_lib/vercelDomains.js';
-import { checkCustomDomainForWorkspace, isReservedDomain } from '../_lib/customDomains.js';
+import { checkCustomDomainForWorkspace, isReservedDomain, normalizeCustomDomain } from '../_lib/customDomains.js';
 import { sanitizeSiteLinks } from '../_lib/siteLinkSafety.js';
 import { serializeWebsite as serialize } from '../_lib/websiteSerialize.js';
 import { addressNameRefusal } from '../_lib/ivyAddress.js';
@@ -203,9 +203,20 @@ export default async function handler(req, res) {
       }
       if ('customDomain' in body) {
         if (body.customDomain) {
-          const chk = await checkCustomDomainForWorkspace(body.customDomain, workspaceId);
-          if (chk.error) return badRequest(res, chk.error);
-          patch.customDomain = chk.domain;
+          // The editor sends the whole site on every save. A domain that
+          // is already the stored one is not being claimed again, so it is
+          // not checked again: a save of unrelated edits must not start
+          // failing because someone else has since verified that domain.
+          const stored = await sql`SELECT custom_domain FROM websites WHERE workspace_id = ${workspaceId}`;
+          const storedDomain = normDomain(stored.rows[0]?.custom_domain);
+          const typed = normalizeCustomDomain(body.customDomain);
+          if (typed && storedDomain && typed === storedDomain) {
+            patch.customDomain = storedDomain;
+          } else {
+            const chk = await checkCustomDomainForWorkspace(body.customDomain, workspaceId);
+            if (chk.error) return badRequest(res, chk.error);
+            patch.customDomain = chk.domain;
+          }
         } else {
           patch.customDomain = null;
         }

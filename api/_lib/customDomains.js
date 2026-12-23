@@ -5,6 +5,13 @@
 // a domain from the hosting project only ever happens for a domain that
 // THIS workspace verified. Together these stop an owner from pointing
 // their site at another business's domain, or detaching joinivy.ai itself.
+//
+// "Held" means VERIFIED. A domain somebody typed in and never verified is
+// a claim and holds nothing: it does not stop the domain's real owner from
+// connecting it. And a site only becomes verified by publishing its own
+// token in the domain's DNS (domainProofRecord), which only someone who
+// controls the domain can do. Pointing a domain at Ivy proves nothing:
+// every Ivy site shares one address.
 import { sql } from './db.js';
 
 const HOST_RE = /^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -34,7 +41,18 @@ export function isReservedDomain(host) {
   return reservedRoots().some((root) => h === root || h.endsWith(`.${root}`));
 }
 
-// True when another workspace already has this domain on its site. The
+// The DNS record that shows a domain belongs to one site: a TXT record
+// one label below the domain (so it sits beside a CNAME without clashing)
+// carrying that site's own token.
+export const DOMAIN_PROOF_LABEL = '_ivy-verify';
+export function domainProofRecord(domain, token) {
+  const d = String(domain || '').toLowerCase().trim().replace(/\.+$/, '');
+  const t = String(token || '').trim();
+  if (!d || !t) return null;
+  return { type: 'TXT', name: `${DOMAIN_PROOF_LABEL}.${d}`, value: `ivy-site-verification=${t}` };
+}
+
+// True when another workspace has VERIFIED this domain for its site. The
 // bare and www forms count as the same domain: a visitor on either one is
 // served whichever site holds either form (api/_lib/publicSite.js), and the
 // shared CNAME target means DNS cannot tell two Ivy sites apart.
@@ -45,6 +63,7 @@ export async function domainHeldByOtherWorkspace(host, workspaceId) {
   const { rows } = await sql`
     SELECT 1 FROM websites
      WHERE lower(custom_domain) = ANY(${variants})
+       AND domain_status = 'verified'
        AND workspace_id <> ${workspaceId}
      LIMIT 1`;
   return rows.length > 0;

@@ -172,10 +172,12 @@ async function run() {
     assert(r.statusCode === 200, 'PUT a legitimate domain → 200');
     const saved = (await sql`SELECT custom_domain FROM websites WHERE workspace_id = ${owner.workspaceId}`).rows[0];
     assert(saved.custom_domain === `mine-${S}.example.com`, 'stored lower-cased');
-    // The database refuses a duplicate even if the handler check were bypassed.
+    // The database refuses a second VERIFIED holder even if the handler
+    // check were bypassed. (An unverified claim holds nothing, so it is
+    // not covered: tests/domain-proof.test.mjs.)
     let dup = null;
-    try { await sql`UPDATE websites SET custom_domain = ${theirs} WHERE workspace_id = ${owner.workspaceId}`; } catch (e) { dup = e; }
-    assert(dup && /idx_websites_custom_domain_unique/.test(dup.message), 'unique index blocks a duplicate domain at the database');
+    try { await sql`UPDATE websites SET custom_domain = ${theirs}, domain_status = 'verified' WHERE workspace_id = ${owner.workspaceId}`; } catch (e) { dup = e; }
+    assert(dup && /idx_websites_verified_domain_unique/.test(dup.message), 'unique index blocks a second verified holder of a domain at the database');
     // verify-domain refuses a reserved host even before DNS.
     await sql`UPDATE websites SET custom_domain = 'www.joinivy.ai' WHERE workspace_id = ${owner.workspaceId}`;
     r = await call(verifyDomainHandler, { method: 'POST', cookie: owner.cookie });

@@ -3547,18 +3547,26 @@ CREATE OR REPLACE VIEW admin_real_workspace_profile AS
   SELECT p.* FROM workspace_profile p WHERE p.workspace_id IN (SELECT id FROM admin_real_workspaces);
 
 -- ─── One custom domain per site ────────────────────────────────────────
--- The website builder refuses a domain another workspace holds; this index
--- is the backstop. Created only when no duplicates already exist, so an
--- older database with a clash keeps migrating (the app-level check still
+-- A domain belongs to the site that VERIFIED it. Typing a domain into the
+-- editor is only a claim: it used to lock every other business out (the
+-- old index covered every row with a domain), so anyone could reserve a
+-- domain they do not own. The index now covers verified rows only, and a
+-- row becomes verified by publishing its own token in the domain's DNS
+-- (api/website/verify-domain.js). Every site has a token from the start.
+ALTER TABLE websites ADD COLUMN IF NOT EXISTS domain_verify_token TEXT DEFAULT replace(gen_random_uuid()::text, '-', '');
+UPDATE websites SET domain_verify_token = replace(gen_random_uuid()::text, '-', '') WHERE domain_verify_token IS NULL;
+DROP INDEX IF EXISTS idx_websites_custom_domain_unique;
+-- Created only when no verified duplicates already exist, so an older
+-- database with a clash keeps migrating (the app-level check still
 -- applies) instead of failing to boot.
 DO $$
 BEGIN
   IF NOT EXISTS (
-    SELECT 1 FROM websites WHERE custom_domain IS NOT NULL
+    SELECT 1 FROM websites WHERE custom_domain IS NOT NULL AND domain_status = 'verified'
     GROUP BY lower(custom_domain) HAVING COUNT(*) > 1
   ) THEN
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_websites_custom_domain_unique
-      ON websites (lower(custom_domain)) WHERE custom_domain IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_websites_verified_domain_unique
+      ON websites (lower(custom_domain)) WHERE custom_domain IS NOT NULL AND domain_status = 'verified';
   END IF;
 END $$;
 
