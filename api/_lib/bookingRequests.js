@@ -48,7 +48,7 @@ import { sendEmailToClient, sendEmailToUser, emailShell } from './email.js';
 import { fetchBranding } from './branding.js';
 import { appUrl } from './tokens.js';
 import { keepAlive } from './keepAlive.js';
-import { sendClientSms } from './sms.js';
+import { sendClientSms, bookingSmsTarget } from './sms.js';
 import { loadStripeCreds } from './stripeCreds.js';
 import { chargeOffSession, createSetupCheckoutSession } from './stripe.js';
 import { ensureStripeCustomer } from './savedCards.js';
@@ -143,7 +143,7 @@ export async function loadRequestContext({ workspaceId, bookingId }) {
   const { rows } = await sql`
     SELECT b.*,
            s.name AS service_name, s.price AS service_price,
-           c.name AS c_name, c.email AS c_email, c.phone AS c_phone, c.sms_consent_at,
+           c.name AS c_name, c.email AS c_email, c.phone AS c_phone, c.sms_consent_at, c.sms_stopped_at,
            c.stripe_customer_id, c.payment_method_id, c.payment_method_last4, c.user_id AS client_user_id,
            cs.biz_name, cs.slug, cs.timezone,
            w.owner_id, u.email AS owner_email, u.name AS owner_name,
@@ -485,8 +485,9 @@ async function tellClientNotAvailable({ workspaceId, bookingId, reason, note }) 
       html, replyTo: branding?.replyTo,
     });
   }
-  const phone = ctx.client_phone || ctx.c_phone;
-  if (phone && ctx.sms_consent_at) {
+  // Only the number the client agreed to be texted on (bookingSmsTarget).
+  const phone = bookingSmsTarget({ bookingPhone: ctx.client_phone, recordPhone: ctx.c_phone, consentAt: ctx.sms_consent_at, stoppedAt: ctx.sms_stopped_at });
+  if (phone) {
     await sendClientSms({
       phone, consentAt: ctx.sms_consent_at, workspaceId,
       body: reason === 'expired'

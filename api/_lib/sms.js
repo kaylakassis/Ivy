@@ -86,6 +86,29 @@ export function withOptOutSuffix(body) {
 // cap is skipped. Every NEW caller should pass it so an abusive
 // workspace cannot burn through Ivy-paid Twilio credits in a
 // single afternoon.
+// The number a booking's texts may go to, or null for "do not text".
+//
+// Consent to be texted is given for a number, and it lives on the client
+// record next to that number. A booking carries whatever number was typed
+// on the public booking form, and the booking is matched to a client
+// record by EMAIL. So a booking can name a number nobody agreed to be
+// texted on: anyone who knew a consenting client's email could book with
+// it and make Ivy text any number they liked.
+//
+// A booking's texts therefore go only to the number the consent was given
+// for: the one on the client record. If the booking names a different
+// number, nothing is texted (the emails still go). A booking with no
+// number of its own uses the record's, except where the caller only ever
+// texted bookings that carry a number (requireBookingPhone): this helper
+// narrows who is texted, it never adds anyone.
+export function bookingSmsTarget({ bookingPhone, recordPhone, consentAt, stoppedAt = null, requireBookingPhone = false }) {
+  if (!consentAt || stoppedAt) return null;
+  const onFile = normalizePhone(recordPhone);
+  if (!onFile) return null;
+  if (!bookingPhone) return requireBookingPhone ? null : onFile;
+  return normalizePhone(bookingPhone) === onFile ? onFile : null;
+}
+
 export async function sendClientSms({ phone, consentAt, body, workspaceId, respectQuietHours = false }) {
   if (!isTwilioConfigured()) return { ok: false, reason: 'twilio not configured' };
   if (!phone) return { ok: false, reason: 'no phone' };

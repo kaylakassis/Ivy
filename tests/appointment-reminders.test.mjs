@@ -129,7 +129,7 @@ async function rowFor(bookingId) {
   // (the time prefilter is left out so tests can move the clock).
   const { rows } = await sql.query(`
     SELECT b.id, b.workspace_id, b.client_id, b.client_email, b.client_name,
-      COALESCE(b.client_phone, c.phone) AS client_phone, c.sms_consent_at, c.user_id AS client_user_id,
+      b.client_phone AS booking_phone, c.phone AS record_phone, c.sms_consent_at, c.sms_stopped_at, c.user_id AS client_user_id,
       b.date, b.start_min, b.end_min, b.notes, b.staff_id, b.created_at, ${BOOKING_COLS.split(', ').map((x) => 'b.' + x).join(', ')},
       s.name AS service_name, s.prep_instructions,
       cs.biz_name, cs.timezone, cs.client_reminders, cs.owner_reminders,
