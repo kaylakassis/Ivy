@@ -23,6 +23,45 @@ import { isPendingRequest, cancelBookingRequestByClient } from '../../_lib/booki
 import { settleClientCancellation, describeClientCancellation } from '../../_lib/bookingFees.js';
 import { archivedForbidden } from '../../_lib/businessAccess.js';
 
+// What a CLIENT may see of their own booking after they change it.
+//
+// serializeBooking() is the owner's view: it carries the owner's private
+// notes ("Never sent to helpers or clients"), every visit's completion
+// note including the ones the owner marked as not visible to the client,
+// and the money and fee bookkeeping. This endpoint used to answer a
+// reschedule or a cancelled visit with that view. A client gets only the
+// fields listed here, and only the completion notes they are allowed to
+// read, the same rule the bookings list applies (api/me/bookings.js).
+function portalBooking(row) {
+  const b = serializeBooking(row);
+  if (!b) return null;
+  const completionLog = {};
+  for (const [date, entry] of Object.entries(b.completionLog || {})) {
+    if (!entry || typeof entry !== 'object' || entry.visibleToClient === false) continue;
+    completionLog[date] = {
+      completedAt: entry.completedAt || null,
+      notes: entry.notes || '',
+      attachments: Array.isArray(entry.attachments) ? entry.attachments : [],
+    };
+  }
+  return {
+    id: b.id,
+    serviceId: b.serviceId,
+    date: b.date,
+    startMin: b.startMin,
+    endMin: b.endMin,
+    notes: b.notes,
+    status: b.status,
+    cancelledAt: b.cancelledAt,
+    recurrenceRule: b.recurrenceRule,
+    recurrenceUntil: b.recurrenceUntil,
+    cancelledOccurrences: b.cancelledOccurrences,
+    locationAddress: b.locationAddress,
+    videoRoomUrl: b.videoRoomUrl,
+    completionLog,
+  };
+}
+
 export default async function handler(req, res) {
   if (!requireSameOrigin(req, res)) return;
   try {
@@ -312,7 +351,7 @@ export default async function handler(req, res) {
           oldEndMin:    booking.end_min,
           source: 'client',
         });
-        return ok(res, { booking: serializeBooking(updated.rows[0]) });
+        return ok(res, { booking: portalBooking(updated.rows[0]) });
       }
 
       if (!body.cancelOccurrence) return badRequest(res, 'Provide either rescheduleTo or cancelOccurrence');
@@ -348,7 +387,7 @@ export default async function handler(req, res) {
       // Updated EXDATE list → push to Google so the cancelled occurrence
       // also drops out of the user's connected calendar.
       syncOnBookingUpdated({ workspaceId: booking.workspace_id, bookingId: id });
-      return ok(res, { booking: serializeBooking(updated.rows[0]) });
+      return ok(res, { booking: portalBooking(updated.rows[0]) });
     }
 
     return methodNotAllowed(res, ['DELETE', 'PATCH']);
