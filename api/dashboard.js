@@ -5,7 +5,7 @@
 import { sql } from './_lib/db.js';
 import { requireUser, ensureWorkspace } from './_lib/auth.js';
 import { listTasksWithProgress, listGoalsWithProgress } from './_lib/goals.js';
-import { workspaceTimeZone } from './_lib/calendar.js';
+import { workspaceTimeZone, recurringOccursOn } from './_lib/calendar.js';
 import { touchStreak } from './_lib/streak.js';
 import { detectWorkflowSuggestion } from './_lib/workflowSuggest.js';
 import { buildBriefing } from './_lib/ivy.js';
@@ -50,7 +50,7 @@ export default async function handler(req, res) {
     // (an extra round-trip per dashboard load) for no reason. 10
     // parallel reads with the same connection pool finish in roughly
     // the time of the slowest single one.
-    const [rev, cli, booked, hours, exp, today, recentInv, recentBk, taskRows, fsRow] = await Promise.all([
+    const [rev, cli, booked, hours, exp, today, recentInv, recentBk, taskRows, fsRow, series] = await Promise.all([
       // Same revenue rule as Finance: paid only, minus refunds, never below 0.
       sql`SELECT COALESCE(SUM(invoice_net_revenue(invoices)), 0)::numeric AS v FROM invoices
            WHERE workspace_id = ${workspaceId} AND status = 'paid'
@@ -93,7 +93,42 @@ export default async function handler(req, res) {
            ORDER BY created_at DESC LIMIT 6`,
       listTasksWithProgress(workspaceId, 'false'),
       sql`SELECT currency FROM finance_settings WHERE workspace_id = ${workspaceId}`,
+      // Repeating bookings that started before today and are still running.
+      // Each is one row dated at its first visit, so the today/tomorrow
+      // query above cannot see today's visit of last month's weekly client.
+      sql`SELECT b.id, b.start_min, b.end_min, b.client_name, b.no_show_at, b.completion_log,
+                 b.client_id, b.video_room_url, b.date::text AS date,
+                 b.location_address, b.notes, b.private_notes, c.phone AS client_phone,
+                 s.name AS service_name, t.id AS thread_id,
+                 b.recurrence_rule, b.recurrence_until::text AS recurrence_until,
+                 b.cancelled_occurrences::text[] AS cancelled_occurrences,
+                 (NOW() AT TIME ZONE ${tz})::date::text AS today_iso,
+                 ((NOW() AT TIME ZONE ${tz})::date + 1)::text AS tomorrow_iso
+            FROM bookings b
+            LEFT JOIN services s ON s.id = b.service_id AND s.workspace_id = b.workspace_id
+            LEFT JOIN clients c ON c.id = b.client_id AND c.workspace_id = b.workspace_id
+            LEFT JOIN message_threads t ON t.client_id = b.client_id AND t.workspace_id = b.workspace_id
+           WHERE b.workspace_id = ${workspaceId}
+             AND b.cancelled_at IS NULL
+             AND b.recurrence_rule IS NOT NULL
+             AND b.date < (NOW() AT TIME ZONE ${tz})::date
+             AND (b.recurrence_until IS NULL OR b.recurrence_until >= (NOW() AT TIME ZONE ${tz})::date)
+           ORDER BY b.start_min ASC LIMIT 400`,
     ]);
+
+    // Today's and tomorrow's visits of those series, shaped like the rows
+    // above. "Done" is per visit: only that day's completion entry counts.
+    const seriesVisits = [];
+    for (const m of series.rows) {
+      for (const [iso, isToday] of [[m.today_iso, true], [m.tomorrow_iso, false]]) {
+        if (!recurringOccursOn(m, iso)) continue;
+        const done = m.completion_log && typeof m.completion_log === 'object' ? m.completion_log[iso] : null;
+        seriesVisits.push({ ...m, date: iso, is_today: isToday, completion_log: done ? { [iso]: done } : null });
+      }
+    }
+    const todayRows = [...today.rows, ...seriesVisits]
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.start_min - b.start_min))
+      .slice(0, 40);
 
     const currency = fsRow.rows[0]?.currency || 'USD';
 
@@ -273,10 +308,10 @@ export default async function handler(req, res) {
         revenue:  Number(rev.rows[0].v || 0),
         expenses: Number(exp.rows[0].v || 0),
       },
-      today: today.rows.filter((r) => r.is_today).map(todayItem),
+      today: todayRows.filter((r) => r.is_today).map(todayItem),
       // 1.0.6 (additive): tomorrow's appointments in the same shape, for the
       // iPhone app's offline copy.
-      tomorrow: today.rows.filter((r) => !r.is_today).map(todayItem),
+      tomorrow: todayRows.filter((r) => !r.is_today).map(todayItem),
       tasks: (taskRows || []).slice(0, 6).map((t) => ({
         id: t.id, title: t.title, type: t.type,
         dueDate: t.due_date instanceof Date ? t.due_date.toISOString().slice(0, 10) : t.due_date,

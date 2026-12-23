@@ -86,7 +86,17 @@ export default async function handler(req, res) {
         LEFT JOIN invoices ci ON ci.id = b.collect_invoice_id AND ci.workspace_id = b.workspace_id
         WHERE b.workspace_id = ${workspaceId}
           AND b.cancelled_at IS NULL
-          AND b.date >= ${from}::date AND b.date <= ${to}::date
+          -- A repeating booking is ONE row dated at its first visit; the
+          -- calendar draws the later visits from its rule. So a series
+          -- belongs in the window when it started on or before the window's
+          -- end and has not ended before the window's start, however long
+          -- ago that first visit was. (Filtering it by its own date dropped
+          -- every series older than the window from the calendar.)
+          AND (
+            (b.recurrence_rule IS NULL AND b.date >= ${from}::date AND b.date <= ${to}::date)
+            OR (b.recurrence_rule IS NOT NULL AND b.date <= ${to}::date
+                AND (b.recurrence_until IS NULL OR b.recurrence_until >= ${from}::date))
+          )
         ORDER BY b.date, b.start_min
       `, { rows: [] });
       // Program live sessions: read-only entries shaped like blocks so the

@@ -567,15 +567,21 @@ function tzOffsetMinutes(epochMs, tz) {
 // `date = dateISO` queries below would miss them and double-book the
 // owner. This mirrors the stepping the calendar UI uses
 // (src/features/calendar/utils.js expandBookings) so server + client agree.
-function recurringOccursOn(master, dateISO) {
+export function recurringOccursOn(master, dateISO) {
+  // The database driver returns DATE (and DATE[]) values as Date objects
+  // unless the query casts them to text. String(aDate) is "Wed Dec 23 ...",
+  // so every date is read through isoDay: a cancelled visit was otherwise
+  // never recognised, and its slot stayed blocked.
+  const isoDay = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
   const rule = master.recurrence_rule;
-  if (!rule) return master.date === dateISO;
-  if (dateISO < master.date) return false;
-  if (master.recurrence_until && dateISO > master.recurrence_until) return false;
-  const cancelled = (master.cancelled_occurrences || []).map((d) => String(d).slice(0, 10));
+  const first = isoDay(master.date);
+  if (!rule) return first === dateISO;
+  if (dateISO < first) return false;
+  if (master.recurrence_until && dateISO > isoDay(master.recurrence_until)) return false;
+  const cancelled = (master.cancelled_occurrences || []).filter(Boolean).map(isoDay);
   if (cancelled.includes(dateISO)) return false;
 
-  const [y, mo, d] = master.date.split('-').map(Number);
+  const [y, mo, d] = first.split('-').map(Number);
   let cursor = new Date(Date.UTC(y, mo - 1, d));
   const targetMs = Date.parse(dateISO + 'T00:00:00Z');
   let safety = 0;

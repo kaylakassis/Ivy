@@ -46,15 +46,26 @@ export default async function handler(req, res) {
     if (!cs) return notFound(res, 'Calendar feed not found.');
 
     const [bookingRes, serviceRes] = await Promise.all([
+      // Dates are cast to text: the calendar builder (api/_lib/ical.js) reads
+      // 'YYYY-MM-DD', and the driver returns a DATE column as a Date object,
+      // which made this feed fail for any business with a booking in it.
       // Pull a 30-day historical window for context + everything ahead.
-      // Recurring bookings expand on the calendar app's side from RRULE.
+      // Recurring bookings expand on the calendar app's side from RRULE, so
+      // a series is sent as its one row however long ago it started, for as
+      // long as it is still running (it used to vanish from the subscribed
+      // calendar 30 days after its first visit).
       sql`
-        SELECT id, service_id, client_name, date, start_min, end_min,
-               cancelled_at, recurrence_rule, recurrence_until, cancelled_occurrences
+        SELECT id, service_id, client_name, date::text AS date, start_min, end_min,
+               cancelled_at, recurrence_rule, recurrence_until::text AS recurrence_until,
+               cancelled_occurrences::text[] AS cancelled_occurrences
         FROM bookings
         WHERE workspace_id = ${cs.workspace_id}
           AND cancelled_at IS NULL
-          AND date >= CURRENT_DATE - INTERVAL '30 days'
+          AND (
+            date >= CURRENT_DATE - INTERVAL '30 days'
+            OR (recurrence_rule IS NOT NULL
+                AND (recurrence_until IS NULL OR recurrence_until >= CURRENT_DATE - INTERVAL '30 days'))
+          )
         ORDER BY date, start_min
       `,
       sql`
