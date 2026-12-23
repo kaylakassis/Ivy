@@ -5,17 +5,20 @@
 // owner-local day), so re-running is safe - a signal suggests at most once/day.
 //
 // Only owners who aren't fully lapsed (trialing/active/past_due) are processed.
-// Keyset-paginated + deadline-bounded drain loop so a large account base can't
-// blow the function budget. The cursor is per-invocation only - every run
-// rescans from the first workspace id - but that's cheap: the per-day
-// dedupe keys make an already-processed workspace a fast no-op, so repeat
-// runs just skim past them.
+// Deadline-bounded, and LEAST RECENTLY RUN FIRST (workspaces.ivy_agent_ran_at,
+// stamped after every workspace, whether or not it worked). A run that runs
+// out of time leaves the ones it did not reach with the oldest stamps, so
+// the next run starts with them. It used to rescan from the first workspace
+// id every run: re-running a business is not a quick no-op (it re-reads its
+// invoices, calendar, reviews and leads), so once there were more businesses
+// than one run could cover, the rest never got suggestions at all.
 import { sql } from '../_lib/db.js';
 import { cronAuthorized } from '../_lib/cronAuth.js';
 import { trackCron } from '../_lib/cronMetrics.js';
 import { runIvyAgentForWorkspace } from '../_lib/ivyAgent.js';
 import { ok, serverError, unauthorized } from '../_lib/json.js';
 import { withDeadline } from '../_lib/cronShard.js';
+import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
 
 const BATCH_SIZE = 100;
 const BUDGET_MS = 250_000; // under the api/cron/** 300s function cap
@@ -24,22 +27,28 @@ async function handler(req, res) {
   if (!(await cronAuthorized(req))) return unauthorized(res);
 
   try {
+    await ensureSchemaApplied();
     let scanned = 0, created = 0, batches = 0, complete = false;
-    // In-memory batch cursor - resets every invocation (full rescan each
-    // run); re-scanned workspaces no-op via the per-day dedupe keys.
-    let lastId = '00000000-0000-0000-0000-000000000000';
+    // Rows stamped during this run are not picked again by it.
+    const runStart = new Date();
+    // If a stamp could not be written the row comes straight back: stop
+    // rather than run the same business over and over.
+    const seen = new Set();
     await withDeadline(async (deadline) => {
       while (Date.now() < deadline) {
         // eslint-disable-next-line no-await-in-loop
         const { rows } = await sql`
           SELECT w.id FROM workspaces w
            WHERE w.subscription_status IN ('trialing','active','past_due')
-             AND w.id > ${lastId}::uuid
-           ORDER BY w.id ASC
+             AND (w.ivy_agent_ran_at IS NULL OR w.ivy_agent_ran_at < ${runStart})
+           ORDER BY w.ivy_agent_ran_at ASC NULLS FIRST, w.id ASC
            LIMIT ${BATCH_SIZE}`;
         if (rows.length === 0) { complete = true; break; }
+        if (rows.every((r) => seen.has(r.id))) break;
         batches += 1;
         for (const r of rows) {
+          if (seen.has(r.id)) continue;
+          seen.add(r.id);
           scanned += 1;
           try {
             // eslint-disable-next-line no-await-in-loop
@@ -49,10 +58,10 @@ async function handler(req, res) {
             // eslint-disable-next-line no-console
             console.warn('[ivy-agent] workspace failed', r.id, err.message);
           }
+          // eslint-disable-next-line no-await-in-loop
+          await sql`UPDATE workspaces SET ivy_agent_ran_at = NOW() WHERE id = ${r.id}`.catch(() => {});
           if (Date.now() >= deadline) break;
         }
-        lastId = rows[rows.length - 1].id;
-        if (rows.length < BATCH_SIZE) { complete = true; break; }
       }
     }, { budgetMs: BUDGET_MS });
 

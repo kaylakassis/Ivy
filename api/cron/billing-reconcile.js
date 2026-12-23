@@ -21,6 +21,13 @@
 //   • Apple-billed workspaces are NEVER touched (RevenueCat owns them)
 // Writes only when something actually changed (IS DISTINCT FROM guard),
 // and busts the owner-workspace cache for changed rows only.
+//
+// Order: LEAST RECENTLY CHECKED FIRST (workspaces.billing_reconciled_at,
+// stamped after every workspace, whether the check worked or not). A run
+// that runs out of time leaves the unchecked ones with the oldest stamps,
+// so the next run starts with them. It used to walk workspace ids from
+// the lowest every time: once there were more businesses than one run
+// could cover, the same first ones were checked daily and the rest never.
 import { sql } from '../_lib/db.js';
 import { fetchSubscription, platformStripeSecret } from '../_lib/stripe.js';
 import { mapStripeStatus } from '../_lib/billing.js';
@@ -81,25 +88,32 @@ async function handler(req, res) {
 
     let scanned = 0, applied = 0, unchanged = 0, errors = 0, duplicates = 0;
     let emptied = false;
-    let lastId = '00000000-0000-0000-0000-000000000000';
+    // Rows stamped during this run are not picked again by it.
+    const runStart = new Date();
+    // If a stamp could not be written the row comes straight back: stop
+    // rather than check the same business over and over.
+    const seen = new Set();
 
     await withDeadline(async (deadline) => {
       while (Date.now() < deadline) {
-        // Keyset pagination over every non-Apple workspace that has a
-        // Stripe subscription on file. Deleted owners' workspaces are
-        // synced too - flipping a dead account's stale 'active' to
+        // Every non-Apple workspace that has a Stripe subscription on
+        // file, least recently checked first. Deleted owners' workspaces
+        // are synced too - flipping a dead account's stale 'active' to
         // 'cancelled' is correct and harmless.
         // eslint-disable-next-line no-await-in-loop
         const { rows } = await sql`
           SELECT id, stripe_subscription_id FROM workspaces
           WHERE stripe_subscription_id IS NOT NULL
             AND COALESCE(subscription_source, 'stripe') <> 'apple'
-            AND id > ${lastId}::uuid
-          ORDER BY id ASC
+            AND (billing_reconciled_at IS NULL OR billing_reconciled_at < ${runStart})
+          ORDER BY billing_reconciled_at ASC NULLS FIRST, id ASC
           LIMIT ${BATCH_SIZE}
         `;
         if (rows.length === 0) { emptied = true; break; }
+        if (rows.every((w) => seen.has(w.id))) break;
         for (const w of rows) {
+          if (seen.has(w.id)) continue;
+          seen.add(w.id);
           try {
             // eslint-disable-next-line no-await-in-loop
             const sub = await fetchSubscription({ secretKey, subscriptionId: w.stripe_subscription_id });
@@ -118,11 +132,14 @@ async function handler(req, res) {
             // eslint-disable-next-line no-console
             console.warn('[billing-reconcile]', w.id, err.message);
           }
+          // Stamped whether or not the check worked: a workspace whose
+          // subscription can never be read must not sit at the front of
+          // the queue and hold everyone else back.
+          // eslint-disable-next-line no-await-in-loop
+          await sql`UPDATE workspaces SET billing_reconciled_at = NOW() WHERE id = ${w.id}`.catch(() => {});
           scanned++;
           if (Date.now() >= deadline) break;
         }
-        lastId = rows[rows.length - 1].id;
-        if (rows.length < BATCH_SIZE) { emptied = true; break; }
       }
     }, { budgetMs: BUDGET_MS });
 
