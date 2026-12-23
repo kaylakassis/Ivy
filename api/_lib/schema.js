@@ -4601,6 +4601,12 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_agreement_id UUID REFERENC
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_status TEXT;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_attempts INT NOT NULL DEFAULT 0;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_last_attempt_at TIMESTAMPTZ;
+-- How many times the client's saved card has been REFUSED on this invoice
+-- from the pay page ("pay with my saved card"). Part of that charge's
+-- idempotency key (api/_lib/savedCards.js): the payment provider replays
+-- its first answer for a repeated key for 24 hours, so without a counter a
+-- refusal was replayed on every later try that day.
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS saved_card_attempts INT NOT NULL DEFAULT 0;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_retry_at TIMESTAMPTZ;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_failed_at TIMESTAMPTZ;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_failure_code TEXT;
