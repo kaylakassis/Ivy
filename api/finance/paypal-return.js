@@ -9,7 +9,7 @@
 // Public (no session): the buyer arrives straight from paypal.com. Trust
 // comes from the orderId being one we created for this workspace's
 // merchant; capture is a no-op for anything else.
-import { captureOrder } from '../_lib/payments/paypal.js';
+import { captureOrder, parsePaypalReference } from '../_lib/payments/paypal.js';
 import { applyPaymentToInvoice } from '../_lib/paypalApply.js';
 import { appUrl } from '../_lib/tokens.js';
 import { methodNotAllowed } from '../_lib/json.js';
@@ -59,8 +59,7 @@ export default async function handler(req, res) {
         || cap?.raw?.purchase_units?.[0] || {};
       const pu = cap?.raw?.purchase_units?.[0] || {};
       const customId = captureObj.custom_id || pu.custom_id || '';
-      let metadata = {};
-      try { metadata = customId ? JSON.parse(customId) : {}; } catch { /* not JSON */ }
+      const metadata = parsePaypalReference(customId);
       const amountCents = captureObj.amount?.value
         ? Math.round(Number(captureObj.amount.value) * 100) : 0;
       await applyPaymentToInvoice({
