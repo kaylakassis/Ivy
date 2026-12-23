@@ -201,7 +201,7 @@ export default async function handler(req, res) {
     };
     // Native shells (iOS/Android) can't read the HttpOnly cookie across
     // the WebView↔API origin gap. Return the raw JWT so they can stash
-    // it in Keychain and replay it as `Authorization: Bearer …`.
+    // it on the device and replay it as `Authorization: Bearer …`.
     if (isNativeClient(req)) payload.token = token;
     return ok(res, payload);
   } catch (err) {
