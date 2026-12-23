@@ -19,7 +19,7 @@ import {
   fulfillCheckoutSession, fulfillInvoicePaymentIntent, failInvoiceAsyncPayment,
   syncRefundToPurchases,
 } from '../../_lib/checkoutFulfillment.js';
-import { markProcessed, releaseProcessed } from '../../_lib/webhookDedup.js';
+import { markProcessed, releaseProcessed, withEventClaims } from '../../_lib/webhookDedup.js';
 import { applyStripeChargeRefundToInvoice } from '../../_lib/invoiceRefundSync.js';
 import { fetchWithTimeout } from '../../_lib/fetchTimeout.js';
 import { methodNotAllowed, ok, serverError } from '../../_lib/json.js';
@@ -27,7 +27,10 @@ import { recordWebhookFailure, SIGNATURE_FAILURE } from '../../_lib/webhookFailu
 
 export const config = { api: { bodyParser: false } };
 
-export default async function handler(req, res) {
+// Wrapped so the event claim is stamped complete only once this returns
+// (api/_lib/webhookDedup.js).
+export default withEventClaims(handler);
+async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
   // Tracks a dedup claim so a mid-handler throw can release it (below),
   // letting the provider's retry re-process instead of being deduped.

@@ -12,7 +12,7 @@ import { verifyWebhook, parseWebhookEvent } from '../../_lib/payments/square.js'
 import { fetchFinanceSettings } from '../../_lib/finance.js';
 import { invoicePaymentState } from '../../_lib/invoicePayments.js';
 import { applyProviderRefundEvent, applyProviderRefundFailure } from '../../_lib/invoiceRefundSync.js';
-import { markProcessed, releaseProcessed } from '../../_lib/webhookDedup.js';
+import { markProcessed, releaseProcessed, withEventClaims } from '../../_lib/webhookDedup.js';
 import { methodNotAllowed, ok, serverError } from '../../_lib/json.js';
 import { recordWebhookFailure, SIGNATURE_FAILURE } from '../../_lib/webhookFailures.js';
 import { appUrl } from '../../_lib/tokens.js';
@@ -21,7 +21,10 @@ import { notifyInvoicePaid } from '../../_lib/invoiceNotify.js';
 
 export const config = { api: { bodyParser: false } };
 
-export default async function handler(req, res) {
+// Wrapped so the event claim is stamped complete only once this returns
+// (api/_lib/webhookDedup.js).
+export default withEventClaims(handler);
+async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
   let claimedEventId = null;
   let eventType = null;

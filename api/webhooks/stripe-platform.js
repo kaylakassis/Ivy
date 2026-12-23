@@ -31,7 +31,7 @@ import {
   syncRefundToPurchases,
 } from '../_lib/checkoutFulfillment.js';
 import { applyStripeChargeRefundToInvoice } from '../_lib/invoiceRefundSync.js';
-import { markProcessed, releaseProcessed } from '../_lib/webhookDedup.js';
+import { markProcessed, releaseProcessed, withEventClaims } from '../_lib/webhookDedup.js';
 import { fetchWithTimeout } from '../_lib/fetchTimeout.js';
 import { methodNotAllowed, ok, serverError } from '../_lib/json.js';
 import { applyStripeAccountStatus, recordRiskEvent } from '../_lib/riskHold.js';
@@ -47,7 +47,10 @@ function platformCreds(acctId) {
   return secretKey ? { secretKey, stripeAccount: acctId } : null;
 }
 
-export default async function handler(req, res) {
+// Wrapped so the event claim is stamped complete only once this returns
+// (api/_lib/webhookDedup.js).
+export default withEventClaims(handler);
+async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
   // Tracked across the try so the catch can release the dedup claim and
   // let Stripe's retry re-process the event instead of getting silently

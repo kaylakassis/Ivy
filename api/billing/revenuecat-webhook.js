@@ -37,7 +37,7 @@
 // renewal price comes from the App Store product instead of Stripe).
 import { sql } from '../_lib/db.js';
 import { readRawBody } from '../_lib/body.js';
-import { markProcessed, releaseProcessed } from '../_lib/webhookDedup.js';
+import { markProcessed, releaseProcessed, withEventClaims } from '../_lib/webhookDedup.js';
 import {
   notifySubscriptionStarted,
   notifyPaymentFailed,
@@ -115,7 +115,10 @@ async function isReferralConversion(event, prev) {
   return trialStart == null || trialStart < Date.now();
 }
 
-export default async function handler(req, res) {
+// Wrapped so the event claim is stamped complete only once this returns
+// (api/_lib/webhookDedup.js).
+export default withEventClaims(handler);
+async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
   let claimedEventId = null;
   let eventType = null;

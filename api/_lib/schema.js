@@ -2773,6 +2773,16 @@ CREATE TABLE IF NOT EXISTS webhook_event_dedup (
   processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (provider, event_id)
 );
+-- When the handler finished with the event. A claim (the row) is written
+-- before the work; this is stamped after it (api/_lib/webhookDedup.js). A
+-- claim that never completed can be taken over by a later delivery, so a
+-- function stopped part way no longer loses the event.
+--
+-- DEFAULT NOW() is deliberate: adding the column stamps every row that
+-- already existed as complete (they were all handled under the old rule),
+-- once, at the moment the column is added. New claims write NULL
+-- explicitly.
+ALTER TABLE webhook_event_dedup ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ DEFAULT NOW();
 -- Retention sweep filters by processed_at < NOW() - 90 days.
 CREATE INDEX IF NOT EXISTS idx_webhook_event_dedup_processed
   ON webhook_event_dedup(processed_at);
