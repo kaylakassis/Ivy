@@ -3,7 +3,7 @@
 // Run: node --import ./tests/bootstrap.mjs ./tests/ivy-add-client-dupe.test.mjs
 import { ensureSchemaApplied } from '../api/_lib/ensureSchema.js';
 import { sql } from '../api/_lib/db.js';
-import { executeIvyTool } from '../api/_lib/ivyTools.js';
+import { executeIvyTool, runApprovedTool } from '../api/_lib/ivyTools.js';
 
 let pass = 0, fail = 0;
 const assert = (c, l) => { if (c) { pass++; console.log('  ✓', l); } else { fail++; console.log('  ✗', l); } };
@@ -18,15 +18,19 @@ const mk = async (n) => {
 const A = await mk('a'); const B = await mk('b');
 const count = async (w) => (await sql`SELECT COUNT(*)::int AS n FROM clients WHERE workspace_id = ${w}`).rows[0].n;
 try {
-  let r = await executeIvyTool('add_client', { name: 'Jane Doe', email: 'Jane@Example.com', phone: '(555) 201-0101' }, { workspaceId: A.w });
+  // Adds that would email the person a portal invite wait for the owner's
+  // Approve (tests/ivy-add-client-approval.test.mjs), so the ones that
+  // create someone here run as approved. A duplicate is refused before any
+  // card is shown, so those stay plain calls.
+  let r = await runApprovedTool('add_client', { name: 'Jane Doe', email: 'Jane@Example.com', phone: '(555) 201-0101' }, { workspaceId: A.w });
   assert(!r.error && (await count(A.w)) === 1, 'first add creates the client');
   r = await executeIvyTool('add_client', { name: 'Jane D.', email: 'jane@example.com' }, { workspaceId: A.w });
   assert(r.error && /already a client/.test(r.error) && (await count(A.w)) === 1, 'same email (any case) is refused, nothing added');
   r = await executeIvyTool('add_client', { name: 'Janie', phone: '555-201-0101' }, { workspaceId: A.w });
   assert(r.error && /phone number/.test(r.error) && (await count(A.w)) === 1, 'same phone in another format (no email) is refused');
-  r = await executeIvyTool('add_client', { name: 'Jane Doe', email: 'jane@example.com' }, { workspaceId: B.w });
+  r = await runApprovedTool('add_client', { name: 'Jane Doe', email: 'jane@example.com' }, { workspaceId: B.w });
   assert(!r.error && (await count(B.w)) === 1, 'another business can have the same person');
-  r = await executeIvyTool('add_client', { name: 'Sam', email: 'sam@example.com' }, { workspaceId: A.w });
+  r = await runApprovedTool('add_client', { name: 'Sam', email: 'sam@example.com' }, { workspaceId: A.w });
   assert(!r.error && (await count(A.w)) === 2, 'a different person is added');
 } finally {
   await sql`DELETE FROM users WHERE id IN (${A.u}, ${B.u})`;

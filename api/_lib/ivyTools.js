@@ -180,7 +180,7 @@ export const IVY_TOOLS = [
   },
   {
     name: 'add_client',
-    description: 'Add a new client/lead to the workspace. Use when the user wants to create a client record.',
+    description: 'Add a new client/lead to the workspace. Use when the user wants to create a client record. When adding them would email them (a portal invite, or a new-client automation that sends), nothing is added until the owner taps Approve on the card.',
     input_schema: {
       type: 'object',
       properties: {
@@ -989,6 +989,7 @@ async function needsArgumentApproval(name, a, ctx) {
   if (name === 'create_workflow') return workflowHasOutboundActions(name, a);
   if (name === 'create_suggested_workflow') return !!(await outboundSuggestion(ctx));
   if (name === 'update_client') return !!(await clientContactChange(a, ctx));
+  if (name === 'add_client') return !!(await addClientSends(a, ctx));
   if (name === 'toggle_workflow') return !!(await outboundWorkflowBeingEnabled(a, ctx));
   return false;
 }
@@ -1011,6 +1012,35 @@ async function clientContactChange(a, ctx) {
   if ('email' in a && normEmail(a.email) !== normEmail(row.email)) out.email = { from: row.email || null, to: normEmail(a.email) };
   if ('phone' in a && normPhone(a.phone) !== normPhone(row.phone)) out.phone = { from: row.phone || null, to: normPhone(a.phone) };
   return out.email || out.phone ? out : null;
+}
+
+// add_client: adding someone with an email address can send them mail
+// straight away: the portal invite (when asked for, or when the business
+// invites new clients automatically) and any new-client automation that
+// emails or sends a document. That is an outbound send to an address the
+// owner may never have seen (it could come from text planted in a review
+// or a booking note), so the owner approves it first. Returns what would
+// go out, or null when nothing would (no email address, invite off and no
+// sending automation): those adds stay routine.
+async function addClientSends(a, ctx) {
+  const email = a?.email ? String(a.email).trim().toLowerCase() : null;
+  if (!email || !ctx?.workspaceId) return null;
+  let invite = false;
+  let automations = [];
+  try {
+    invite = typeof a.send_invite === 'boolean' ? a.send_invite : await inviteNewClientsEnabled(ctx.workspaceId);
+    const triggers = a.stage === 'active' ? ['client_created'] : ['client_created', 'lead_created'];
+    const r = await sql`
+      SELECT name, actions FROM workflows
+       WHERE workspace_id = ${ctx.workspaceId} AND enabled = TRUE AND trigger_type = ANY(${triggers})
+       ORDER BY created_at ASC`;
+    automations = r.rows.filter((w) => outboundActionTypes(w.actions).length > 0).map((w) => String(w.name || 'Untitled automation'));
+  } catch {
+    // If it cannot be worked out, ask: a card the owner did not strictly
+    // need is better than an email nobody approved.
+    return { email, invite: true, automations, unsure: true };
+  }
+  return invite || automations.length ? { email, invite, automations } : null;
 }
 
 // toggle_workflow: switching ON a workflow whose actions email / text /
@@ -1156,6 +1186,19 @@ async function describeSensitiveAction(name, a, ctx = {}) {
       if (change.email) parts.push(`email ${change.email.from || '(none)'} → ${change.email.to || '(none)'}`);
       if (change.phone) parts.push(`phone ${change.phone.from || '(none)'} → ${change.phone.to || '(none)'}`);
       return `Update ${change.name}'s contact details: ${parts.join('; ')}`;
+    }
+    case 'add_client': {
+      const who = String(a.name || '').trim().slice(0, 120) || 'this person';
+      const sends = await addClientSends(a, ctx);
+      if (!sends) return `Add ${who} as a client`;
+      const parts = [];
+      if (sends.invite) parts.push(`email a portal invite to ${sends.email}`);
+      if (sends.automations.length) {
+        const names = sends.automations.slice(0, 3).map((n) => `"${n.slice(0, 60)}"`).join(', ');
+        const more = sends.automations.length > 3 ? ` and ${sends.automations.length - 3} more` : '';
+        parts.push(`start your new-client automation${sends.automations.length === 1 ? '' : 's'} ${names}${more}, which send${sends.automations.length === 1 ? 's' : ''} to ${sends.email} on ${sends.automations.length === 1 ? 'its' : 'their'} own`);
+      }
+      return `Add ${who} as a client and ${parts.join(', and ')}.`;
     }
     case 'toggle_workflow': {
       const wf = await outboundWorkflowBeingEnabled(a, ctx);
@@ -1375,6 +1418,13 @@ export async function executeIvyTool(name, args, ctx, opts = {}) {
     // that would do more than they asked).
     const refusal = await refuseBeforeApproval(name, a, ctx);
     if (refusal) return { error: refusal };
+    if (name === 'add_client') {
+      // Pin the invite to what the card says: the approved add sends one
+      // (or not) as shown, even if the business setting changes between
+      // the card and the tap.
+      const sends = await addClientSends(a, ctx);
+      if (sends && !sends.unsure) a.send_invite = !!sends.invite;
+    }
     if (name === 'create_suggested_workflow') {
       // Pin the approval to the automation on the card: if the detected
       // one has changed by the time the owner taps, nothing is created.
@@ -1444,6 +1494,11 @@ async function refuseBeforeApproval(name, a, ctx) {
   if (name === 'mark_invoice_paid') {
     const inv = await unpaidInvoiceForMarkPaid(a, ctx);
     if (inv.error) return inv.error;
+  }
+  if (name === 'add_client') {
+    // Someone already on the list, or no name: say so now instead of
+    // showing a card for an add that will not happen.
+    try { await checkAddClientArgs(ctx?.workspaceId, a); } catch (err) { return String(err?.message || err); }
   }
   if (name === 'create_booking') {
     try { await checkBookingArgs(ctx?.workspaceId, a); } catch (err) { return `${String(err?.message || err).replace(/\.$/, '')}. Nothing was changed.`; }
@@ -2032,11 +2087,16 @@ async function send_invoice({ workspaceId, args }) {
   return { ok: true, invoice_id: id, sent_to: recipientEmail };
 }
 
-async function add_client({ workspaceId, args }) {
+// What add_client checks before anything is written: a name, valid
+// details, and that this person is not already on the client list. Also
+// run before an approval card is shown (refuseBeforeApproval). Throws the
+// sentence Ivy is told; returns the cleaned values.
+async function checkAddClientArgs(workspaceId, args) {
   const name = (args.name || '').toString().trim();
   if (!name) throw new Error('name is required');
   if (name.length > 200) throw new Error('name too long');
   const email = args.email ? String(args.email).trim().toLowerCase() : null;
+  if (email && (email.length > 254 || !validEmail(email))) throw new Error("That email doesn't look right. Nothing was added.");
   const phoneRaw = args.phone ? String(args.phone).trim() : null;
   const phone = phoneRaw ? (normalizePhone(phoneRaw) || phoneRaw) : null;
   const stage = args.stage === 'active' ? 'active' : 'lead';
@@ -2058,6 +2118,12 @@ async function add_client({ workspaceId, args }) {
     const d = dupe.rows[0];
     throw new Error(`${d.name} is already a client with that ${email ? 'email' : 'phone number'} (client id ${d.id}). Nothing was added; update their record instead (update_client). If this person already has two records, find_duplicate_clients and merge_clients combine them into one.`);
   }
+
+  return { name, email, phone, stage, details };
+}
+
+async function add_client({ workspaceId, args }) {
+  const { name, email, phone, stage, details } = await checkAddClientArgs(workspaceId, args || {});
 
   const ins = await sql`
     INSERT INTO clients (workspace_id, name, email, phone, stage, source)

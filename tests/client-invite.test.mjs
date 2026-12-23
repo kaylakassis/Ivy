@@ -21,7 +21,7 @@ import importHandler from '../api/clients/import.js';
 import settingsHandler from '../api/clients/invite-settings.js';
 import resendHandler from '../api/clients/[id]/resend-invite.js';
 import bookingsHandler from '../api/calendar/bookings.js';
-import { executeIvyTool } from '../api/_lib/ivyTools.js';
+import { executeIvyTool, runApprovedTool } from '../api/_lib/ivyTools.js';
 import { sendClientInvite } from '../api/_lib/clientNotify.js';
 
 let pass = 0, fail = 0;
@@ -122,11 +122,17 @@ async function run() {
   const ctx = { workspaceId: A.workspaceId, userId: A.userId };
   let out = await executeIvyTool('add_client', { name: 'Ivy Off', email: addr('ivyoff') }, ctx);
   assert(out?.ok && out.invite_sent === false && invitesTo(addr('ivyoff')).length === 0, 'setting off → Ivy adds quietly');
+  // An add that emails the person waits for the owner's Approve
+  // (tests/ivy-add-client-approval.test.mjs); the approved run sends it.
   out = await executeIvyTool('add_client', { name: 'Ivy Asked', email: addr('ivyasked'), send_invite: true }, ctx);
-  assert(out?.invite_sent === true && invitesTo(addr('ivyasked')).length === 1, 'owner asked Ivy to invite → sent');
+  assert(out?.needs_confirmation === true && invitesTo(addr('ivyasked')).length === 0, 'owner asked Ivy to invite → held for approval, nothing sent yet');
+  out = await runApprovedTool('add_client', { name: 'Ivy Asked', email: addr('ivyasked'), send_invite: true }, ctx);
+  assert(out?.invite_sent === true && invitesTo(addr('ivyasked')).length === 1, 'approved → sent');
   await call(settingsHandler, { method: 'PATCH', cookie: A.cookie, body: { inviteNewClients: true } });
   out = await executeIvyTool('add_client', { name: 'Ivy On', email: addr('ivyon') }, ctx);
-  assert(out?.invite_sent === true && invitesTo(addr('ivyon')).length === 1, 'setting on → Ivy invites once');
+  assert(out?.needs_confirmation === true && invitesTo(addr('ivyon')).length === 0, 'setting on → held for approval');
+  out = await runApprovedTool('add_client', { name: 'Ivy On', email: addr('ivyon') }, ctx);
+  assert(out?.invite_sent === true && invitesTo(addr('ivyon')).length === 1, 'setting on → Ivy invites once, after approval');
   out = await executeIvyTool('add_client', { name: 'Ivy No', email: addr('ivyno'), send_invite: false }, ctx);
   assert(out?.invite_sent === false && invitesTo(addr('ivyno')).length === 0, 'send_invite:false → none');
 

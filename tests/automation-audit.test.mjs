@@ -22,7 +22,7 @@ import { signSession } from '../api/_lib/auth.js';
 import {
   triggerWorkflow, resumeWaitingWorkflows, evaluateScheduledWorkflows,
 } from '../api/_lib/workflows.js';
-import { executeIvyTool } from '../api/_lib/ivyTools.js';
+import { runApprovedTool } from '../api/_lib/ivyTools.js';
 import slugHandler from '../api/calendar/public/[slug].js';
 import contactHandler from '../api/calendar/public/contact.js';
 import formHandler from '../api/website/form-submission.js';
@@ -287,7 +287,9 @@ async function run() {
   // ── 5. Ivy add_client ──────────────────────────────────────────────
   console.log('\n[5] Ivy add_client fires workflows');
   const IVY = `aa-ivy-${STAMP}@example.com`;
-  const out = await executeIvyTool('add_client', { name: 'Ivy Lead', email: IVY, stage: 'lead' }, { workspaceId: wsId, userId });
+  // Run as approved: an add that emails the person waits for the owner's
+  // Approve first (tests/ivy-add-client-approval.test.mjs).
+  const out = await runApprovedTool('add_client', { name: 'Ivy Lead', email: IVY, stage: 'lead' }, { workspaceId: wsId, userId });
   assert(out?.ok === true && out.client?.id, `add_client ok (${JSON.stringify(out).slice(0, 120)})`);
   assert(out?.workflows_fired === 2, `Ivy reports 2 fires (got ${out?.workflows_fired})`);
   assert((await runsFor(wfClient, out.client.id)).length === 1 && (await runsFor(wfLead, out.client.id)).length === 1, 'client_created + lead_created fired from Ivy');
