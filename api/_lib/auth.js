@@ -307,7 +307,9 @@ export async function requireUser(req, res) {
   // Unusual-activity watch (api/_lib/activityWatch.js): counts how many
   // different pages of data this account reads, and holds an account that
   // is far past normal use to a human pace. Reads only; never a save.
-  if (refuseIfSlowed(res, await watchRead(req, row))) return null;
+  // An operator "viewing as" this user is told apart by the session's
+  // signed `imp` claim, never by anything the browser can add by itself.
+  if (refuseIfSlowed(res, await watchRead(req, row, { viewingAs: !!session.imp }))) return null;
   return row;
 }
 

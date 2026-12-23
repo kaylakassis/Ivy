@@ -107,15 +107,21 @@ function isOperator(user) {
   if (!email) return false;
   return String(process.env.SUPER_ADMIN_EMAIL || '').toLowerCase().split(/[,;\s]+/).filter(Boolean).includes(email);
 }
-const viewingAs = (req) => /(?:^|;\s*)ivy_admin_session=/.test(String(req?.headers?.cookie || ''));
 
 // ── Signed-in accounts ───────────────────────────────────────────────
 // Called by requireUser for every signed-in request. Returns
 // { limited: true, retryAfterSeconds } when this read should be refused.
-export async function watchRead(req, user) {
+//
+// `viewingAs` is true when the session is an operator "viewing as" this
+// user (api/admin/impersonate.js): their reads are not the user's. The
+// caller takes it from the session's signed `imp` claim, which only the
+// server can write. It used to be decided here from the mere presence of
+// a cookie named ivy_admin_session, which anyone can add to their own
+// requests, so the account being watched could switch the watch off.
+export async function watchRead(req, user, { viewingAs = false } = {}) {
   try {
     if (!user?.id || String(req?.method || 'GET').toUpperCase() !== 'GET') return { limited: false };
-    if (isOperator(user) || viewingAs(req)) return { limited: false };
+    if (isOperator(user) || viewingAs === true) return { limited: false };
     const subject = `u:${user.id}`;
     const e = entryFor(subject);
     const now = Date.now();
