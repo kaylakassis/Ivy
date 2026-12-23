@@ -84,9 +84,9 @@ async function run() {
     const A = await mkOwner('a');
     let n = 0;
     for (const [label, handler, file, ext] of ENDPOINTS) {
-      const r = await ask(A, handler, { ext });   // eslint-disable-line no-await-in-loop
+      const r = await ask(A, handler, { ext });
       n += 1;
-      const now = await count(A, 'uploads:hour');   // eslint-disable-line no-await-in-loop
+      const now = await count(A, 'uploads:hour');
       assert(r.statusCode === 200 && typeof r.body?.clientToken === 'string' && now === n, `${label}: allowed and counted (${r.statusCode}, ${now} so far)`);
       assert(/uploadsLimited\(req, res, user/.test(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')), `${label}: the endpoint asks before giving permission`);
     }
@@ -148,8 +148,8 @@ async function run() {
     assert(r.statusCode === 200, `is never refused (${r.statusCode})`);
   } finally {
     for (const id of userIds) {
-      await sql`DELETE FROM rate_limits WHERE key LIKE ${`uploads:%:${id}`} OR key = ${`writes:${id}`}`.catch(() => {});   // eslint-disable-line no-await-in-loop
-      await sql`DELETE FROM users WHERE id = ${id}`.catch(() => {});   // eslint-disable-line no-await-in-loop
+      await sql`DELETE FROM rate_limits WHERE key LIKE ${`uploads:%:${id}`} OR key = ${`writes:${id}`}`.catch(() => {});
+      await sql`DELETE FROM users WHERE id = ${id}`.catch(() => {});
     }
   }
   console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'}: ${pass} passed, ${fail} failed`);

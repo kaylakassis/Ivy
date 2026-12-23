@@ -76,21 +76,21 @@ async function run() {
   try {
     console.log('\n[1] five attempts per 15 minutes per account');
     for (const [name, handler, keyOf, ask] of ROUTES) {
-      const u = await mkUser(name.replace(/\W+/g, '-'));   // eslint-disable-line no-await-in-loop
+      const u = await mkUser(name.replace(/\W+/g, '-'));
       const first = [];
-      for (let i = 0; i < 5; i++) first.push((await call(handler, ask(u))).statusCode);   // eslint-disable-line no-await-in-loop
+      for (let i = 0; i < 5; i++) first.push((await call(handler, ask(u))).statusCode);
       assert(first.every((c) => c !== 429 && c !== 200 && c < 500), `${name}: five wrong attempts are each looked at and turned down (${first.join(',')})`);
-      let r = await call(handler, ask(u));   // eslint-disable-line no-await-in-loop
+      let r = await call(handler, ask(u));
       assert(r.statusCode === 429 && /15 minutes/.test(r.body?.error || '') && !/[—–]/.test(r.body?.error || ''), `${name}: the sixth is refused for about 15 minutes (${r.statusCode} "${r.body?.error}")`);
       assert(Number(r.headers['retry-after']) === 900, `${name}: and says so to the app (Retry-After ${r.headers['retry-after']})`);
-      await age(keyOf(u), '2 minutes');   // eslint-disable-line no-await-in-loop
-      r = await call(handler, ask(u));   // eslint-disable-line no-await-in-loop
+      await age(keyOf(u), '2 minutes');
+      r = await call(handler, ask(u));
       assert(r.statusCode === 429, `${name}: two minutes later it is still refused (${r.statusCode})`);
-      await age(keyOf(u), '14 minutes');   // eslint-disable-line no-await-in-loop
-      r = await call(handler, ask(u));   // eslint-disable-line no-await-in-loop
+      await age(keyOf(u), '14 minutes');
+      r = await call(handler, ask(u));
       assert(r.statusCode !== 429, `${name}: after 15 minutes an attempt is looked at again (${r.statusCode})`);
-      const other = await mkUser(`${name.replace(/\W+/g, '-')}-other`);   // eslint-disable-line no-await-in-loop
-      r = await call(handler, ask(other));   // eslint-disable-line no-await-in-loop
+      const other = await mkUser(`${name.replace(/\W+/g, '-')}-other`);
+      r = await call(handler, ask(other));
       assert(r.statusCode !== 429, `${name}: another account is untouched (${r.statusCode})`);
     }
 
@@ -98,7 +98,7 @@ async function run() {
     const ip = `203.0.113.${10 + Math.floor(Math.random() * 200)}`;
     await sql`DELETE FROM rate_limits WHERE key IN (${`reset:quarter:ip:${ip}`}, ${`reset:ip:${ip}`})`;
     const tries = [];
-    for (let i = 0; i < 5; i++) tries.push((await call(resetPassword, { ip, body: { token: `not-a-real-token-${i}`, password: 'Brand-New-Passw0rd' } })).statusCode);   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 5; i++) tries.push((await call(resetPassword, { ip, body: { token: `not-a-real-token-${i}`, password: 'Brand-New-Passw0rd' } })).statusCode);
     assert(tries.every((c) => c === 401), `five tries with a bad link are each turned down as a bad link (${tries.join(',')})`);
     let r = await call(resetPassword, { ip, body: { token: 'not-a-real-token-6', password: 'Brand-New-Passw0rd' } });
     assert(r.statusCode === 429 && /15 minutes/.test(r.body?.error || ''), `the sixth in 15 minutes is refused (${r.statusCode} "${r.body?.error}")`);
@@ -107,7 +107,7 @@ async function run() {
     await age(`reset:quarter:ip:${ip}`, '16 minutes');
     await age(`reset:ip:${ip}`, '16 minutes');
     const more = [];
-    for (let i = 0; i < 5; i++) more.push((await call(resetPassword, { ip, body: { token: `still-not-real-${i}`, password: 'Brand-New-Passw0rd' } })).statusCode);   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 5; i++) more.push((await call(resetPassword, { ip, body: { token: `still-not-real-${i}`, password: 'Brand-New-Passw0rd' } })).statusCode);
     await age(`reset:quarter:ip:${ip}`, '16 minutes');
     r = await call(resetPassword, { ip, body: { token: 'still-not-real-11', password: 'Brand-New-Passw0rd' } });
     assert(more.every((c) => c === 401) && r.statusCode === 429 && /hour/.test(r.body?.error || ''), `and the limit of ten an hour still holds (${more.join(',')} then ${r.statusCode} "${r.body?.error}")`);
@@ -124,9 +124,9 @@ async function run() {
   } finally {
     console.error = origErr; console.warn = origWarn;
     for (const id of created) {
-      await sql`DELETE FROM rate_limits WHERE key LIKE ${`%:${id}`}`.catch(() => {});   // eslint-disable-line no-await-in-loop
-      await sql`DELETE FROM audit_events WHERE actor_user_id = ${id} OR target_user_id = ${id}`.catch(() => {});   // eslint-disable-line no-await-in-loop
-      await sql`DELETE FROM users WHERE id = ${id}`.catch(() => {});   // eslint-disable-line no-await-in-loop
+      await sql`DELETE FROM rate_limits WHERE key LIKE ${`%:${id}`}`.catch(() => {});
+      await sql`DELETE FROM audit_events WHERE actor_user_id = ${id} OR target_user_id = ${id}`.catch(() => {});
+      await sql`DELETE FROM users WHERE id = ${id}`.catch(() => {});
     }
   }
   console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'}: ${pass} passed, ${fail} failed`);

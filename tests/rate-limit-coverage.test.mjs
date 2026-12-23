@@ -135,7 +135,7 @@ async function run() {
   assert(PUBLIC_READS_PER_MINUTE === 300, `300 a minute (${PUBLIC_READS_PER_MINUTE})`);
   process.env.VAPID_PUBLIC_KEY ||= 'BPtestkeytestkeytestkeytestkeytestkeytestkeytestkeytestkeytestkeytestkeytestkeytestkey0';
   const codes = [];
-  for (let i = 0; i < 300; i++) { const r = mockRes(); await vapidKey(from('192.0.2.10'), r); codes.push(r.statusCode); }   // eslint-disable-line no-await-in-loop
+  for (let i = 0; i < 300; i++) { const r = mockRes(); await vapidKey(from('192.0.2.10'), r); codes.push(r.statusCode); }
   assert(codes.every((c) => c !== 429), `300 requests in a minute from one address are answered (${[...new Set(codes)].join(',')})`);
   let r = mockRes(); await vapidKey(from('192.0.2.10'), r);
   assert(r.statusCode === 429 && typeof r.body?.error === 'string' && !/[—–]/.test(r.body.error), `the 301st is refused (${r.statusCode} "${r.body?.error}")`);

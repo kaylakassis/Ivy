@@ -49,7 +49,7 @@ async function run() {
 
     console.log('\n[2] one address, several emails');
     assert(SIGNIN_ADDRESS_MIN === 15 && SIGNIN_ADDRESS_EMAILS === 5, 'the line is 15 failed sign-ins for 5 or more different emails from one address');
-    for (let i = 0; i < 14; i++) await note('auth.login_fail', { ip: '203.0.113.9', email: `victim${i % 6}@example.com` });   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 14; i++) await note('auth.login_fail', { ip: '203.0.113.9', email: `victim${i % 6}@example.com` });
     alerts = await checkUnusualTraffic();
     assert(!find(alerts, 'signin_guessing'), 'fourteen is under the line');
     await note('auth.login_fail', { ip: '203.0.113.9', email: 'victim5@example.com' });
@@ -60,13 +60,13 @@ async function run() {
 
     console.log('\n[3] one person mistyping their own password');
     await clear();
-    for (let i = 0; i < 20; i++) await note('auth.login_fail', { ip: '203.0.113.20', email: 'forgetful@example.com' });   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 20; i++) await note('auth.login_fail', { ip: '203.0.113.20', email: 'forgetful@example.com' });
     alerts = await checkUnusualTraffic();
     assert(alerts.length === 0, `twenty failures for one email from one address are not reported (${keys(alerts) || 'none'})`);
 
     console.log('\n[4] many addresses, a few tries each');
     await clear();
-    for (let i = 0; i < SIGNIN_TOTAL_MIN - 1; i++) await note('auth.login_fail', { ip: `198.51.100.${i % 250}`, email: `spread${i}@example.com` });   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < SIGNIN_TOTAL_MIN - 1; i++) await note('auth.login_fail', { ip: `198.51.100.${i % 250}`, email: `spread${i}@example.com` });
     alerts = await checkUnusualTraffic();
     assert(alerts.length === 0, `${SIGNIN_TOTAL_MIN - 1} in the hour is under the line`);
     await note('auth.login_fail', { ip: '198.51.100.251', email: 'one-more@example.com' });
@@ -79,8 +79,8 @@ async function run() {
     await clear();
     const A = await mkUser('codes');
     const B = await mkUser('typo');
-    for (let i = 0; i < TWO_STEP_ACCOUNT_MIN; i++) await note('auth.mfa_failed', { actor: A.id, actorEmail: A.email, ip: '203.0.113.30' });   // eslint-disable-line no-await-in-loop
-    for (let i = 0; i < 3; i++) await note('auth.mfa_failed', { actor: B.id, actorEmail: B.email, ip: '203.0.113.31' });   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < TWO_STEP_ACCOUNT_MIN; i++) await note('auth.mfa_failed', { actor: A.id, actorEmail: A.email, ip: '203.0.113.30' });
+    for (let i = 0; i < 3; i++) await note('auth.mfa_failed', { actor: B.id, actorEmail: B.email, ip: '203.0.113.31' });
     alerts = await checkUnusualTraffic();
     const c = find(alerts, 'two_step_guessing');
     assert(!!c && /1 account\b/.test(c.title) && c.detail.includes(`${A.email} (10)`) && !c.detail.includes(B.email), `the account with ten is named, the one with three is not ("${c?.title}")`);
@@ -96,16 +96,16 @@ async function run() {
 
     console.log('\n[7] only the last hour counts');
     await clear();
-    for (let i = 0; i < 30; i++) await note('auth.login_fail', { ip: '203.0.113.40', email: `old${i}@example.com`, age: '90 minutes' });   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 30; i++) await note('auth.login_fail', { ip: '203.0.113.40', email: `old${i}@example.com`, age: '90 minutes' });
     await note('api.write_limit', { actor: P.id, actorEmail: P.email, age: '2 hours' });
     alerts = await checkUnusualTraffic();
     assert(alerts.length === 0, `what happened ninety minutes ago is not reported again (${keys(alerts) || 'none'})`);
 
     console.log('\n[8] part of the hourly job');
     await clear();
-    for (let i = 0; i < 15; i++) await note('auth.login_fail', { ip: '203.0.113.50', email: `list${i}@example.com` });   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 15; i++) await note('auth.login_fail', { ip: '203.0.113.50', email: `list${i}@example.com` });
     await note('api.write_limit', { actor: P.id, actorEmail: P.email });
-    for (let i = 0; i < 10; i++) await note('auth.mfa_failed', { actor: A.id, actorEmail: A.email });   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 10; i++) await note('auth.mfa_failed', { actor: A.id, actorEmail: A.email });
     const all = await runOpsChecks();
     const mine = all.filter((a) => ['signin_guessing', 'two_step_guessing', 'change_limit'].includes(a.key));
     assert(mine.length === 3, `the hourly run includes all three (${keys(mine)})`);
@@ -115,7 +115,7 @@ async function run() {
     assert(/Password guessing/.test(text) && /Changing things faster/.test(text), 'and the email carries the titles');
   } finally {
     await clear().catch(() => {});
-    for (const id of userIds) await sql`DELETE FROM users WHERE id = ${id}`.catch(() => {});   // eslint-disable-line no-await-in-loop
+    for (const id of userIds) await sql`DELETE FROM users WHERE id = ${id}`.catch(() => {});
   }
   console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'}: ${pass} passed, ${fail} failed`);
   process.exit(fail === 0 ? 0 : 1);

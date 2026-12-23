@@ -69,7 +69,7 @@ async function run() {
       ['a number, as text', { body: '5' }], ['a list, as text', { body: '[{"a":1}]' }], ['a quoted string, as text', { body: '"x"' }],
       ['a list, from the stream', stream('[1,2,3]')], ['false, from the stream', stream('false')],
     ]) {
-      const o = await outcome(req);   // eslint-disable-line no-await-in-loop
+      const o = await outcome(req);
       assert(o.code === 'invalid_body' && o.status === 400 && plain(o.message), `${label}: refused with 400 (${o.code || JSON.stringify(o.value)})`);
     }
     const nulls = [await outcome({ body: null }), await outcome({ body: 'null' }), await outcome(stream('null'))];
@@ -137,8 +137,8 @@ async function run() {
   } finally {
     console.error = origErr; console.warn = origWarn;
     for (const id of userIds) {
-      await sql`DELETE FROM rate_limits WHERE key = ${`writes:${id}`}`.catch(() => {});   // eslint-disable-line no-await-in-loop
-      await sql`DELETE FROM users WHERE id = ${id}`.catch(() => {});   // eslint-disable-line no-await-in-loop
+      await sql`DELETE FROM rate_limits WHERE key = ${`writes:${id}`}`.catch(() => {});
+      await sql`DELETE FROM users WHERE id = ${id}`.catch(() => {});
     }
   }
   console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'}: ${pass} passed, ${fail} failed`);

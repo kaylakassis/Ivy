@@ -68,7 +68,7 @@ async function run() {
     let r = await save(A);
     assert(r.statusCode === 200 && await stamped(A), `a save goes through (${r.statusCode})`);
     assert(await counted(A) === 1, 'and is counted once');
-    for (let i = 0; i < 12; i++) r = await read(A);   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 12; i++) r = await read(A);
     assert(r.statusCode === 200 && await counted(A) === 1, `twelve reads are not counted (${r.statusCode})`);
     // The gate asked twice for one request (a helper that checks again).
     const twice = mkReq({ token: A.token, body: {} });
@@ -79,7 +79,7 @@ async function run() {
     console.log('\n[2] past the per-minute line');
     const B = await mkUser('b');
     const first = [];
-    for (let i = 0; i < 5; i++) first.push((await save(B)).statusCode);   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 5; i++) first.push((await save(B)).statusCode);
     assert(first.every((c) => c === 200), `the first five changes in a minute go through (${first.join(',')})`);
     r = await undo(B);
     assert(r.statusCode === 429 && r.body?.code === PACE_CODE, `the sixth is refused (${r.statusCode} ${r.body?.code})`);
@@ -94,7 +94,7 @@ async function run() {
     assert(r.statusCode === 200, `another account is untouched (${r.statusCode})`);
     // Ten at once from an account with one left: no more than the line allows.
     const D = await mkUser('d');
-    for (let i = 0; i < 4; i++) await save(D);   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 4; i++) await save(D);
     const burst = await Promise.all(Array.from({ length: 10 }, () => save(D)));
     const through = burst.filter((x) => x.statusCode === 200).length;
     assert(through >= 1 && through <= 10 && burst.every((x) => [200, 429].includes(x.statusCode)), `a burst is answered with 200 or 429 only (${through} through)`);
@@ -109,7 +109,7 @@ async function run() {
     setLines(1000, 8);
     const E = await mkUser('e');
     const hourly = [];
-    for (let i = 0; i < 8; i++) hourly.push((await save(E)).statusCode);   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 8; i++) hourly.push((await save(E)).statusCode);
     // Spread over the hour, so the minute line is not what stops it.
     await sql`UPDATE rate_limits SET attempted_at = attempted_at - INTERVAL '20 minutes' WHERE key = ${`writes:${E.id}`}`;
     r = await save(E);
@@ -123,19 +123,19 @@ async function run() {
     setLines(3, 1000);
     const O = await mkUser('op', { admin: true });
     const ops = [];
-    for (let i = 0; i < 8; i++) ops.push((await save(O)).statusCode);   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 8; i++) ops.push((await save(O)).statusCode);
     assert(ops.every((c) => c === 200), `an operator's own changes all go through (${ops.join(',')})`);
     const F = await mkUser('f');
     const viewAs = { id: F.id, token: signSession(F.id, { imp: O.id }, { expiresIn: 3600 }) };
     const viewed = [];
-    for (let i = 0; i < 8; i++) viewed.push((await save(viewAs)).statusCode);   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 8; i++) viewed.push((await save(viewAs)).statusCode);
     assert(viewed.every((c) => c === 200) && await counted(F) === 0, `an operator viewing as the account is not counted or refused (${viewed.join(',')})`);
 
     console.log('\n[5] the refusal is written down once');
     const G = await mkUser('g');
-    for (let i = 0; i < 3; i++) await save(G);   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 3; i++) await save(G);
     const refused = [];
-    for (let i = 0; i < 6; i++) refused.push((await save(G)).statusCode);   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 6; i++) refused.push((await save(G)).statusCode);
     await sleep(400);
     const notes = (await sql`SELECT meta FROM audit_events WHERE actor_user_id = ${G.id} AND action = ${PACE_AUDIT_ACTION}`).rows;
     assert(refused.every((c) => c === 429) && notes.length === 1, `six refused requests leave one line in the audit log (${notes.length})`);
@@ -145,12 +145,12 @@ async function run() {
     setLines('off', 'off');
     const H = await mkUser('h');
     const free = [];
-    for (let i = 0; i < 12; i++) free.push((await save(H)).statusCode);   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 12; i++) free.push((await save(H)).statusCode);
     assert(free.every((c) => c === 200) && await counted(H) === 0, 'with both lines off nothing is counted or refused');
     setLines('off', 4);
     const I = await mkUser('i');
     const some = [];
-    for (let i = 0; i < 5; i++) some.push((await save(I)).statusCode);   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 5; i++) some.push((await save(I)).statusCode);
     assert(some.slice(0, 4).every((c) => c === 200) && some[4] === 429, `with only the hour line on, it is the one that stops a burst (${some.join(',')})`);
     process.env.API_WRITES_PER_MINUTE = 'banana'; process.env.API_WRITES_PER_HOUR = '-3';
     assert(writesPerMinute() === DEFAULT_WRITES_PER_MINUTE && writesPerHour() === DEFAULT_WRITES_PER_HOUR, 'a setting that is not a number falls back to the shipped line');
@@ -162,14 +162,14 @@ async function run() {
     assert(writesPerMinute() === 240 && writesPerHour() === 3000, `240 a minute and 3,000 an hour (${writesPerMinute()}, ${writesPerHour()})`);
     const J = await mkUser('j');
     const normal = [];
-    for (let i = 0; i < 40; i++) normal.push((await save(J)).statusCode);   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 40; i++) normal.push((await save(J)).statusCode);
     assert(normal.every((c) => c === 200), 'forty saves in a few seconds, more than any screen sends, all go through');
   } finally {
     for (const k of ['API_WRITES_PER_MINUTE', 'API_WRITES_PER_HOUR']) { if (k in env) process.env[k] = env[k]; else delete process.env[k]; }
     for (const id of userIds) {
-      await sql`DELETE FROM rate_limits WHERE key = ${`writes:${id}`}`.catch(() => {});   // eslint-disable-line no-await-in-loop
-      await sql`DELETE FROM audit_events WHERE actor_user_id = ${id}`.catch(() => {});   // eslint-disable-line no-await-in-loop
-      await sql`DELETE FROM users WHERE id = ${id}`.catch(() => {});   // eslint-disable-line no-await-in-loop
+      await sql`DELETE FROM rate_limits WHERE key = ${`writes:${id}`}`.catch(() => {});
+      await sql`DELETE FROM audit_events WHERE actor_user_id = ${id}`.catch(() => {});
+      await sql`DELETE FROM users WHERE id = ${id}`.catch(() => {});
     }
   }
   console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'}: ${pass} passed, ${fail} failed`);
