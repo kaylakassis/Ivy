@@ -303,7 +303,7 @@ async function remindClient({ r, dateISO, startMs, now, createdMs, getBranding }
   if (channels.email && r.client_email && !alreadyEmail[key] && await claim(r.id, 'reminders_sent', key)) {
     try {
       const branding = await getBranding(r.workspace_id);
-      await sendReminder({
+      const out = await sendReminder({
         to: r.client_email,
         clientId: r.client_id, workspaceId: r.workspace_id,
         clientName: r.client_name,
@@ -316,6 +316,11 @@ async function remindClient({ r, dateISO, startMs, now, createdMs, getBranding }
         prepInstructions: r.prep_instructions,
         branding,
       });
+      // The sender reports a failed send by returning ok: false; it does
+      // not throw. Without this the reminder was counted as sent, its
+      // claim stayed, and the client was never reminded. (ok: true with
+      // sent: false is the client's own email switch: nothing to retry.)
+      if (out?.ok === false) throw new Error(out.reason || 'email send failed');
       sent++;
     } catch (err) {
       // Release the claim so the next tick retries.
@@ -441,6 +446,10 @@ async function remindTeam({ r, dateISO, startMs, now, createdMs }) {
       failed++;
       // eslint-disable-next-line no-console
       console.error(`[booking-reminder ${r.id}/owner-${key}] email failed:`, out.reason);
+      // Email was the only channel and it did not go: release the claim so
+      // the next run tries again. With push on, the push above already
+      // reached the owner and a retry would send it twice.
+      if (!settings.channels.push) await release(r.id, 'owner_reminders_sent', key);
     } else if (!settings.channels.push) {
       sent++;
     }
