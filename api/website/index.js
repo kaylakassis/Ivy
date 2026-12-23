@@ -230,11 +230,21 @@ export default async function handler(req, res) {
         if (body.formDestinations.length > 50) return badRequest(res, 'Up to 50 form destinations');
         patch.formDestinations = body.formDestinations
           .filter((d) => d && typeof d === 'object' && d.formId && d.type)
-          .map((d) => ({
-            formId: String(d.formId).slice(0, 64),
-            type:   ['email', 'webhook'].includes(d.type) ? d.type : 'email',
-            config: d.config && typeof d.config === 'object' ? d.config : {},
-          }));
+          .map((d) => {
+            const type = ['email', 'webhook'].includes(d.type) ? d.type : 'email';
+            const cfg = d.config && typeof d.config === 'object' && !Array.isArray(d.config) ? d.config : {};
+            // Only the one setting each kind uses, and only as text: `to`
+            // was stored as given, so a list of addresses turned one form
+            // into a mail-out. Half-typed text is kept (this saves as the
+            // owner types); the form only ever delivers to a single valid
+            // address (api/website/form-submission.js).
+            const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+            return {
+              formId: String(d.formId).slice(0, 64),
+              type,
+              config: type === 'webhook' ? { url: text(cfg.url, 2000) } : { to: text(cfg.to, 254) },
+            };
+          });
       }
       if ('exitIntentPopup' in body) patch.exitIntentPopup = body.exitIntentPopup === null ? null : sanitizePopup(body.exitIntentPopup);
       if ('stickyCta' in body)       patch.stickyCta       = body.stickyCta       === null ? null : sanitizeSiteLinks(sanitizeStickyCta(body.stickyCta));

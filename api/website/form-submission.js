@@ -29,6 +29,15 @@ import { assertPublicHttpsUrl } from '../_lib/safeUrl.js';
 import { fireClientCreatedWorkflows } from '../_lib/workflows.js';
 import { notifyOwnerSafe } from '../_lib/push.js';
 import { loadWorkspaceAccess, archivedForbidden } from '../_lib/businessAccess.js';
+import { tryConsumeQuota, DEFAULT_EMAIL_CAP_PER_DAY } from '../_lib/usageCounters.js';
+import { oneEmailAddress } from '../../src/lib/oneEmail.js';
+
+// How many submissions one site takes, whoever sends them. The per-visitor
+// limit above is per network address, which a sender can change at will;
+// without this a site's form could be made to send mail (to the address
+// set in Editor, Forms, and the automatic reply) as fast as it was called.
+// A busy solo business sees a handful of enquiries a day.
+export const SITE_FORM_LIMITS = { perHour: 60, perDay: 300 };
 
 // SSRF guard for owner-configured form-webhook delivery. This endpoint is
 // PUBLIC (any visitor triggers it), so a delivery URL pointing at the cloud
@@ -80,6 +89,11 @@ export default async function handler(req, res) {
     const access = await loadWorkspaceAccess(site.workspace_id);
     if (!access.active) return archivedForbidden(res);
 
+    if (await enforce(req, res, [
+      { key: `form:site:${site.id}`, max: SITE_FORM_LIMITS.perHour, windowSeconds: 3600 },
+      { key: `form:site-day:${site.id}`, max: SITE_FORM_LIMITS.perDay, windowSeconds: 86400 },
+    ])) return;
+
     // Record the submission first - that way even if the destination
     // fails the owner can still see the data on their next login.
     const inserted = await sql`
@@ -94,6 +108,10 @@ export default async function handler(req, res) {
     // published without explicit form setup still delivers leads.
     const dests = Array.isArray(site.form_destinations) ? site.form_destinations : [];
     const dest = dests.find((d) => d && d.formId === formId);
+    // The email destination is one valid address or it is not used: a
+    // list, an array or half an address falls through to the owner's own
+    // inbox below.
+    const destEmail = dest && dest.type === 'email' ? oneEmailAddress(dest.config?.to) : null;
 
     let deliveryErr = null;
     let delivered  = false;
@@ -112,8 +130,8 @@ export default async function handler(req, res) {
         }, 5000);
         if (!r.ok) throw new Error(`Webhook returned ${r.status}`);
         delivered = true;
-      } else if (dest && dest.type === 'email' && dest.config?.to) {
-        await deliverByEmail({ to: dest.config.to, site, formId, payload });
+      } else if (destEmail) {
+        await deliverByEmail({ to: destEmail, site, formId, payload });
         delivered = true;
       } else {
         // Default: email the workspace owner, resolved through
@@ -133,6 +151,7 @@ export default async function handler(req, res) {
           // Muted: the owner turned off message emails. The submission is
           // stored and visible in Ivy; record why no email went out.
           if (outcome === 'muted') deliveryErr = 'Owner turned off message emails';
+          else if (outcome === 'quota') deliveryErr = 'Daily email limit reached. The submission is saved.';
           else delivered = true;
         } else {
           deliveryErr = 'No destination configured + no workspace owner email';
@@ -237,9 +256,15 @@ async function deliverByEmail({ to, site, formId, payload, ownerUserId = null })
   if (ownerUserId) {
     const r = await sendEmailToUser({ userId: ownerUserId, type: 'messages', to, subject, html });
     if (r.ok === false) throw new Error(r.reason || 'Email failed');
-    return r.sent ? 'sent' : 'muted';
+    if (r.sent) return 'sent';
+    return r.reason === 'workspace-quota-exceeded' ? 'quota' : 'muted';
   }
-  await sendEmail({ to, subject, html });
+  // It still counts against the business's daily email allowance like
+  // every other email it sends; this path used to skip the count.
+  const q = await tryConsumeQuota(site.workspace_id, 'email', DEFAULT_EMAIL_CAP_PER_DAY);
+  if (!q.ok) throw new Error('Daily email limit reached. The submission is saved.');
+  const r = await sendEmail({ to, subject, html });
+  if (r?.ok === false) throw new Error(r.reason || r.skipped || 'Email failed');
   return 'sent';
 }
 
