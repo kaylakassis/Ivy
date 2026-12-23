@@ -728,18 +728,26 @@ export async function hasConflict({ workspaceId, dateISO, start, end, serviceId 
 // other racers' committed rows. Mirrors hasConflict's overlap rules.
 export async function losesBookingRace({
   workspaceId, dateISO, start, end, serviceId = null, capacity = 1,
-  bookingId, createdAt, travelBufferMin = 0, bufferMin = 0,
+  bookingId, travelBufferMin = 0, bufferMin = 0,
 }) {
   const buf = Math.max(0, Number(travelBufferMin) || 0) + Math.max(0, Number(bufferMin) || 0);
   const startBuf = Math.max(0, start - buf);
   const endBuf   = Math.min(24 * 60, end + buf);
+  // "Ranks before us" is decided inside the database, against our own row.
+  // It used to compare against the created_at this function was handed: a
+  // JavaScript date, which keeps milliseconds where the column keeps
+  // microseconds. Two bookings written in the same millisecond then each
+  // saw the other as LATER than its own rounded-down time, neither
+  // yielded, and both kept the slot.
   const earlier = await sql`
-    SELECT service_id, start_min, end_min FROM bookings
-    WHERE workspace_id = ${workspaceId} AND date = ${dateISO}
-      AND cancelled_at IS NULL
-      AND start_min < ${endBuf} AND end_min > ${startBuf}
-      AND id <> ${bookingId}
-      AND (created_at < ${createdAt} OR (created_at = ${createdAt} AND id < ${bookingId}))
+    SELECT b.service_id, b.start_min, b.end_min
+      FROM bookings b
+      JOIN bookings me ON me.id = ${bookingId}
+     WHERE b.workspace_id = ${workspaceId} AND b.date = ${dateISO}
+       AND b.cancelled_at IS NULL
+       AND b.start_min < ${endBuf} AND b.end_min > ${startBuf}
+       AND b.id <> me.id
+       AND (b.created_at, b.id) < (me.created_at, me.id)
   `;
   let sameSlotSameService = 0;
   for (const r of earlier.rows) {
@@ -752,14 +760,24 @@ export async function losesBookingRace({
   // Recurring series occurrences landing on this date that rank before us.
   // Their masters pre-exist (older created_at), so a new single booking on
   // a future occurrence date correctly loses to the established series.
-  const recurringMasters = await overlappingRecurringMasters({ workspaceId, dateISO, startBuf, endBuf });
-  const myTs = new Date(createdAt).getTime();
+  // Ranked in the database for the same reason as above.
+  const { rows: recurringMasters } = await sql`
+    SELECT m.id, m.service_id, m.start_min, m.end_min,
+           m.date::text AS date, m.recurrence_until::text AS recurrence_until,
+           m.recurrence_rule, m.cancelled_occurrences
+      FROM bookings m
+      JOIN bookings me ON me.id = ${bookingId}
+     WHERE m.workspace_id = ${workspaceId}
+       AND m.cancelled_at IS NULL
+       AND m.recurrence_rule IS NOT NULL
+       AND m.date <= ${dateISO}
+       AND (m.recurrence_until IS NULL OR m.recurrence_until >= ${dateISO})
+       AND m.start_min < ${endBuf} AND m.end_min > ${startBuf}
+       AND m.id <> me.id
+       AND (m.created_at, m.id) < (me.created_at, me.id)
+  `;
   for (const m of recurringMasters) {
-    if (m.id === bookingId) continue;
     if (m.date === dateISO) continue; // first occurrence already counted by the date= query above
-    const mTs = new Date(m.created_at).getTime();
-    const ranksEarlier = mTs < myTs || (mTs === myTs && m.id < bookingId);
-    if (!ranksEarlier) continue;
     if (!recurringOccursOn(m, dateISO)) continue;
     const isExactSlot = m.start_min === start && m.end_min === end;
     const isSameService = serviceId && m.service_id === serviceId;
