@@ -244,3 +244,55 @@ export async function ensureActiveWorkspace(user, req, res, opts = {}) {
       :                            'Your subscription is no longer active.',
   });
 }
+
+// ── Standing, for the one feature that is open before payment ─────────
+// The assistant's chat is deliberately not behind the paywall (see
+// api/ivy/index.js), so its endpoints call ensureWorkspace, not
+// ensureActiveWorkspace. That also skipped the two things the gate
+// enforces everywhere else:
+//   - a risk hold (api/_lib/riskHold.js): the account does nothing at all
+//   - a lapsed plan: the business cannot be changed
+// and the assistant can create invoices, message clients and move
+// bookings. workspaceStanding() answers those two questions without
+// denying anything, by the same rules as ensureActiveWorkspace above
+// (hold first, then platform-comped, then still onboarding, then paid).
+// A failed read counts as "cannot change", like the gate's fail-closed.
+export const ON_HOLD_PAYLOAD = {
+  error: 'account-on-hold',
+  code: 'account_on_hold',
+  status: 'on_hold',
+  message: 'This account is on hold while we review it. Email hello@joinivy.ai and we will sort it out.',
+};
+export async function workspaceStanding(workspaceId) {
+  let row;
+  try {
+    const { rows } = await sql`
+      SELECT w.subscription_status, w.trial_ends_at, w.subscription_period_end, w.comp_until,
+             w.onboarded_at, w.risk_hold_at, u.user_type
+        FROM workspaces w LEFT JOIN users u ON u.id = w.owner_id
+       WHERE w.id = ${workspaceId}
+       LIMIT 1
+    `;
+    row = rows[0];
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[workspaceGate] standing read failed; treating as cannot change:', err.message);
+    return { onHold: false, canChange: false, reason: 'unverified' };
+  }
+  if (!row) return { onHold: false, canChange: false, reason: 'inactive' };
+  if (row.risk_hold_at) return { onHold: true, canChange: false, reason: 'on_hold' };
+  if (row.user_type === 'sponsored' || row.user_type === 'beta') return { onHold: false, canChange: true, reason: null };
+  if (row.onboarded_at == null) return { onHold: false, canChange: true, reason: null };
+  if (isWorkspaceActive(row)) return { onHold: false, canChange: true, reason: null };
+  return { onHold: false, canChange: false, reason: 'inactive' };
+}
+
+// For the assistant's endpoints: answers the request with the same 402 the
+// gate sends for a risk hold and returns true; otherwise returns false and
+// sends nothing.
+export async function denyIfOnHold(workspaceId, res) {
+  const standing = await workspaceStanding(workspaceId);
+  if (!standing.onHold) return false;
+  deny(res, ON_HOLD_PAYLOAD);
+  return true;
+}

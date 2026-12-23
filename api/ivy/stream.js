@@ -27,6 +27,7 @@
 //   daily caps, retries, usage, persistence, pending actions) happens once,
 //   in generateReply / beginTurn / finishTurn, exactly as for POST /api/ivy.
 import { requireUser, ensureWorkspace } from '../_lib/auth.js';
+import { denyIfOnHold } from '../_lib/workspaceGate.js';
 import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { generateReply } from '../_lib/ivy.js';
@@ -64,6 +65,9 @@ export default async function handler(req, res) {
     // Not paywalled, like POST /api/ivy: the caps inside generateReply are
     // the throttle (see the comment there).
     const workspaceId = await ensureWorkspace(user.id);
+    // A risk hold stops the assistant like everything else. Answered as
+    // plain JSON: the stream has not started yet.
+    if (await denyIfOnHold(workspaceId, res)) return;
     // Same keys as POST /api/ivy, so a client that falls back from one to the
     // other spends the same per-minute budget.
     if (await enforce(req, res, [

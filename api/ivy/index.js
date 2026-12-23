@@ -8,6 +8,7 @@
 
 import { sql } from '../_lib/db.js';
 import { requireUser, ensureWorkspace } from '../_lib/auth.js';
+import { denyIfOnHold } from '../_lib/workspaceGate.js';
 import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import {
@@ -32,6 +33,9 @@ export default async function handler(req, res) {
     // started their trial yet (the exact moment Ivy can be most
     // persuasive about converting them).
     const workspaceId = await ensureWorkspace(user.id);
+    // Not paywalled, but a risk hold stops the assistant like everything
+    // else (the gate this endpoint skips is where that is normally checked).
+    if (await denyIfOnHold(workspaceId, res)) return;
 
     if (req.method === 'GET') {
       const safe = async (p, fallback) => { try { return await p; } catch (e) {
