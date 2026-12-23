@@ -536,6 +536,26 @@ export function slotEpochMs(dateISO, startMin, tz) {
   return naiveUtcMs - guess2 * 60_000;
 }
 
+// Why a start time is outside what a business takes bookings for, or null
+// when it is fine: in the past, sooner than the minimum notice, or further
+// ahead than the booking horizon (0 = no limit; one extra day of grace
+// absorbs clock skew at the edge, as on the booking page). Everything is
+// measured from the real moment the slot starts on the BUSINESS's clock,
+// never from a calendar date in UTC.
+export function bookingWindowRefusal({ dateISO, startMin, tz, nowMs = Date.now(), minNoticeHours = 0, maxAdvanceDays = 0 }) {
+  const startMs = slotEpochMs(dateISO, Number(startMin), tz);
+  if (!Number.isFinite(startMs) || startMs < nowMs) return { code: 'past' };
+  const notice = Math.max(0, Number(minNoticeHours) || 0);
+  if (notice > 0 && startMs < nowMs + notice * 3_600_000) {
+    return { code: 'notice', label: notice % 24 === 0 ? `${notice / 24} day${notice === 24 ? '' : 's'}` : `${notice} hour${notice === 1 ? '' : 's'}` };
+  }
+  const horizon = Math.max(0, Number(maxAdvanceDays) || 0);
+  if (horizon > 0 && startMs > nowMs + (horizon + 1) * 86_400_000) {
+    return { code: 'horizon', label: horizon % 7 === 0 ? `${horizon / 7} week${horizon === 7 ? '' : 's'}` : `${horizon} day${horizon === 1 ? '' : 's'}` };
+  }
+  return null;
+}
+
 // Minutes to ADD to UTC to get wall-clock time in `tz` at the given
 // moment. PST (UTC-8) returns -480; CEST (UTC+2) returns 120.
 function tzOffsetMinutes(epochMs, tz) {
