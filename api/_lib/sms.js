@@ -86,6 +86,42 @@ export function withOptOutSuffix(body) {
 // cap is skipped. Every NEW caller should pass it so an abusive
 // workspace cannot burn through Ivy-paid Twilio credits in a
 // single afternoon.
+// ── STOP and START texted to Ivy's number ────────────────────────────
+// One number serves every business, so a bare STOP blocks texts to that
+// phone from all of them: consent is cleared on every client record with
+// the number and each is marked stopped (only the person can undo that).
+// Each record also remembers whether it had agreed to texts.
+export async function recordSmsStop(last10) {
+  const r = await sql`
+    UPDATE clients SET
+      sms_stop_had_consent = CASE WHEN sms_stopped_at IS NULL THEN (sms_consent_at IS NOT NULL) ELSE sms_stop_had_consent END,
+      sms_consent_at = NULL,
+      sms_stopped_at = NOW()
+     WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = ${last10}
+     RETURNING id`;
+  return r.rows.length;
+}
+
+// START (or UNSTOP, or YES) undoes a STOP, and nothing more. It lifts the
+// block on every record that was stopped, and gives texting back to the
+// ones that had agreed to it before the STOP. It used to set consent on
+// EVERY client record with the number, in every business, whether or not
+// that business had ever been given it: one "Yes" opted a person in
+// everywhere.
+// Returns how many records were stopped (0 = this was not an opt-in at
+// all, e.g. a plain "Yes" answering a question).
+export async function recordSmsStart(last10) {
+  const r = await sql`
+    UPDATE clients SET
+      sms_consent_at = CASE WHEN sms_stop_had_consent IS DISTINCT FROM FALSE THEN NOW() ELSE sms_consent_at END,
+      sms_stopped_at = NULL,
+      sms_stop_had_consent = NULL
+     WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = ${last10}
+       AND sms_stopped_at IS NOT NULL
+     RETURNING id`;
+  return r.rows.length;
+}
+
 // The number a booking's texts may go to, or null for "do not text".
 //
 // Consent to be texted is given for a number, and it lives on the client

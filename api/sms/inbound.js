@@ -12,7 +12,9 @@
 //                                              for every client matching
 //                                              the From number across
 //                                              every workspace
-//   START / UNSTOP / YES                      → sms_consent_at = NOW()
+//   START / UNSTOP / YES                      → undoes a STOP: texting is
+//                                              given back to the records
+//                                              that had it (api/_lib/sms.js)
 //   HELP                                      → no state change; Twilio's
 //                                              auto-reply or our HELP
 //                                              auto-response handles it
@@ -26,10 +28,9 @@
 // X-Twilio-Signature doesn't match. bodyParser is disabled so we have
 // access to the raw form encoding for both signature verification AND
 // parameter parsing.
-import { sql } from '../_lib/db.js';
 import { readRawBody } from '../_lib/body.js';
 import { verifyTwilioSignature, isTwilioConfigured } from '../_lib/twilio.js';
-import { normalizePhone } from '../_lib/sms.js';
+import { normalizePhone, recordSmsStop, recordSmsStart } from '../_lib/sms.js';
 import { appUrl } from '../_lib/tokens.js';
 import { methodNotAllowed, ok, serverError } from '../_lib/json.js';
 
@@ -86,14 +87,14 @@ export default async function handler(req, res) {
       // Wipe consent for EVERY client row matching this number, across
       // every workspace this number is associated with. Compliance > UX
       // here - one number = one consent state at the platform layer.
-      await sql`UPDATE clients SET sms_consent_at = NULL, sms_stopped_at = NOW()
-                 WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = ${last10(from)}`;
+      await recordSmsStop(last10(from));
       return ok(res, { ok: true, action: 'opt-out', phone: from });
     }
     if (START_WORDS.has(body)) {
-      await sql`UPDATE clients SET sms_consent_at = NOW(), sms_stopped_at = NULL
-                 WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = ${last10(from)}`;
-      return ok(res, { ok: true, action: 'opt-in', phone: from });
+      // Undoes a STOP and nothing more: it no longer opts the number in
+      // at businesses that were never given consent.
+      const undone = await recordSmsStart(last10(from));
+      return ok(res, undone > 0 ? { ok: true, action: 'opt-in', phone: from } : { ok: true, ignored: 'nothing to undo' });
     }
     // Anything else (HELP, freeform, etc.) - ack with no state change.
     return ok(res, { ok: true, ignored: body || '(empty)' });

@@ -4059,6 +4059,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_client_email_optouts_notice ON client_email
 -- A client who texted STOP. Only the client can lift it (texting START or
 -- their own portal setting); the owner's consent switch cannot.
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS sms_stopped_at TIMESTAMPTZ;
+-- Whether this record had agreed to texts at the moment its number texted
+-- STOP. STOP blocks every record with the number; START afterwards gives
+-- texting back only to the records that had it (api/_lib/sms.js), so a
+-- business that never asked is not opted in by somebody else's STOP and
+-- START. NULL = not stopped, or stopped before this column existed (then
+-- START restores it, as it always did).
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS sms_stop_had_consent BOOLEAN;
 
 -- 2-step verification by email. mfa_email_enabled_at set = sign-in asks for
 -- a 6-digit code sent to the account's verified email (alongside, or instead
