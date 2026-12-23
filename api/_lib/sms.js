@@ -78,6 +78,31 @@ export function withOptOutSuffix(body) {
   return body.trim() + '\n\nReply STOP to opt out.';
 }
 
+// The last 10 digits of a phone number: how a number is matched between a
+// client record and an incoming text, whatever format either is in.
+export function phoneLast10(raw) {
+  const digits = (String(raw || '').match(/\d/g) || []).join('');
+  return digits.length >= 10 ? digits.slice(-10) : null;
+}
+
+// Remember that this business just texted this number, so the reply can be
+// put in the right business's conversation (see sms_outbound_log in
+// api/_lib/schema.js). Never fails the send: the text has already gone.
+async function noteTextSent(workspaceId, to) {
+  const last10 = phoneLast10(to);
+  if (!workspaceId || !last10) return;
+  try {
+    await sql`
+      INSERT INTO sms_outbound_log (workspace_id, phone_last10, last_sent_at)
+      VALUES (${workspaceId}, ${last10}, NOW())
+      ON CONFLICT (workspace_id, phone_last10) DO UPDATE SET last_sent_at = NOW()
+    `;
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[sms] could not note the sent text:', err.message);
+  }
+}
+
 // Send a message to a client, gated on (1) Twilio configured, (2) phone
 // non-empty + normalized, (3) consent timestamp present, (4) workspace
 // daily SMS quota not exceeded (§2.8). Returns { ok, reason?, sid? }.
@@ -118,6 +143,7 @@ export async function sendClientSms({ phone, consentAt, body, workspaceId, respe
 
   try {
     const r = await sendSms({ to, body: withOptOutSuffix(body) });
+    await noteTextSent(workspaceId, to);
     return { ok: true, sid: r.sid, status: r.status };
   } catch (err) {
     return { ok: false, reason: err.message || 'send failed' };

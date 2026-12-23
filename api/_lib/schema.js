@@ -5791,6 +5791,19 @@ CREATE TABLE IF NOT EXISTS ivy_eval_results (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (run_id, case_id)
 );
+-- Which business last texted a phone number. Every business texts from the
+-- same shared numbers, so when a reply comes in the only way to know whose
+-- conversation it belongs to is who texted that person last
+-- (api/_lib/sms.js writes it, api/webhooks/twilio/sms.js reads it). One row
+-- per business and number, so it stays small; only the last 10 digits of
+-- the number are kept, the same key the reply is matched on.
+CREATE TABLE IF NOT EXISTS sms_outbound_log (
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  phone_last10 TEXT NOT NULL,
+  last_sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (workspace_id, phone_last10)
+);
+CREATE INDEX IF NOT EXISTS idx_sms_outbound_log_phone ON sms_outbound_log (phone_last10, last_sent_at DESC);
 -- Time tracking was retired (api/_lib/retired.js). A timer left running has
 -- no screen to stop it from any more, so it is stopped here, once, with the
 -- time it had run so far. Entries themselves are kept.
