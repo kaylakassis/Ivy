@@ -70,6 +70,61 @@ export async function recordAttempt(key) {
   }
 }
 
+// Take a place in the window BEFORE doing the thing being limited, then
+// count. countRecent-then-recordAttempt leaves a gap: a burst of parallel
+// requests all read the count before any of them has recorded, so all of
+// them get through. Here every request records first and counts second,
+// so of any number of parallel requests at most `max` can find themselves
+// at or under the limit. The caller compares `count` (this attempt
+// included) with its limit and, when over, gives the place back with
+// releaseAttempt so a refused request does not extend the lock. `oldestAt`
+// is the oldest attempt in the window (for "locked for N more minutes").
+export async function reserveAttempt(key, windowSeconds) {
+  const since = new Date(Date.now() - windowSeconds * 1000).toISOString();
+  try {
+    const ins = await sql`INSERT INTO rate_limits (key, attempted_at) VALUES (${key}, NOW()) RETURNING id`;
+    const { rows } = await sql`
+      SELECT COUNT(*)::int AS n, MIN(attempted_at) AS oldest
+        FROM rate_limits
+       WHERE key = ${key} AND attempted_at > ${since}
+    `;
+    return { id: ins.rows[0].id, count: rows[0].n, oldestAt: rows[0].oldest ? new Date(rows[0].oldest).getTime() : null };
+  } catch {
+    const now = Date.now();
+    const cutoff = now - windowSeconds * 1000;
+    const hits = (memHits.get(key) || []).filter((t) => t > cutoff);
+    hits.push(now);
+    if (!memHits.has(key) && memHits.size >= MEM_MAX_KEYS) memHits.delete(memHits.keys().next().value);
+    memHits.set(key, hits);
+    return { id: null, mem: now, count: hits.length, oldestAt: Math.min(...hits) };
+  }
+}
+
+// Give back a place taken with reserveAttempt (the request was refused, or
+// it succeeded and successes do not count).
+export async function releaseAttempt(key, reservation) {
+  if (!reservation) return;
+  if (reservation.id) {
+    try { await sql`DELETE FROM rate_limits WHERE id = ${reservation.id} AND key = ${key}`; } catch { /* best effort */ }
+    return;
+  }
+  const hits = memHits.get(key);
+  if (!hits) return;
+  const i = hits.lastIndexOf(reservation.mem);
+  if (i >= 0) hits.splice(i, 1);
+}
+
+// The keys the failed sign-in counters live under (api/auth/login.js; the
+// confirm-email step clears them). Three different prefixes, so nothing
+// typed into the email box can spell another counter's key.
+export function loginFailKeys(emailKey, ip) {
+  return {
+    pairKey: `login:pairfail:${ip}|${emailKey}`,
+    emailKey: `login:emailfail:${emailKey}`,
+    ipKey: `login:ipfail:${ip}`,
+  };
+}
+
 // A successful sign-in proves the person is who they say they are, so the
 // attempts that led up to it should not count against them. Without this,
 // signing in on a phone, a laptop and a private window in one hour locked
