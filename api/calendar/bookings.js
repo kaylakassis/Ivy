@@ -139,6 +139,26 @@ export default async function handler(req, res) {
       }
     }
 
+    // Verify staff (if supplied) belongs to this workspace + is active.
+    // This runs BEFORE the package step below: it used to run after, so a
+    // booking refused here had already taken a paid session from the
+    // client's package and never gave it back (each retry took another).
+    // Defense-in-depth - never trust the browser-sent staff id alone.
+    if (staffId) {
+      try {
+        const st = await sql`
+          SELECT id FROM staff_members
+           WHERE id = ${staffId} AND workspace_id = ${workspaceId} AND active = TRUE
+        `;
+        if (st.rows.length === 0) return badRequest(res, 'Unknown or inactive staff member');
+      } catch (e) {
+        // staff_members table not yet created (partial schema) - drop
+        // the assignment quietly so the booking still saves.
+        // eslint-disable-next-line no-console
+        console.error('[bookings] staff_members lookup failed; ignoring staffId:', e.message);
+      }
+    }
+
     // Optional package credit consumption. The atomic decrement in
     // consumeCredit prevents two concurrent bookings from spending the
     // same last credit. We refuse the booking outright if the consume
@@ -176,23 +196,6 @@ export default async function handler(req, res) {
       // inserted so the owner notification reflects the final state.
       if (consumeResult.exhausted) {
         packageExhaustionEvent = { clientPackageId, clientId: resolvedClientId };
-      }
-    }
-
-    // Verify staff (if supplied) belongs to this workspace + is active.
-    // Defense-in-depth - never trust the browser-sent staff id alone.
-    if (staffId) {
-      try {
-        const st = await sql`
-          SELECT id FROM staff_members
-           WHERE id = ${staffId} AND workspace_id = ${workspaceId} AND active = TRUE
-        `;
-        if (st.rows.length === 0) return badRequest(res, 'Unknown or inactive staff member');
-      } catch (e) {
-        // staff_members table not yet created (partial schema) - drop
-        // the assignment quietly so the booking still saves.
-        // eslint-disable-next-line no-console
-        console.error('[bookings] staff_members lookup failed; ignoring staffId:', e.message);
       }
     }
 
