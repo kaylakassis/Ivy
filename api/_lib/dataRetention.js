@@ -27,6 +27,7 @@ import { isWorkspaceActive, invalidateOwnerWorkspace } from './clientPortal.js';
 import { evictWorkspaceGateCache } from './workspaceGate.js';
 import { recordAudit } from './audit.js';
 import { notifyDataDeletionScheduled, notifyDataDeletionReminder, notifyDataDeleted } from './subscriptionNotify.js';
+import { reportError } from './monitoring.js';
 
 export const RETENTION_DAYS = 7;
 export const TRIAL_RETENTION_DAYS = 28;
@@ -137,23 +138,66 @@ export async function sendReminders() {
   return rows.length;
 }
 
-// Delete every business row for one workspace and reset the shell.
-// Idempotent: safe to re-run if an earlier attempt died halfway.
-export async function purgeWorkspaceData(workspaceId) {
-  // Base tables only: the admin_real_* analytics views also expose a
-  // workspace_id column and must never be deleted through.
-  const { rows: cols } = await sql.query(
-    `SELECT c.table_name FROM information_schema.columns c
-      JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+// Every (table, column) that holds rows belonging to a workspace:
+//   - any column named workspace_id (some have no foreign key), and
+//   - any column, whatever its name, that references workspaces(id) and
+//     is deleted along with it (ON DELETE CASCADE). That is how a shop
+//     page belongs to its business (shops.owner_workspace_id): it would
+//     go if the workspace row were deleted, so it goes in a purge too.
+//     A column that is only cleared when a workspace goes (ON DELETE SET
+//     NULL, e.g. a comp invite's claimed_workspace_id) is not business
+//     content and is left alone.
+// Base tables only: the admin_real_* analytics views also expose a
+// workspace_id column and must never be deleted through.
+export async function workspaceOwnedColumns() {
+  const { rows } = await sql.query(
+    `SELECT c.table_name, c.column_name FROM information_schema.columns c
+       JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
       WHERE c.table_schema = 'public' AND c.column_name = 'workspace_id' AND c.table_name <> 'workspaces'
         AND t.table_type = 'BASE TABLE'
-      ORDER BY c.table_name`);
+     UNION
+     SELECT cl.relname AS table_name, a.attname AS column_name
+       FROM pg_constraint k
+       JOIN pg_class cl ON cl.oid = k.conrelid
+       JOIN pg_namespace n ON n.oid = cl.relnamespace
+       JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
+      WHERE k.contype = 'f' AND k.confrelid = 'public.workspaces'::regclass AND k.confdeltype = 'c'
+        AND array_length(k.conkey, 1) = 1
+        AND n.nspname = 'public' AND cl.relkind = 'r' AND cl.relname <> 'workspaces'
+      ORDER BY table_name, column_name`);
+  return rows.filter((r) => !RETAINED_TABLES.has(r.table_name));
+}
+
+// Delete every business row for one workspace and reset the shell.
+// Idempotent: safe to re-run if an earlier attempt died halfway.
+//
+// A table whose delete fails is tried once more after the others (the
+// usual cause is another table still pointing at its rows). If anything
+// still cannot be deleted this THROWS and the workspace is left as it
+// was, still due: it must never be marked "permanently deleted", and its
+// owner never told so, while some of its data is still there.
+export async function purgeWorkspaceData(workspaceId) {
+  const cols = await workspaceOwnedColumns();
   const deleted = {};
-  for (const { table_name: t } of cols) {
-    if (RETAINED_TABLES.has(t)) continue;
-    // eslint-disable-next-line no-await-in-loop
-    const r = await sql.query(`DELETE FROM "${t}" WHERE workspace_id = $1`, [workspaceId]);
-    if (r.rowCount) deleted[t] = r.rowCount;
+  const run = async (list) => {
+    const failed = [];
+    for (const c of list) {
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const r = await sql.query(`DELETE FROM "${c.table_name}" WHERE "${c.column_name}" = $1`, [workspaceId]);
+        if (r.rowCount) deleted[c.table_name] = (deleted[c.table_name] || 0) + r.rowCount;
+      } catch (err) {
+        failed.push({ ...c, error: err.message });
+      }
+    }
+    return failed;
+  };
+  let failed = await run(cols);
+  if (failed.length) failed = await run(failed);
+  if (failed.length) {
+    const err = new Error(`purge incomplete for workspace ${workspaceId}: ${failed.map((f) => `${f.table_name} (${f.error})`).join('; ').slice(0, 600)}`);
+    err.failedTables = failed.map((f) => f.table_name);
+    throw err;
   }
   const { rows: wcols } = await sql.query(
     `SELECT column_name, is_nullable, column_default FROM information_schema.columns
@@ -173,49 +217,73 @@ export async function purgeWorkspaceData(workspaceId) {
 //    predicate the paywall uses plus the owner exemption. A payment, a comp
 //    or a role change that lands between the batch SELECT and this row's
 //    turn cancels the purge.
-export async function purgeDue() {
+export async function purgeDue(stats = {}) {
   const { rows } = await sql.query(`
     SELECT w.id, w.owner_id
       FROM workspaces w JOIN users u ON u.id = w.owner_id
      WHERE w.data_deletion_at IS NOT NULL AND w.data_deletion_at <= NOW() AND w.data_purged_at IS NULL
      ORDER BY w.data_deletion_at ASC LIMIT 200`);
   let purged = 0;
+  let failed = 0;
   for (const due of rows) {
-    // eslint-disable-next-line no-await-in-loop
-    const fresh = await sql`
-      SELECT w.id, w.owner_id, w.data_deletion_at, w.data_purged_at, w.subscription_status, w.trial_ends_at,
-             w.subscription_period_end, w.comp_until, u.email, u.name, u.user_type AS owner_type
-        FROM workspaces w JOIN users u ON u.id = w.owner_id
-       WHERE w.id = ${due.id}`;
-    const w = fresh.rows[0];
-    if (!w || w.data_purged_at || !w.data_deletion_at || new Date(w.data_deletion_at).getTime() > Date.now()) continue;
-    if (isWorkspaceActive(w) || EXEMPT_OWNER_TYPES.includes(w.owner_type)) {
+    // One business whose data cannot be deleted (or whose row cannot be
+    // read just now) must not stop the ones after it. It stays due and
+    // is tried again on the next run; nothing is recorded or emailed
+    // for it.
+    try {
       // eslint-disable-next-line no-await-in-loop
-      await sql`UPDATE workspaces SET data_deletion_at = NULL, data_deletion_notice_sent_at = NULL, data_deletion_reminder_sent_at = NULL WHERE id = ${w.id}`;
-      continue;
+      if (await purgeOneDue(due.id)) purged++;
+    } catch (err) {
+      failed++;
+      // eslint-disable-next-line no-console
+      console.error('[data-retention] purge failed, will retry:', due.id, err.message);
+      try { reportError(err, { extra: { workspaceId: due.id, job: 'data-retention' } }); } catch { /* ignore */ }
     }
-    // Snapshot for the confirmation email before the sweep (notifications
-    // and ivy sessions go with the workspace).
-    // eslint-disable-next-line no-await-in-loop
-    const deleted = await purgeWorkspaceData(w.id);
-    purged++;
-    evictWorkspaceGateCache(w.id);
-    invalidateOwnerWorkspace(w.owner_id);
-    // eslint-disable-next-line no-await-in-loop
+  }
+  stats.failed = failed;
+  return purged;
+}
+
+// true when the workspace was purged; false when it turned out not to be
+// due any more (paid, comped, exempt, already purged).
+async function purgeOneDue(workspaceId) {
+  const fresh = await sql`
+    SELECT w.id, w.owner_id, w.data_deletion_at, w.data_purged_at, w.subscription_status, w.trial_ends_at,
+           w.subscription_period_end, w.comp_until, u.email, u.name, u.user_type AS owner_type
+      FROM workspaces w JOIN users u ON u.id = w.owner_id
+     WHERE w.id = ${workspaceId}`;
+  const w = fresh.rows[0];
+  if (!w || w.data_purged_at || !w.data_deletion_at || new Date(w.data_deletion_at).getTime() > Date.now()) return false;
+  if (isWorkspaceActive(w) || EXEMPT_OWNER_TYPES.includes(w.owner_type)) {
+    await sql`UPDATE workspaces SET data_deletion_at = NULL, data_deletion_notice_sent_at = NULL, data_deletion_reminder_sent_at = NULL WHERE id = ${w.id}`;
+    return false;
+  }
+  // Throws if anything could not be deleted: the workspace is then left
+  // exactly as it was (still due), with no audit row and no email.
+  const deleted = await purgeWorkspaceData(w.id);
+  evictWorkspaceGateCache(w.id);
+  invalidateOwnerWorkspace(w.owner_id);
+  // The data is gone at this point. A failure to record or to email it
+  // is reported, and does not count the purge as failed.
+  try {
     await recordAudit(null, {
       actor: null, targetUserId: w.owner_id, action: 'workspace.retention_purge',
       meta: { workspaceId: w.id, scheduledFor: w.data_deletion_at, tables: deleted },
     });
-    // eslint-disable-next-line no-await-in-loop
     await notifyDataDeleted({ email: w.email, name: w.name });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[data-retention] purged, but the record or the email failed:', w.id, err.message);
+    try { reportError(err, { extra: { workspaceId: w.id, job: 'data-retention' } }); } catch { /* ignore */ }
   }
-  return purged;
+  return true;
 }
 
 export async function runDataRetention() {
   const rescued = await clearRescued();
   const scheduled = await scheduleDeletions();
   const reminded = await sendReminders();
-  const purged = await purgeDue();
-  return { rescued, scheduled, reminded, purged };
+  const stats = {};
+  const purged = await purgeDue(stats);
+  return { rescued, scheduled, reminded, purged, purgeFailed: stats.failed || 0 };
 }
