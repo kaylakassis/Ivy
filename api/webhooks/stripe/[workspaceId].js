@@ -23,7 +23,7 @@ import { markProcessed, releaseProcessed } from '../../_lib/webhookDedup.js';
 import { applyStripeChargeRefundToInvoice } from '../../_lib/invoiceRefundSync.js';
 import { fetchWithTimeout } from '../../_lib/fetchTimeout.js';
 import { methodNotAllowed, ok, serverError } from '../../_lib/json.js';
-import { recordWebhookFailure, SIGNATURE_FAILURE } from '../../_lib/webhookFailures.js';
+import { recordWebhookFailure, SIGNATURE_FAILURE, CARD_NOT_HIDDEN } from '../../_lib/webhookFailures.js';
 
 export const config = { api: { bodyParser: false } };
 
@@ -259,13 +259,6 @@ export default async function handler(req, res) {
           stripeAccount: workspaceCreds.stripeAccount,
           paymentMethodId,
         });
-        // Saved in setup mode = offered again on payment pages unless told
-        // otherwise. This card is only charged from our own buttons.
-        await hideCardFromCheckout({
-          secretKey: workspaceCreds.secretKey,
-          stripeAccount: workspaceCreds.stripeAccount,
-          paymentMethodId, paymentMethod: pm,
-        });
         const card = pm.card || {};
         // The card lives on the customer this page was opened for, which
         // for a visitor who was not signed in is a new one made by the
@@ -282,6 +275,18 @@ export default async function handler(req, res) {
             updated_at = NOW()
           WHERE id = ${clientId} AND workspace_id = ${workspaceId}
         `;
+        // The card is on file. Saved in setup mode = offered again on
+        // payment pages unless told otherwise, and this card is only charged
+        // from our own buttons. A card Stripe could not be told about is
+        // written down for the operator, never left silent.
+        const hidden = await hideCardFromCheckout({
+          secretKey: workspaceCreds.secretKey,
+          stripeAccount: workspaceCreds.stripeAccount,
+          paymentMethodId, paymentMethod: pm,
+        });
+        if (!hidden) {
+          await recordWebhookFailure({ source: 'stripe', eventType: CARD_NOT_HIDDEN, message: `${workspaceId} ${paymentMethodId}: saved card is still offered on payment pages` });
+        }
         // Make this the customer's default so off-session charges (no-show
         // fees, tips) don't have to specify the PM each time.
         if (typeof session.customer === 'string') {

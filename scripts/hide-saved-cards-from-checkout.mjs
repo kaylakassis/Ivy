@@ -22,6 +22,11 @@
 //   node scripts/hide-saved-cards-from-checkout.mjs --apply          # make the change
 //   node scripts/hide-saved-cards-from-checkout.mjs --verbose        # list each card (brand + last 4)
 //
+// It fails (exit 1) rather than report a clean run when it could not really
+// look: a TEST Stripe key is loaded (Stripe then answers "not found" for
+// every live customer), or Stripe knows none of a business's customers.
+// --allow-test-key is for trying it against a sandbox on purpose.
+//
 // Needs the production environment (DATABASE_URL, the Stripe platform key,
 // SECRETS_KEY), the same variables the app runs with.
 import { sql } from '../api/_lib/db.js';
@@ -31,6 +36,7 @@ import { hideSavedCardsForWorkspace } from '../api/_lib/savedCards.js';
 const args = process.argv.slice(2);
 const apply = args.includes('--apply');
 const verbose = args.includes('--verbose');
+const allowTestKey = args.includes('--allow-test-key');
 const wsAt = args.indexOf('--workspace');
 const onlyWorkspace = wsAt >= 0 ? args[wsAt + 1] : null;
 if (wsAt >= 0 && !/^[0-9a-f-]{36}$/i.test(String(onlyWorkspace || ''))) {
@@ -50,7 +56,7 @@ async function main() {
         SELECT DISTINCT workspace_id FROM clients
          WHERE stripe_customer_id IS NOT NULL
          ORDER BY workspace_id`;
-  const total = { businesses: 0, skipped: 0, customers: 0, cards: 0, alreadyHidden: 0, toHide: 0, hidden: 0, failed: 0 };
+  const total = { businesses: 0, skipped: 0, blind: 0, customers: 0, notFound: 0, cards: 0, alreadyHidden: 0, toHide: 0, hidden: 0, failed: 0 };
   for (const { workspace_id: workspaceId } of rows) {
     let creds;
     try {
@@ -62,12 +68,25 @@ async function main() {
       if (verbose) console.log(`  ${workspaceId}: skipped (${err.code || err.message})`);
       continue;
     }
+    // A test key cannot see live customers: every one reads "not found",
+    // which would look exactly like "nothing to change".
+    if (!allowTestKey && /^(sk|rk)_test_/.test(String(creds.secretKey || ''))) {
+      total.blind += 1;
+      console.log(`  ${workspaceId}: NOT LOOKED AT, a test Stripe key is loaded (use the live key, or --allow-test-key for a sandbox)`);
+      continue;
+    }
     const r = await hideSavedCardsForWorkspace({
       workspaceId, creds, apply,
       onCard: verbose ? (c) => console.log(`    ${workspaceId} ${c.customerId} ${c.brand || 'card'} ending ${c.last4 || '????'}`) : null,
     });
     total.businesses += 1;
-    for (const k of ['customers', 'cards', 'alreadyHidden', 'toHide', 'hidden', 'failed']) total[k] += r[k];
+    for (const k of ['customers', 'notFound', 'cards', 'alreadyHidden', 'toHide', 'hidden', 'failed']) total[k] += r[k];
+    // Stripe knows none of this business's customers: the wrong key, the
+    // wrong mode or the wrong account, not a business with nothing to do.
+    if (r.customers > 0 && r.notFound === r.customers) {
+      total.blind += 1;
+      console.log(`  ${workspaceId}: NOT LOOKED AT, Stripe has none of its ${r.customers} customers (wrong key, mode or account?)`);
+    }
     if (r.toHide || r.failed) {
       console.log(`  ${workspaceId}: ${r.cards} cards on ${r.customers} customers, ${r.toHide} to change`
         + (apply ? `, ${r.hidden} changed` : '') + (r.failed ? `, ${r.failed} FAILED` : ''));
@@ -76,11 +95,12 @@ async function main() {
   }
   console.log('');
   console.log(`Businesses looked at: ${total.businesses} (skipped, Stripe not connected: ${total.skipped})`);
-  console.log(`Customers: ${total.customers}   Cards: ${total.cards}   Already off payment pages: ${total.alreadyHidden}`);
+  console.log(`Customers: ${total.customers}   Not found in Stripe: ${total.notFound}   Cards: ${total.cards}   Already off payment pages: ${total.alreadyHidden}`);
   console.log(apply
     ? `Changed to "limited": ${total.hidden} of ${total.toHide}   Failed: ${total.failed}`
     : `Would change to "limited": ${total.toHide}   Could not read: ${total.failed}`);
-  process.exit(total.failed ? 1 : 0);
+  if (total.blind) console.log(`NOT A CLEAN RUN: ${total.blind} business${total.blind === 1 ? '' : 'es'} could not really be looked at (see above).`);
+  process.exit(total.failed || total.blind ? 1 : 0);
 }
 
 main().catch((err) => { console.error(err); process.exit(1); });

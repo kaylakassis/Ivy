@@ -4,12 +4,16 @@
 //   event_type 'signature_verification'  the provider's signature or
 //                                         bearer check failed
 //   event_type <provider event type>      the handler threw after verifying
+//   event_type 'card_not_hidden'          a card was saved, but Stripe could
+//                                         not be told to keep it off its
+//                                         payment pages (hideCardFromCheckout)
 //
 // Best-effort by design: this must never change what the webhook returns
 // to the provider, so every failure here is swallowed.
 import { sql } from './db.js';
 
 export const SIGNATURE_FAILURE = 'signature_verification';
+export const CARD_NOT_HIDDEN = 'card_not_hidden';
 
 export async function recordWebhookFailure(info) {
   try {

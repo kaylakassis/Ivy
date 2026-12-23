@@ -539,9 +539,6 @@ export async function syncSetupSession({ myIds, agreementId, sessionId }) {
   if (si.status !== 'succeeded' || !pmId) throw new AutopayError('That card setup did not finish. Please try again.');
   const pm = await fetchPaymentMethod({ secretKey: creds.secretKey, stripeAccount: creds.stripeAccount, paymentMethodId: pmId });
   if (pm?.type && pm.type !== 'card') throw new AutopayError('Please use a card for automatic payments.');
-  // Stripe marks a card saved this way as one to offer again on payment
-  // pages; this one is only ever charged from here, so it is taken off them.
-  await hideCardFromCheckout({ secretKey: creds.secretKey, stripeAccount: creds.stripeAccount, paymentMethodId: pmId, paymentMethod: pm });
   const card = pm.card || {};
   const customer = typeof session.customer === 'string' ? session.customer : session.customer?.id || null;
   await sql`
@@ -555,6 +552,11 @@ export async function syncSetupSession({ myIds, agreementId, sessionId }) {
       updated_at = NOW()
     WHERE id = ${a.client_id} AND workspace_id = ${a.workspace_id}
   `;
+  // The card is on file. Stripe marks a card saved this way as one to offer
+  // again on payment pages; this one is only ever charged from here, so it
+  // is taken off them. (The payment webhook for this same setup does it
+  // too, and records it for the operator if Stripe cannot be told.)
+  await hideCardFromCheckout({ secretKey: creds.secretKey, stripeAccount: creds.stripeAccount, paymentMethodId: pmId, paymentMethod: pm });
   if (customer) {
     try {
       await setDefaultPaymentMethod({ secretKey: creds.secretKey, stripeAccount: creds.stripeAccount, customerId: customer, paymentMethodId: pmId });
