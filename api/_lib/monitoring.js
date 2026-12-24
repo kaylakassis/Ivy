@@ -1,10 +1,11 @@
-// Server monitoring - real Sentry when SENTRY_DSN is set, otherwise a
-// console.error shim so dev / preview deploys don't need any infra.
+// Server monitoring - reports to Sentry when SENTRY_DSN is set, otherwise
+// a console.error shim so dev / preview deploys don't need any infra.
 //
-// Sentry's Node SDK auto-instruments common libraries; we only hand it
-// the basic config + DSN. Initialization is lazy so a missing SDK module
-// (e.g. a stripped node_modules) can't kill cold starts - `reportError`
-// always logs to the function log first, then best-effort forwards.
+// The report is one small HTTPS request built in crashReport.js, not the
+// Sentry SDK: this module is reachable from every function under api/, and
+// the SDK added about 2,600 files to each of them (see crashReport.js).
+// `reportError` always logs to the function log first, then best-effort
+// forwards.
 //
 // Usage:
 //   import { reportError } from './monitoring.js';
@@ -12,37 +13,19 @@
 //
 // Required env: SENTRY_DSN (otherwise this module is a no-op forwarder)
 // Optional env: SENTRY_ENVIRONMENT (defaults to VERCEL_ENV or 'production')
-//               SENTRY_TRACES_SAMPLE_RATE (defaults to '0' = perf off)
 //               SENTRY_MAX_PER_KEY_PER_HOUR (defaults to '20')
 import crypto from 'crypto';
 import { redact, redactObject } from './logRedact.js';
+import { sendCrashReport } from './crashReport.js';
 
-let _client = null;
-let _initAttempted = false;
+// Expected refusals, not faults: never reported. A match anywhere in the
+// error's message, or in "Name: message", leaves it out.
+const NOT_REPORTED = ['Unauthorized', 'Bad request'];
 
-async function getClient() {
-  if (_initAttempted) return _client;
-  _initAttempted = true;
-  if (!process.env.SENTRY_DSN) return null;
-  try {
-    const Sentry = await import('@sentry/node');
-    Sentry.init({
-      dsn: process.env.SENTRY_DSN,
-      environment: process.env.SENTRY_ENVIRONMENT
-        || process.env.VERCEL_ENV
-        || 'production',
-      tracesSampleRate: Number(process.env.SENTRY_TRACES_SAMPLE_RATE || '0'),
-      ignoreErrors: ['Unauthorized', 'Bad request'],
-    });
-    _client = Sentry;
-    return _client;
-  } catch (err) {
-    // Don't let a Sentry init failure mask the underlying app error.
-    // eslint-disable-next-line no-console
-    console.warn('[monitoring] Sentry init failed:', err.message);
-    _client = null;
-    return null;
-  }
+function isExpected(err) {
+  const message = typeof err === 'string' ? err : String(err?.message ?? '');
+  const named = `${err?.name || 'Error'}: ${message}`;
+  return NOT_REPORTED.some((text) => message.includes(text) || named.includes(text));
 }
 
 // Source-side error sampling. Without this, a single bad code path at
@@ -110,31 +93,30 @@ export function reportError(err, { req, extra, workspaceId, userId } = {}) {
     ...redactObject(extra || {}),
   });
 
+  if (!process.env.SENTRY_DSN || isExpected(err)) return null;
   if (!shouldSampleToSentry(err)) return null;
 
-  // Fire-and-forget Sentry capture. Don't await - `reportError` is called
-  // from request handlers and we don't want to delay the response.
-  getClient().then((Sentry) => {
-    if (!Sentry) return;
-    try {
-      Sentry.withScope((scope) => {
-        if (reqId) scope.setTag('request_id', reqId);
-        if (workspaceId) scope.setTag('workspace_id', workspaceId);
-        if (userId) scope.setUser({ id: userId });
-        if (req) {
-          scope.setContext('request', {
-            method: req.method,
-            url: req.url,
-            userAgent: req.headers?.['user-agent'],
-          });
-        }
-        if (extra) scope.setContext('extra', extra);
-        Sentry.captureException(err);
-      });
-    } catch {
-      // Swallow - already logged above.
-    }
-  }).catch(() => { /* swallow */ });
+  // Fire-and-forget. Don't await - `reportError` is called from request
+  // handlers and we don't want to delay the response. sendCrashReport
+  // never rejects; the catch is a second lock on the same door.
+  const tags = {};
+  if (reqId) tags.request_id = reqId;
+  if (workspaceId) tags.workspace_id = workspaceId;
+  const contexts = {};
+  if (req) {
+    contexts.request = {
+      method: req.method,
+      url: req.url,
+      userAgent: req.headers?.['user-agent'],
+    };
+  }
+  if (extra) contexts.extra = extra;
+  sendCrashReport(err, {
+    tags,
+    contexts,
+    user: userId ? { id: userId } : undefined,
+    environment: process.env.SENTRY_ENVIRONMENT || process.env.VERCEL_ENV || 'production',
+  }).catch(() => { /* already logged above */ });
 
   return null;
 }
