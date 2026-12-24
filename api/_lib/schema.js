@@ -2451,6 +2451,17 @@ CREATE INDEX IF NOT EXISTS idx_workflow_pending_resume
 CREATE INDEX IF NOT EXISTS idx_workflow_pending_workflow
   ON workflow_pending_runs(workflow_id);
 
+-- One automation run at a time per (automation, client, day or booking)
+-- and per waiting run. The runner checks for an earlier run, sends, then
+-- records the run; two runs that overlap both passed the check and both
+-- sent. A run now takes its row here in ONE statement before it starts
+-- and removes it when it ends; a second run that finds a live row skips.
+-- expires_at frees a row whose run was cut off (api/_lib/workflows.js).
+CREATE TABLE IF NOT EXISTS workflow_run_leases (
+  lease_key TEXT PRIMARY KEY,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
 -- Multi-staff / chair rental. Workspace owners who hire (or share
 -- chair space with) other practitioners can model each as a staff_member
 -- row. Bookings get a staff_id so each practitioner's calendar can be
@@ -4076,6 +4087,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_client_email_optouts_notice ON client_email
 -- A client who texted STOP. Only the client can lift it (texting START or
 -- their own portal setting); the owner's consent switch cannot.
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS sms_stopped_at TIMESTAMPTZ;
+-- Whether this record had agreed to texts at the moment its number texted
+-- STOP. STOP blocks every record with the number; START afterwards gives
+-- texting back only to the records that had it (api/_lib/sms.js), so a
+-- business that never asked is not opted in by somebody else's STOP and
+-- START. NULL = not stopped, or stopped before this column existed (then
+-- START restores it, as it always did).
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS sms_stop_had_consent BOOLEAN;
 
 -- 2-step verification by email. mfa_email_enabled_at set = sign-in asks for
 -- a 6-digit code sent to the account's verified email (alongside, or instead

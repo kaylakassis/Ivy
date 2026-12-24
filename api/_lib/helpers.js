@@ -41,6 +41,8 @@ import { isWorkspaceActive } from './clientPortal.js';
 import { sendEmail, emailShell } from './email.js';
 import { fetchBranding } from './branding.js';
 import { generateRawToken, appUrl } from './tokens.js';
+import { rateLimit } from './rate-limit.js';
+import { oneEmailAddress } from '../../src/lib/oneEmail.js';
 
 // Helpers included with every subscription. Not a plan tier, not a seat
 // price - the cap keeps Ivy a solo product with room for an assistant.
@@ -402,9 +404,20 @@ export async function inviteHelper(args) {
   }
 }
 
+// How many helper invitations go out in a day. An invite is an email from
+// Ivy to whatever address the owner typed on a staff record, and the
+// address can be changed and invited again, so without a ceiling it was a
+// way to send mail to people who never asked. A business has
+// HELPER_SEATS helpers; these leave plenty of room for typos and resends.
+export const HELPER_INVITES_PER_BUSINESS_PER_DAY = 20;
+// Counted across every business, so no one inbox can be filled by a few
+// accounts taking turns.
+export const HELPER_INVITES_PER_ADDRESS_PER_DAY = 5;
+
 async function inviteHelperLocked({ workspaceId, owner, staff }) {
   const email = (staff.email || '').trim().toLowerCase();
   if (!email) throw new HelperError(400, 'Add an email for this helper first.');
+  if (!oneEmailAddress(email)) throw new HelperError(400, 'That email does not look right. Check it and try again.');
   if (owner?.email && email === owner.email.toLowerCase()) {
     throw new HelperError(400, 'That is your own email. Helpers need their own sign-in.');
   }
@@ -417,6 +430,18 @@ async function inviteHelperLocked({ workspaceId, owner, staff }) {
   const usage = await helperSeatUsage(workspaceId);
   if (!pending.has(staff.id) && usage.used >= HELPER_SEATS) {
     throw new HelperError(409, `Ivy includes ${HELPER_SEATS} helpers. Revoke one to invite another.`);
+  }
+
+  // Daily limits, checked before anything is written or sent. The address
+  // is checked first so a refusal there does not use up one of the
+  // business's own.
+  const perAddress = await rateLimit({ key: `helper-invite:to:${email}`, max: HELPER_INVITES_PER_ADDRESS_PER_DAY, windowSeconds: 86400 });
+  if (!perAddress.allowed) {
+    throw new HelperError(429, 'That address has been sent several invites today. Try again tomorrow.');
+  }
+  const perBusiness = await rateLimit({ key: `helper-invite:ws:${workspaceId}`, max: HELPER_INVITES_PER_BUSINESS_PER_DAY, windowSeconds: 86400 });
+  if (!perBusiness.allowed) {
+    throw new HelperError(429, 'You have sent a lot of helper invites today. Try again tomorrow.');
   }
 
   // One live link per staff row.

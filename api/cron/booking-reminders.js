@@ -35,7 +35,7 @@ import { sql } from '../_lib/db.js';
 import { slotEpochMs } from '../_lib/calendar.js';
 import { sendEmailToClient, sendEmailToUser, emailShell } from '../_lib/email.js';
 import { makeBrandingCache } from '../_lib/branding.js';
-import { sendClientSms } from '../_lib/sms.js';
+import { sendClientSms, bookingSmsTarget } from '../_lib/sms.js';
 import { appUrl } from '../_lib/tokens.js';
 import { reportError } from '../_lib/monitoring.js';
 import { cronAuthorized } from '../_lib/cronAuth.js';
@@ -129,8 +129,8 @@ export async function fetchDueBookings(cursor, shardFilter = '') {
   const text = `
     SELECT
       b.id, b.workspace_id, b.client_id, b.client_email, b.client_name,
-      COALESCE(b.client_phone, c.phone) AS client_phone,
-      c.sms_consent_at, c.user_id AS client_user_id,
+      b.client_phone AS booking_phone, c.phone AS record_phone,
+      c.sms_consent_at, c.sms_stopped_at, c.user_id AS client_user_id,
       b.date, b.start_min, b.end_min, b.notes, b.staff_id, b.created_at,
       b.reminders_sent, b.sms_sent, b.push_sent, b.owner_reminders_sent,
       s.name AS service_name, s.prep_instructions,
@@ -165,7 +165,7 @@ export async function fetchDueBookings(cursor, shardFilter = '') {
         (
           (
             (b.client_email IS NOT NULL AND b.client_email <> '')
-            OR (COALESCE(b.client_phone, c.phone) IS NOT NULL AND c.sms_consent_at IS NOT NULL)
+            OR (c.phone IS NOT NULL AND c.sms_consent_at IS NOT NULL)
             OR c.user_id IS NOT NULL
           )
           AND ${inWindow('rb.client_beats')}
@@ -303,7 +303,7 @@ async function remindClient({ r, dateISO, startMs, now, createdMs, getBranding }
   if (channels.email && r.client_email && !alreadyEmail[key] && await claim(r.id, 'reminders_sent', key)) {
     try {
       const branding = await getBranding(r.workspace_id);
-      await sendReminder({
+      const out = await sendReminder({
         to: r.client_email,
         clientId: r.client_id, workspaceId: r.workspace_id,
         clientName: r.client_name,
@@ -316,6 +316,11 @@ async function remindClient({ r, dateISO, startMs, now, createdMs, getBranding }
         prepInstructions: r.prep_instructions,
         branding,
       });
+      // The sender reports a failed send by returning ok: false; it does
+      // not throw. Without this the reminder was counted as sent, its
+      // claim stayed, and the client was never reminded. (ok: true with
+      // sent: false is the client's own email switch: nothing to retry.)
+      if (out?.ok === false) throw new Error(out.reason || 'email send failed');
       sent++;
     } catch (err) {
       // Release the claim so the next tick retries.
@@ -345,9 +350,15 @@ async function remindClient({ r, dateISO, startMs, now, createdMs, getBranding }
     });
   }
 
-  // Text. sendClientSms re-checks consent + phone; a STOP clears consent.
-  const smsEligible = !!(r.client_phone && r.sms_consent_at);
-  if (channels.sms && smsEligible && !alreadySms[key] && await claim(r.id, 'sms_sent', key)) {
+  // Text, only to the number the client agreed to be texted on (the one on
+  // their record). A booking that names some other number is not texted:
+  // see bookingSmsTarget. sendClientSms re-checks consent + phone; a STOP
+  // clears consent.
+  const smsTo = bookingSmsTarget({
+    bookingPhone: r.booking_phone, recordPhone: r.record_phone,
+    consentAt: r.sms_consent_at, stoppedAt: r.sms_stopped_at,
+  });
+  if (channels.sms && smsTo && !alreadySms[key] && await claim(r.id, 'sms_sent', key)) {
     const body = composeReminderSms({
       clientName: r.client_name, serviceName, businessName,
       dateISO, startMin: r.start_min, leftMinutes: leftMin,
@@ -355,7 +366,7 @@ async function remindClient({ r, dateISO, startMs, now, createdMs, getBranding }
     let out;
     try {
       out = await sendClientSms({
-        phone:       r.client_phone,
+        phone:       smsTo,
         consentAt:   r.sms_consent_at,
         body,
         workspaceId: r.workspace_id, // gates the daily per-workspace SMS cap
@@ -435,6 +446,10 @@ async function remindTeam({ r, dateISO, startMs, now, createdMs }) {
       failed++;
       // eslint-disable-next-line no-console
       console.error(`[booking-reminder ${r.id}/owner-${key}] email failed:`, out.reason);
+      // Email was the only channel and it did not go: release the claim so
+      // the next run tries again. With push on, the push above already
+      // reached the owner and a retry would send it twice.
+      if (!settings.channels.push) await release(r.id, 'owner_reminders_sent', key);
     } else if (!settings.channels.push) {
       sent++;
     }

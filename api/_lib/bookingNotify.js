@@ -12,7 +12,7 @@
 import { sql } from './db.js';
 import { sendEmail, sendEmailToClient, sendEmailToUser, emailShell } from './email.js';
 import { buildInviteIcs, calendarLinksFor, renderAddToCalendar } from './calendarLinks.js';
-import { sendClientSms } from './sms.js';
+import { sendClientSms, bookingSmsTarget } from './sms.js';
 import { celebrateFirstBooking, celebrateBookingMilestones } from './milestones.js';
 import { recordFirstRealBooking } from './firstWin.js';
 import { fetchBranding } from './branding.js';
@@ -61,7 +61,7 @@ async function notifyNewBookingImpl({ workspaceId, bookingId, source = 'public',
         b.date, b.start_min, b.end_min, b.notes,
         b.video_room_url, b.location_address,
         b.client_phone, b.staff_id, b.created_at, b.updated_at,
-        c.sms_consent_at,
+        c.sms_consent_at, c.sms_stopped_at, c.phone AS record_phone,
         s.name AS service_name, s.location_type, s.location_label,
         s.prep_instructions,
         cs.biz_name,
@@ -168,13 +168,20 @@ async function notifyNewBookingImpl({ workspaceId, bookingId, source = 'public',
       }));
     }
 
-    // 2b. Confirmation SMS to the client - only when they gave a phone AND
-    //     opted in (sms_consent_at). Transactional, so it ignores quiet hours.
-    //     No-ops safely when Twilio isn't configured. Best-effort.
-    if (ctx.client_phone && ctx.sms_consent_at) {
+    // 2b. Confirmation SMS to the client - only to the number they agreed
+    //     to be texted on (the one on their client record, with
+    //     sms_consent_at). A booking that names some other number is not
+    //     texted: see bookingSmsTarget. Transactional, so it ignores quiet
+    //     hours. No-ops safely when Twilio isn't configured. Best-effort.
+    const smsTo = bookingSmsTarget({
+      bookingPhone: ctx.client_phone, recordPhone: ctx.record_phone,
+      consentAt: ctx.sms_consent_at, stoppedAt: ctx.sms_stopped_at,
+      requireBookingPhone: true,
+    });
+    if (smsTo) {
       const smsBody = `${businessName}: your booking for ${serviceName} on ${dateLabel} at ${fmtTime(ctx.start_min)} is confirmed.`;
       tasks.push(sendClientSms({
-        phone: ctx.client_phone,
+        phone: smsTo,
         consentAt: ctx.sms_consent_at,
         body: smsBody,
         workspaceId,

@@ -3,8 +3,10 @@
 // THE single inbound webhook to configure in Twilio ("A message comes in").
 // It does BOTH jobs that used to be split across two endpoints (so you no
 // longer have to choose between reply-threading and STOP compliance):
-//   1. Compliance keywords (STOP/UNSUBSCRIBE/… and START/YES/UNSTOP) flip
-//      the sender's SMS consent across every workspace that has them.
+//   1. Compliance keywords: STOP/UNSUBSCRIBE/… blocks texts to the sender
+//      from every business; START/YES/UNSTOP undoes a STOP and nothing
+//      more (api/_lib/sms.js). A "Yes" from someone who never opted out is
+//      an ordinary reply and goes to the conversation like any other.
 //   2. Any other text is routed by the sender's phone (last 10 digits) into
 //      that client's message thread + notifies the owner.
 //
@@ -14,7 +16,7 @@ import { sql } from '../../_lib/db.js';
 import { readRawBody } from '../../_lib/body.js';
 import { verifyTwilioSignature } from '../../_lib/twilio.js';
 import { recordWebhookFailure, SIGNATURE_FAILURE } from '../../_lib/webhookFailures.js';
-import { normalizePhone } from '../../_lib/sms.js';
+import { normalizePhone, recordSmsStop, recordSmsStart } from '../../_lib/sms.js';
 import { notifyOwnerSafe } from '../../_lib/push.js';
 import { markProcessed, releaseProcessed, withEventClaims } from '../../_lib/webhookDedup.js';
 
@@ -74,19 +76,21 @@ async function handler(req, res) {
     if (!last10 || last10.length < 10) return twiml(res); // can't route - ack + drop
 
     // ── Compliance keywords first (STOP / START) ──────────────────────
-    // Flip SMS consent for EVERY client row matching this number across
-    // every workspace (one number = one platform-level consent state).
-    // Twilio auto-replies to STOP/START, so we just record + ack.
+    // STOP blocks texts to this number from every business (one number =
+    // one platform-level opt-out). START undoes that, for the records that
+    // had agreed to texts before. Twilio auto-replies to STOP/START, so we
+    // just record + ack.
     const keyword = (params.Body || '').trim().toUpperCase();
     if (STOP_WORDS.has(keyword)) {
-      await sql`UPDATE clients SET sms_consent_at = NULL, sms_stopped_at = NOW()
-                 WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = ${last10}`;
+      await recordSmsStop(last10);
       return twiml(res);
     }
     if (START_WORDS.has(keyword)) {
-      await sql`UPDATE clients SET sms_consent_at = NOW(), sms_stopped_at = NULL
-                 WHERE right(regexp_replace(phone, '\\D', '', 'g'), 10) = ${last10}`;
-      return twiml(res);
+      const undone = await recordSmsStart(last10);
+      // START and UNSTOP are only ever opt-in words. "Yes" is also what
+      // people answer to "Can you do 3pm?": when there was no STOP to undo
+      // it is a reply, and the owner should see it.
+      if (undone > 0 || keyword !== 'YES') return twiml(res);
     }
     if (keyword === 'HELP' || keyword === 'INFO') {
       return twiml(res); // no state change - carrier/Twilio sends the HELP reply

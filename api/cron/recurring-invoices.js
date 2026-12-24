@@ -138,6 +138,18 @@ async function handler(req, res) {
               // eslint-disable-next-line no-console
               console.error('[cron/recurring] send failed:', sendErr.message);
               errors++;
+              // Tell the owner: the "issued" push above went out before the
+              // send was tried, and the invoice is about to go back to draft.
+              notifyOwnerSafe({
+                workspaceId: invoice.workspace_id,
+                type: 'payments',
+                payload: {
+                  title: 'Invoice not sent',
+                  body: `${invoice.number} could not be emailed to ${schedule.client_name || schedule.client_email || 'your client'}. It is saved as a draft.`,
+                  url: `/finance?invoice=${invoice.id}`,
+                  tag: `recurring-unsent-${invoice.id}`,
+                },
+              });
               // Revert the invoice from 'sent' back to 'draft' so the
               // owner sees it as undelivered (autoSendInvoice flips
               // status + mints a token before sending). Without this, a
@@ -224,7 +236,7 @@ async function autoSendInvoice({ schedule, invoice, getBranding = fetchBranding 
   const branding = await getBranding(invoice.workspace_id);
   const business = branding.businessName;
   try {
-    await sendEmailToClient({
+    const out = await sendEmailToClient({
     clientId: invoice.client_id, type: 'receipts',
     to: invoice.client_email,
     subject: `Invoice ${invoice.number}${business ? ' from ' + business : ''} · ${fmtMoney(totals.total)}`,
@@ -240,6 +252,13 @@ async function autoSendInvoice({ schedule, invoice, getBranding = fetchBranding 
       branding,
     }),
   });
+  // The sender reports a failed send by returning ok: false; it does not
+  // throw. Without this check the invoice stayed marked "sent" with a
+  // live link nobody had been given, and the revert below never ran.
+  // (An invoice email is a receipt-class email: the client's email
+  // switches and the daily limit never hold it back, so "not sent" here
+  // always means the send itself failed.)
+  if (out?.ok === false) throw new Error(out.reason || 'email send failed');
   // Client push so the auto-issued invoice doesn't depend solely on
   // an email landing in their inbox.
   if (invoice.client_id) {

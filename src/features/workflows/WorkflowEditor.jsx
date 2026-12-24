@@ -311,12 +311,20 @@ function ActionEditor({ index, action, templates, canMoveUp, canMoveDown, onMove
               onChange={(e) => onUpdate({ body: e.target.value })}
               placeholder={`Hi {{firstName}},\n\nIt's been a while - wanted to see how things are. Reply if you'd like to book something in.\n\n{{ownerName}}`}/>
           </Sub>
-          <Sub label="CTA URL (optional)" hint="Adds a button at the bottom of the email.">
+          <Sub label="Button link (optional)" hint="Adds a button at the bottom of the email. Use a full https:// address.">
             <input className="input" style={inputStyle}
               value={action.config.ctaUrl || ''}
               onChange={(e) => onUpdate({ ctaUrl: e.target.value })}
               placeholder="https://joinivy.ai/book/your-handle"/>
           </Sub>
+          {(action.config.ctaUrl || action.config.ctaText) && (
+            <Sub label="Button label (optional)" hint={'The words on the button. Leave it empty for "Open link".'}>
+              <input className="input" style={inputStyle} maxLength={60}
+                value={action.config.ctaText || ''}
+                onChange={(e) => onUpdate({ ctaText: e.target.value })}
+                placeholder="Book a time"/>
+            </Sub>
+          )}
         </>
       )}
 

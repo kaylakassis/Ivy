@@ -36,6 +36,28 @@ const VALID_ACTIONS  = new Set([
   'if_lacks_tag',   // skip remaining actions if client.tags DOES include cfg.tag
 ]);
 
+// The button on an automation's email. The link is written into mail that
+// goes to clients on its own, so it is held to one shape: a full https://
+// address with no spaces, quotes or angle brackets and no "name@" in front
+// of the host (https://bank.example@elsewhere.example reads as the bank
+// and opens elsewhere). Returns the link, or null when it is not one.
+// {{tokens}} are allowed and checked again once filled in.
+export const DEFAULT_CTA_TEXT = 'Open link';
+export function cleanCtaUrl(raw) {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (!s || s.length > 2000) return null;
+  const filled = s.replace(/\{\{\s*\w+\s*\}\}/g, 'x');
+  if (!/^https:\/\//i.test(filled)) return null;
+  // eslint-disable-next-line no-control-regex
+  if (/["'<>`\\\s\u0000-\u001f\u007f]/.test(filled)) return null;
+  try {
+    const u = new URL(filled);
+    if (u.protocol !== 'https:' || !u.hostname || u.username || u.password) return null;
+  } catch { return null; }
+  return s;
+}
+
 export function validateWorkflowShape(body) {
   const name = (body.name || '').toString().trim();
   if (!name) throw new Error('Workflow name is required');
@@ -58,12 +80,26 @@ export function validateWorkflowShape(body) {
   const cleanedActions = actions.map((a, i) => {
     if (!a || typeof a !== 'object') throw new Error(`Action ${i + 1} is malformed`);
     if (!VALID_ACTIONS.has(a.type)) throw new Error(`Action ${i + 1}: unknown type "${a.type}"`);
-    const cfg = a.config && typeof a.config === 'object' ? a.config : {};
+    let cfg = a.config && typeof a.config === 'object' ? a.config : {};
     if (a.type === 'send_email') {
       const subj = String(cfg.subject || '').trim();
       const body = String(cfg.body || '').trim();
       if (!subj) throw new Error(`Action ${i + 1}: email subject is required`);
       if (!body) throw new Error(`Action ${i + 1}: email body is required`);
+      // Heading and button: everything else the email can carry. Stored
+      // as plain trimmed text, the link only in the one shape above.
+      const heading = String(cfg.heading ?? '').trim();
+      const ctaText = String(cfg.ctaText ?? '').trim();
+      for (const k of ['heading', 'ctaText', 'ctaUrl']) {
+        if (cfg[k] != null && typeof cfg[k] !== 'string') throw new Error(`Action ${i + 1}: ${k} must be text`);
+      }
+      const rawUrl = String(cfg.ctaUrl ?? '').trim();
+      if (heading.length > 200) throw new Error(`Action ${i + 1}: the email heading is too long (200 characters at most)`);
+      if (ctaText.length > 60) throw new Error(`Action ${i + 1}: the button label is too long (60 characters at most)`);
+      const ctaUrl = rawUrl ? cleanCtaUrl(rawUrl) : null;
+      if (rawUrl && !ctaUrl) throw new Error(`Action ${i + 1}: the button link must be a full https:// address with no spaces or quotes`);
+      if (ctaText && !ctaUrl) throw new Error(`Action ${i + 1}: the button needs a link (an https:// address)`);
+      cfg = { ...cfg, heading, ctaText, ctaUrl: ctaUrl || '' };
     }
     if (a.type === 'send_sms') {
       const body = String(cfg.body || '').trim();
@@ -126,11 +162,13 @@ export function validateWorkflowShape(body) {
 
 // Resolves {{token}} placeholders in subject/body strings. Tokens we
 // support today: firstName, clientName, businessName, ownerName.
-function renderTokens(s, ctx) {
+// `enc` is applied to each value: a link passes encodeURIComponent so a
+// client's name cannot add anything to the address but text.
+function renderTokens(s, ctx, enc = (v) => v) {
   if (!s) return s;
   return String(s).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, key) => {
     const v = ctx[key];
-    return v == null ? '' : String(v);
+    return v == null ? '' : enc(String(v));
   });
 }
 
@@ -204,6 +242,65 @@ export async function hasClientCreatedWorkflows(workspaceId) {
   return rows.length > 0;
 }
 
+// ── One run at a time ────────────────────────────────────────────────
+// The dedupe check below reads workflow_runs, and the run's row is only
+// written after its emails and texts have gone. Two runs for the same
+// automation and client that overlap (a client saved twice in a moment,
+// a retried request, two scheduler runs) both found "no earlier run" and
+// both sent. A run now takes a lease first, in one statement, so only one
+// of them can be inside at a time; the other skips, exactly as if the
+// dedupe check had caught it.
+const RUN_LEASE_MINUTES = 15; // longer than any one function may run
+
+// true = the lease is ours. A row left by a run that was cut off is taken
+// over once it has expired.
+export async function takeRunLease(key) {
+  try {
+    const { rows } = await sql`
+      INSERT INTO workflow_run_leases (lease_key, expires_at)
+      VALUES (${key}, NOW() + ${`${RUN_LEASE_MINUTES} minutes`}::interval)
+      ON CONFLICT (lease_key) DO UPDATE SET expires_at = EXCLUDED.expires_at
+        WHERE workflow_run_leases.expires_at < NOW()
+      RETURNING lease_key
+    `;
+    return rows.length > 0;
+  } catch (err) {
+    // The lease is an extra guard on top of the dedupe check. If its
+    // table cannot be reached, automations keep running as they did
+    // before it existed instead of stopping altogether.
+    // eslint-disable-next-line no-console
+    console.error('[workflows] run lease unavailable:', err.message);
+    return true;
+  }
+}
+export async function releaseRunLease(key) {
+  await sql`DELETE FROM workflow_run_leases WHERE lease_key = ${key}`.catch(() => {});
+}
+
+// The same thing the dedupe check keys on: one booking occurrence for a
+// booking trigger, otherwise one client per UTC day. null = nothing to
+// guard (no client row), or a resumed run (leased by its waiting row in
+// resumeWaitingWorkflows).
+export function runLeaseKey({ workflow, client, context = {}, isResume = false }) {
+  if (isResume || !client?.id || !workflow?.id) return null;
+  if (context?.bookingId) {
+    const occ = context.occurrenceDate != null ? String(context.occurrenceDate) : '';
+    return `run:${workflow.id}:${client.id}:b:${context.bookingId}:${occ}`;
+  }
+  return `run:${workflow.id}:${client.id}:d:${new Date().toISOString().slice(0, 10)}`;
+}
+
+async function runWorkflow(args) {
+  const key = runLeaseKey(args);
+  if (!key) return runWorkflowNow(args);
+  if (!(await takeRunLease(key))) return { status: 'skipped' };
+  try {
+    return await runWorkflowNow(args);
+  } finally {
+    await releaseRunLease(key);
+  }
+}
+
 // Executes one workflow for one client. Handles dedupe + per-action
 // error trapping + insert of the workflow_runs audit row.
 //
@@ -211,7 +308,7 @@ export async function hasClientCreatedWorkflows(workspaceId) {
 // action, the cron passes the index of the next action to execute.
 // isResume tells us to skip the same-day dedupe check (a wait that
 // crosses midnight would otherwise re-trigger dedupe).
-async function runWorkflow({ workflow, client, context = {}, startIndex = 0, isResume = false }) {
+async function runWorkflowNow({ workflow, client, context = {}, startIndex = 0, isResume = false }) {
   // Dedupe: skip if this workflow already fired for this client today.
   // Resumed runs bypass dedupe - they're the SAME logical run, just
   // continuing across a wait boundary.
@@ -375,11 +472,17 @@ async function executeAction({ action, workflow, client, tokens, branding }) {
     }
     const subject = renderTokens(cfg.subject, tokens);
     const bodyText = renderTokens(cfg.body, tokens);
+    // The button: only a link that passes cleanCtaUrl once its tokens are
+    // filled in (an automation saved before links were checked may hold
+    // anything). A link with no label gets the standard one: the editor
+    // has always offered the link field as "adds a button".
+    const ctaUrl = cfg.ctaUrl ? cleanCtaUrl(renderTokens(cfg.ctaUrl, tokens, encodeURIComponent)) : null;
+    const ctaText = ctaUrl ? (String(renderTokens(cfg.ctaText, tokens) || '').trim() || DEFAULT_CTA_TEXT) : null;
     const html = emailShell({
       heading: cfg.heading ? renderTokens(cfg.heading, tokens) : subject,
       body: `<p>${escapeHtml(bodyText).replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br/>')}</p>`,
-      ctaText: cfg.ctaText ? renderTokens(cfg.ctaText, tokens) : null,
-      ctaUrl: cfg.ctaUrl ? renderTokens(cfg.ctaUrl, tokens) : null,
+      ctaText,
+      ctaUrl,
       footer: `Sent by ${escapeHtml(tokens.businessName)} via Ivy.`,
       branding,
     });
@@ -583,7 +686,34 @@ export async function resumeWaitingWorkflows({ limit = 200, shardFilter = '', pr
   );
   let resumed = 0;
   for (const row of pending) {
-    // The JOIN aliased some columns - rebuild the workflow object
+    // One resume per waiting run: two scheduler runs that overlap both
+    // read the same row above. The second one finds the lease held and
+    // leaves the row to the first.
+    const leaseKey = `pending:${row.pending_id}`;
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await takeRunLease(leaseKey))) continue;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      if (await resumeOne(row)) resumed++;
+    } finally {
+      // eslint-disable-next-line no-await-in-loop
+      await releaseRunLease(leaseKey);
+    }
+  }
+  await pruneWaitingRuns(prune);
+  return { resumed };
+}
+
+// Resumes one waiting run (its lease is held by the caller). true when it
+// ran to the end and its row was removed.
+async function resumeOne(row) {
+  // Re-read under the lease: the run that held it a moment ago may have
+  // finished and removed the row since the list above was read.
+  const still = await sql`SELECT 1 FROM workflow_pending_runs WHERE id = ${row.pending_id}`;
+  if (still.rows.length === 0) return false;
+  {
+    // The row carries its automation's columns too (the list is a JOIN):
+    // rebuild the workflow object
     // from the row. workflows columns: id, workspace_id, name, ...,
     // actions, trigger_type, etc.
     const workflow = {
@@ -601,7 +731,6 @@ export async function resumeWaitingWorkflows({ limit = 200, shardFilter = '', pr
     // shows up as a null client_id with an id still in the snapshot.
     const clientId = row.client_id || snapshot.id || null;
     if (clientId) {
-      // eslint-disable-next-line no-await-in-loop
       const live = await sql`
         SELECT * FROM clients
          WHERE id = ${clientId} AND workspace_id = ${row.workspace_id}
@@ -610,14 +739,12 @@ export async function resumeWaitingWorkflows({ limit = 200, shardFilter = '', pr
       if (live.rows.length === 0) {
         // eslint-disable-next-line no-console
         console.warn(`[resumeWaitingWorkflows] pending=${row.pending_id} client ${clientId} no longer exists - dropping run`);
-        // eslint-disable-next-line no-await-in-loop
         await sql`DELETE FROM workflow_pending_runs WHERE id = ${row.pending_id}`.catch(() => {});
-        continue;
+        return false;
       }
       client = live.rows[0];
     }
     try {
-      // eslint-disable-next-line no-await-in-loop
       await runWorkflow({
         workflow,
         client,
@@ -625,17 +752,19 @@ export async function resumeWaitingWorkflows({ limit = 200, shardFilter = '', pr
         startIndex: row.next_action_index || 0,
         isResume: true,
       });
-      // eslint-disable-next-line no-await-in-loop
       await sql`DELETE FROM workflow_pending_runs WHERE id = ${row.pending_id}`;
-      resumed++;
+      return true;
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error(`[resumeWaitingWorkflows] pending=${row.pending_id} failed:`, err.message);
       // Leave the row in place; next cron pass retries. Auto-prune
-      // happens below at the end of every run.
+      // happens at the end of every run.
+      return false;
     }
   }
+}
 
+async function pruneWaitingRuns(prune) {
   // Auto-prune pending rows that have been stuck for >7 days. These
   // are workflows that hit a permanent error (deleted action template,
   // missing recipient, etc.) and would otherwise re-fail forever every
@@ -656,9 +785,9 @@ export async function resumeWaitingWorkflows({ limit = 200, shardFilter = '', pr
     } catch (pruneErr) {
       console.error('[resumeWaitingWorkflows] prune failed:', pruneErr.message);
     }
+    // Leases whose run was cut off before it could remove its own.
+    await sql`DELETE FROM workflow_run_leases WHERE expires_at < NOW() - INTERVAL '1 day'`.catch(() => {});
   }
-
-  return { resumed };
 }
 
 // Evaluate every enabled time-based workflow. Two scaling concerns the

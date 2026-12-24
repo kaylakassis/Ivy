@@ -15,6 +15,7 @@ import { api } from '../../lib/api.js';
 import { EditorContext, LinkField } from './editorKit.jsx';
 import { confirmAction } from '../../lib/confirm.js';
 import { IvyAddressPill } from '../../components/IvyAddress.jsx';
+import { oneEmailAddress } from '../../lib/oneEmail.js';
 
 const TABS = [
   { id: 'domain',    label: 'Address',   icon: 'Globe' },
@@ -208,8 +209,17 @@ function FormsTab({ site, set }) {
           </div>
           <div style={{ marginTop: 8 }}>
             {d.type === 'email' && (
-              <input value={d.config?.to || ''} onChange={(e) => update(i, { config: { to: e.target.value } })}
-                placeholder="leads@yourdomain.com" style={inputS}/>
+              <>
+                <input value={d.config?.to || ''} onChange={(e) => update(i, { config: { to: e.target.value } })}
+                  type="email" maxLength={254} placeholder="leads@yourdomain.com" style={inputS}/>
+                {!oneEmailAddress(d.config?.to || '') && (
+                  <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 6, lineHeight: 1.5 }}>
+                    {d.config?.to
+                      ? 'Enter one full email address. Until then this form goes to your account email.'
+                      : 'Leave this empty and the form goes to your account email.'}
+                  </div>
+                )}
+              </>
             )}
             {d.type === 'webhook' && (
               <>
