@@ -536,6 +536,26 @@ export function slotEpochMs(dateISO, startMin, tz) {
   return naiveUtcMs - guess2 * 60_000;
 }
 
+// Why a start time is outside what a business takes bookings for, or null
+// when it is fine: in the past, sooner than the minimum notice, or further
+// ahead than the booking horizon (0 = no limit; one extra day of grace
+// absorbs clock skew at the edge, as on the booking page). Everything is
+// measured from the real moment the slot starts on the BUSINESS's clock,
+// never from a calendar date in UTC.
+export function bookingWindowRefusal({ dateISO, startMin, tz, nowMs = Date.now(), minNoticeHours = 0, maxAdvanceDays = 0 }) {
+  const startMs = slotEpochMs(dateISO, Number(startMin), tz);
+  if (!Number.isFinite(startMs) || startMs < nowMs) return { code: 'past' };
+  const notice = Math.max(0, Number(minNoticeHours) || 0);
+  if (notice > 0 && startMs < nowMs + notice * 3_600_000) {
+    return { code: 'notice', label: notice % 24 === 0 ? `${notice / 24} day${notice === 24 ? '' : 's'}` : `${notice} hour${notice === 1 ? '' : 's'}` };
+  }
+  const horizon = Math.max(0, Number(maxAdvanceDays) || 0);
+  if (horizon > 0 && startMs > nowMs + (horizon + 1) * 86_400_000) {
+    return { code: 'horizon', label: horizon % 7 === 0 ? `${horizon / 7} week${horizon === 7 ? '' : 's'}` : `${horizon} day${horizon === 1 ? '' : 's'}` };
+  }
+  return null;
+}
+
 // Minutes to ADD to UTC to get wall-clock time in `tz` at the given
 // moment. PST (UTC-8) returns -480; CEST (UTC+2) returns 120.
 function tzOffsetMinutes(epochMs, tz) {
@@ -734,18 +754,26 @@ export async function hasConflict({ workspaceId, dateISO, start, end, serviceId 
 // other racers' committed rows. Mirrors hasConflict's overlap rules.
 export async function losesBookingRace({
   workspaceId, dateISO, start, end, serviceId = null, capacity = 1,
-  bookingId, createdAt, travelBufferMin = 0, bufferMin = 0,
+  bookingId, travelBufferMin = 0, bufferMin = 0,
 }) {
   const buf = Math.max(0, Number(travelBufferMin) || 0) + Math.max(0, Number(bufferMin) || 0);
   const startBuf = Math.max(0, start - buf);
   const endBuf   = Math.min(24 * 60, end + buf);
+  // "Ranks before us" is decided inside the database, against our own row.
+  // It used to compare against the created_at this function was handed: a
+  // JavaScript date, which keeps milliseconds where the column keeps
+  // microseconds. Two bookings written in the same millisecond then each
+  // saw the other as LATER than its own rounded-down time, neither
+  // yielded, and both kept the slot.
   const earlier = await sql`
-    SELECT service_id, start_min, end_min FROM bookings
-    WHERE workspace_id = ${workspaceId} AND date = ${dateISO}
-      AND cancelled_at IS NULL
-      AND start_min < ${endBuf} AND end_min > ${startBuf}
-      AND id <> ${bookingId}
-      AND (created_at < ${createdAt} OR (created_at = ${createdAt} AND id < ${bookingId}))
+    SELECT b.service_id, b.start_min, b.end_min
+      FROM bookings b
+      JOIN bookings me ON me.id = ${bookingId}
+     WHERE b.workspace_id = ${workspaceId} AND b.date = ${dateISO}
+       AND b.cancelled_at IS NULL
+       AND b.start_min < ${endBuf} AND b.end_min > ${startBuf}
+       AND b.id <> me.id
+       AND (b.created_at, b.id) < (me.created_at, me.id)
   `;
   let sameSlotSameService = 0;
   for (const r of earlier.rows) {
@@ -758,14 +786,24 @@ export async function losesBookingRace({
   // Recurring series occurrences landing on this date that rank before us.
   // Their masters pre-exist (older created_at), so a new single booking on
   // a future occurrence date correctly loses to the established series.
-  const recurringMasters = await overlappingRecurringMasters({ workspaceId, dateISO, startBuf, endBuf });
-  const myTs = new Date(createdAt).getTime();
+  // Ranked in the database for the same reason as above.
+  const { rows: recurringMasters } = await sql`
+    SELECT m.id, m.service_id, m.start_min, m.end_min,
+           m.date::text AS date, m.recurrence_until::text AS recurrence_until,
+           m.recurrence_rule, m.cancelled_occurrences
+      FROM bookings m
+      JOIN bookings me ON me.id = ${bookingId}
+     WHERE m.workspace_id = ${workspaceId}
+       AND m.cancelled_at IS NULL
+       AND m.recurrence_rule IS NOT NULL
+       AND m.date <= ${dateISO}
+       AND (m.recurrence_until IS NULL OR m.recurrence_until >= ${dateISO})
+       AND m.start_min < ${endBuf} AND m.end_min > ${startBuf}
+       AND m.id <> me.id
+       AND (m.created_at, m.id) < (me.created_at, me.id)
+  `;
   for (const m of recurringMasters) {
-    if (m.id === bookingId) continue;
     if (m.date === dateISO) continue; // first occurrence already counted by the date= query above
-    const mTs = new Date(m.created_at).getTime();
-    const ranksEarlier = mTs < myTs || (mTs === myTs && m.id < bookingId);
-    if (!ranksEarlier) continue;
     if (!recurringOccursOn(m, dateISO)) continue;
     const isExactSlot = m.start_min === start && m.end_min === end;
     const isSameService = serviceId && m.service_id === serviceId;

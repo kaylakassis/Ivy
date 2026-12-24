@@ -20,14 +20,22 @@
 // Credit consumption is upfront - all N at once, or none. A later
 // cancellation refunds 1 credit per occurrence (existing restoreCredit
 // path on api/me/bookings/[id].js).
+//
+// The same rules as the public booking page (api/calendar/public/[slug].js),
+// because this is the same booking made from another screen:
+//   • a service the owner has hidden ("only me") cannot be booked
+//   • a service that needs the owner's approval is held as a REQUEST
+//   • the times in one request must not overlap each other
+//   • two people booking the same time at once: one of them keeps it
 import { sql } from '../../../_lib/db.js';
 import { requireUser } from '../../../_lib/auth.js';
 import { readBody } from '../../../_lib/body.js';
 import { requireSameOrigin } from '../../../_lib/security.js';
 import { myClientIds, ids } from '../../../_lib/clientPortal.js';
 import {
-  hasConflict, withinAvailability, slotEpochMs, serializeBooking,
+  hasConflict, losesBookingRace, withinAvailability, slotEpochMs, serializeBooking,
 } from '../../../_lib/calendar.js';
+import { requestFieldsFor, notifyOwnerOfRequest, notifyClientOfRequest } from '../../../_lib/bookingRequests.js';
 import {
   packageBlockCode, sendPackageRefusal, refusalForFailedConsume, packageUseModeFor,
 } from '../../../_lib/packages.js';
@@ -131,7 +139,7 @@ export default async function handler(req, res) {
 
     // Load workspace settings + service shape.
     const cs = await sql`
-      SELECT availability, min_notice_hours, max_advance_days, buffer_minutes, timezone
+      SELECT availability, min_notice_hours, max_advance_days, buffer_minutes, timezone, request_hold_hours
         FROM calendar_settings
        WHERE workspace_id = ${cp.workspace_id}
     `;
@@ -144,10 +152,15 @@ export default async function handler(req, res) {
 
     const sv = await sql`
       SELECT capacity, availability, name, travel_buffer_minutes, duration_minutes, price,
-             cancellation_fee_amount, cancellation_window_hours, no_show_fee_amount FROM services
+             cancellation_fee_amount, cancellation_window_hours, no_show_fee_amount,
+             visibility, require_approval FROM services
        WHERE id = ${serviceId} AND workspace_id = ${cp.workspace_id}
     `;
     if (sv.rows.length === 0) return badRequest(res, "That service isn't offered anymore.");
+    // Hidden by the owner ("only me"): not bookable from the booking page,
+    // so not bookable from here either. The portal never lists it; this is
+    // for a request sent by hand.
+    if (sv.rows[0].visibility === 'only_me') return badRequest(res, 'This service is not available to book.');
     // Every slot is exactly as long as the service. A credit buys one
     // session, never a block of the owner's day.
     const expectedDuration = Math.max(5, Number(sv.rows[0].duration_minutes) || 60);
@@ -159,6 +172,22 @@ export default async function handler(req, res) {
     const capacity = Math.max(1, Number(sv.rows[0].capacity) || 1);
     const serviceAvail = sv.rows[0].availability || null;
     const travelBuffer = Math.max(0, Number(sv.rows[0].travel_buffer_minutes ?? 0));
+
+    // The times in ONE request are checked against each other here: the
+    // conflict check below only sees bookings that already exist, so two
+    // overlapping times sent together would both pass it. The gap the
+    // business keeps between appointments applies between them too.
+    const gap = travelBuffer + bufferMinutes;
+    for (let i = 0; i < slots.length; i++) {
+      for (let j = i + 1; j < slots.length; j++) {
+        const a = slots[i], b = slots[j];
+        if (a.date === b.date && a.startMin < b.endMin + gap && b.startMin < a.endMin + gap) {
+          return badRequest(res, gap > 0 && (a.startMin >= b.endMin || b.startMin >= a.endMin)
+            ? `${a.date}: ${fmtMin(a.startMin)} and ${fmtMin(b.startMin)} are too close together.`
+            : `${a.date}: ${fmtMin(a.startMin)} and ${fmtMin(b.startMin)} overlap.`);
+        }
+      }
+    }
 
     // Validate every slot before consuming credits - atomic all-or-nothing.
     const now = Date.now();
@@ -235,26 +264,13 @@ export default async function handler(req, res) {
     const inserted = [];
     const insertedIds = [];
     const packageUseMode = await packageUseModeFor(cp.workspace_id);
-    try {
-      for (const s of slots) {
-        // eslint-disable-next-line no-await-in-loop
-        const r = await sql`
-          INSERT INTO bookings (
-            workspace_id, service_id, client_id, client_name, client_email,
-            date, start_min, end_min, client_package_id, source, package_use_mode
-          ) VALUES (
-            ${cp.workspace_id}, ${serviceId}, ${cp.client_id},
-            ${cp.client_name}, ${cp.client_email},
-            ${s.date}, ${s.startMin}, ${s.endMin}, ${cpId}, 'client', ${packageUseMode}
-          )
-          RETURNING *
-        `;
-        inserted.push(serializeBooking(r.rows[0]));
-        insertedIds.push(r.rows[0].id);
-      }
-    } catch (insertErr) {
-      // Best-effort rollback. We swallow rollback errors because we want
-      // the original cause to surface, not a secondary cleanup error.
+    // A service with "Confirm bookings before they're final" holds each
+    // time as a request until the owner approves (declining or letting it
+    // run out gives the session back: api/_lib/bookingRequests.js).
+    const request = requestFieldsFor({ service: sv.rows[0], settingsRow: settings, now: new Date() });
+    // Best-effort rollback: remove what was written and give every session
+    // back. Rollback errors are swallowed so the original cause surfaces.
+    const undo = async () => {
       try {
         if (insertedIds.length > 0) {
           await sql`DELETE FROM bookings WHERE id = ANY(${insertedIds}::uuid[])`;
@@ -270,7 +286,53 @@ export default async function handler(req, res) {
         // eslint-disable-next-line no-console
         console.error('[packages/book] rollback failed:', rollbackErr.message);
       }
+    };
+    try {
+      for (const s of slots) {
+        // eslint-disable-next-line no-await-in-loop
+        const r = await sql`
+          INSERT INTO bookings (
+            workspace_id, service_id, client_id, client_name, client_email,
+            date, start_min, end_min, client_package_id, source, package_use_mode,
+            requested_at, request_expires_at
+          ) VALUES (
+            ${cp.workspace_id}, ${serviceId}, ${cp.client_id},
+            ${cp.client_name}, ${cp.client_email},
+            ${s.date}, ${s.startMin}, ${s.endMin}, ${cpId}, 'client', ${packageUseMode},
+            ${request ? request.requestedAt.toISOString() : null},
+            ${request ? request.requestExpiresAt.toISOString() : null}
+          )
+          RETURNING *
+        `;
+        inserted.push(serializeBooking(r.rows[0]));
+        insertedIds.push(r.rows[0].id);
+      }
+    } catch (insertErr) {
+      await undo();
       throw insertErr;
+    }
+
+    // Two people can pass the check above for the same time at once (it
+    // reads, then writes). Now that these rows exist, each one yields if
+    // enough bookings for that time rank before it (losesBookingRace, the
+    // same rule the booking page uses). One lost time undoes the whole
+    // request: all or nothing, and every session goes back.
+    for (let i = 0; i < insertedIds.length; i++) {
+      const s = slots[i];
+      // eslint-disable-next-line no-await-in-loop
+      const lost = await losesBookingRace({
+        workspaceId: cp.workspace_id, dateISO: s.date, start: s.startMin, end: s.endMin,
+        serviceId, capacity, travelBufferMin: travelBuffer, bufferMin: bufferMinutes,
+        bookingId: insertedIds[i],
+      }).catch((e) => {
+        // eslint-disable-next-line no-console
+        console.error('[packages/book] race recheck failed; keeping booking:', e.message);
+        return false;
+      });
+      if (lost) {
+        await undo();
+        return badRequest(res, `${s.date} ${fmtMin(s.startMin)}: that time was just taken. Pick another time.`);
+      }
     }
 
     // One acceptance record per booking (package sessions carry no
@@ -298,6 +360,14 @@ export default async function handler(req, res) {
     // separately from the 200 OK to the client. This is the same pattern
     // api/calendar/public/[slug].js uses.
     for (const b of inserted) {
+      if (request) {
+        // Not a booking yet: the owner is asked and the client hears "we
+        // got your request". Confirmation, calendar sync and intake forms
+        // run when the owner approves.
+        notifyOwnerOfRequest({ workspaceId: cp.workspace_id, bookingId: b.id });
+        notifyClientOfRequest({ workspaceId: cp.workspace_id, bookingId: b.id });
+        continue;
+      }
       notifyNewBooking({ workspaceId: cp.workspace_id, bookingId: b.id, source: 'client-portal' })
         .catch((e) => console.error('[packages/book] notifyNewBooking failed:', e?.message));
       syncOnBookingCreated({ workspaceId: cp.workspace_id, bookingId: b.id })
@@ -321,6 +391,10 @@ export default async function handler(req, res) {
       creditsRemaining: debit.rows[0].credits_remaining,
       status: debit.rows[0].status,
       state: debit.rows[0].credits_remaining > 0 ? 'active' : 'used_up',
+      // Present when the service needs the owner's approval: these are
+      // requests, not confirmed bookings yet.
+      isRequest: !!request,
+      request: request ? { expiresAt: request.requestExpiresAt.toISOString(), holdHours: request.holdHours } : null,
     });
   } catch (err) {
     return serverError(res, err);

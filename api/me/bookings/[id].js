@@ -13,7 +13,7 @@ import { readBody } from '../../_lib/body.js';
 import { requireSameOrigin } from '../../_lib/security.js';
 import { myClientIds, ids } from '../../_lib/clientPortal.js';
 import { badRequest, methodNotAllowed, noContent, notFound, ok, serverError } from '../../_lib/json.js';
-import { serializeBooking, hasConflict, losesBookingRace, withinAvailability, slotEpochMs, workspaceTimeZone } from '../../_lib/calendar.js';
+import { serializeBooking, hasConflict, losesBookingRace, withinAvailability, slotEpochMs, workspaceTimeZone, bookingWindowRefusal } from '../../_lib/calendar.js';
 import { syncOnBookingDeleted, syncOnBookingUpdated } from '../../_lib/googleSync.js';
 import { restoreCredit } from '../../_lib/packages.js';
 import { restoreGiftCardCreditForBooking } from '../../_lib/giftCards.js';
@@ -228,19 +228,35 @@ export default async function handler(req, res) {
         if (r.endMin != null && Number(r.endMin) !== newEnd) {
           return badRequest(res, 'A session keeps its length when rescheduled');
         }
-        const today = new Date().toISOString().slice(0, 10);
-        if (newDate < today) return badRequest(res, "Can't reschedule into the past");
 
         // Pull the workspace's availability + the service's capacity
         // and per-service availability override for conflict-checking.
         // If the service was deleted (orphan booking), default capacity
         // to 1 and skip the service-availability narrow.
         const cs = await sql`
-          SELECT availability, buffer_minutes, timezone FROM calendar_settings WHERE workspace_id = ${booking.workspace_id}
+          SELECT availability, buffer_minutes, timezone, min_notice_hours, max_advance_days
+            FROM calendar_settings WHERE workspace_id = ${booking.workspace_id}
         `;
         const availability = cs.rows[0]?.availability || {};
         const bufferMin = Math.max(0, Number(cs.rows[0]?.buffer_minutes || 0));
         const workspaceTz = cs.rows[0]?.timezone || null;
+
+        // The new time follows the same rules as a new booking on the
+        // booking page: not in the past, not sooner than the business's
+        // minimum notice, not further ahead than it takes bookings. All
+        // three are measured on the business's own clock. (This used to be
+        // one check on the UTC calendar date: it let a client move a
+        // session to ten minutes from now or two years out, and in a US
+        // evening, when UTC is already tomorrow, it refused a move to
+        // later the same night.)
+        const outside = bookingWindowRefusal({
+          dateISO: newDate, startMin: newStart, tz: workspaceTz,
+          minNoticeHours: Math.max(0, Number(cs.rows[0]?.min_notice_hours ?? 24)),
+          maxAdvanceDays: Math.max(0, Number(cs.rows[0]?.max_advance_days ?? 60)),
+        });
+        if (outside?.code === 'past') return badRequest(res, "Can't reschedule into the past");
+        if (outside?.code === 'notice') return badRequest(res, `This business needs at least ${outside.label} of notice. Pick a later time.`);
+        if (outside?.code === 'horizon') return badRequest(res, `This business takes bookings up to ${outside.label} ahead. Pick an earlier date.`);
 
         let capacity = 1;
         let serviceAvailability = null;

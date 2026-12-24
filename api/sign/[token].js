@@ -569,15 +569,24 @@ async function declineDoc(req, res) {
 
     const token = (req.query.token || '').toString();
     const r = await resolveByToken(token);
+    // An expired link is answered the way signing answers it. (It used to
+    // fall through and crash on the missing document.)
+    if (r?.expired) return res.status(410).json({ error: EXPIRED_MESSAGE, expired: true });
     if (!r) return notFound(res, 'This signing link is invalid or has expired.');
-    const { doc, signer, signerIndex, totalSigners, isMulti } = r;
+    const { doc, signer, signerIndex, totalSigners, isMulti, tokenHash } = r;
 
     const body = await readBody(req);
     const reason = (body.reason || '').toString().trim().slice(0, 500) || null;
     const declinerName = isMulti ? signer.name : (doc.recipient_name || 'Recipient');
 
+    // Declining carries the same guards as signing: each write is tied to
+    // this link and to the state the link was read in, so a decline that
+    // arrives together with a signature (two tabs, a double tap) cannot
+    // land on top of it. Exactly one of the two takes effect. Without
+    // them a document that had just been completed could end up marked
+    // declined, with its signing record wiped.
     if (isMulti) {
-      await sql`
+      const mine = await sql`
         UPDATE document_signers SET
           status          = 'declined',
           declined_at     = NOW(),
@@ -587,7 +596,24 @@ async function declineDoc(req, res) {
           user_agent      = ${ua},
           updated_at      = NOW()
         WHERE id = ${signer.id}
+          AND sign_token_hash = ${tokenHash}
+          AND status IN ('awaiting', 'viewed')
+        RETURNING id
       `;
+      if (mine.rows.length === 0) return badRequest(res, 'This link has already been used.');
+      const stopped = await sql`
+        UPDATE documents SET
+          status          = 'declined',
+          declined_at     = NOW(),
+          decline_reason  = ${reason},
+          sign_token_hash = NULL,
+          updated_at      = NOW()
+        WHERE id = ${doc.id} AND status = 'sent'
+        RETURNING id
+      `;
+      // The owner voided it in the same moment: leave it voided, and tell
+      // nobody it was declined.
+      if (stopped.rows.length === 0) return badRequest(res, 'This document is no longer available.');
       // Invalidate any other pending signer tokens - once one declines,
       // the document is dead and we don't want the next email link to
       // accidentally let someone sign anyway.
@@ -609,16 +635,23 @@ async function declineDoc(req, res) {
         ip,
       },
     ];
-    await sql`
-      UPDATE documents SET
-        status          = 'declined',
-        declined_at     = NOW(),
-        decline_reason  = ${reason},
-        sign_token_hash = NULL,
-        activity        = ${JSON.stringify(newActivity)}::jsonb,
-        updated_at      = NOW()
-      WHERE id = ${doc.id}
-    `;
+    if (isMulti) {
+      // Status was claimed above; this adds the line to the history.
+      await sql`UPDATE documents SET activity = ${JSON.stringify(newActivity)}::jsonb, updated_at = NOW() WHERE id = ${doc.id} AND status = 'declined'`;
+    } else {
+      const stopped = await sql`
+        UPDATE documents SET
+          status          = 'declined',
+          declined_at     = NOW(),
+          decline_reason  = ${reason},
+          sign_token_hash = NULL,
+          activity        = ${JSON.stringify(newActivity)}::jsonb,
+          updated_at      = NOW()
+        WHERE id = ${doc.id} AND status = 'sent' AND sign_token_hash = ${tokenHash}
+        RETURNING id
+      `;
+      if (stopped.rows.length === 0) return badRequest(res, 'This document is no longer available.');
+    }
 
     notifyOwnerSafe({
       workspaceId: doc.workspace_id,

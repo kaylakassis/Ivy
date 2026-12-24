@@ -1,6 +1,8 @@
 // Shape of a websites row as the editor sees it (GET/PUT /api/website,
 // POST /api/website/discard-draft). The iPhone app runs older editor code
 // against this, so fields are only ever added, never renamed or removed.
+import { domainProofRecord } from './customDomains.js';
+
 export function serializeWebsite(row) {
   if (!row) return null;
   // Unpublished-changes cue: only meaningful once the site is live. True
@@ -24,6 +26,9 @@ export function serializeWebsite(row) {
     fontPair:      row.font_pair || null,
     customDomain:  row.custom_domain,
     domainStatus:  row.domain_status || null,
+    // The record that shows the domain is this business's own
+    // (api/website/verify-domain.js). Null when no domain is set.
+    domainProof:   row.custom_domain ? domainProofRecord(row.custom_domain, row.domain_verify_token) : null,
     launched:      row.launched,
     visibility:    row.visibility || 'public',
     publishedAt:   row.published_at,

@@ -148,6 +148,23 @@ function DomainTab({ site, set }) {
               ))}
             </tbody>
           </table>
+          {site.domainProof && status !== 'verified' && (
+            <div data-domain-proof>
+              <div style={{ margin: '12px 0 8px', lineHeight: 1.5 }}>
+                <strong>Then add this second record.</strong> It shows that the domain is yours, so nobody else can put a site on it:
+              </div>
+              <table style={{ borderCollapse: 'collapse', fontSize: 12.5, background: 'var(--surface)', borderRadius: 6, width: '100%' }}>
+                <tbody>
+                  {[['Type', site.domainProof.type], ['Name or host', site.domainProof.name], ['Value', site.domainProof.value]].map(([k, v]) => (
+                    <tr key={k}>
+                      <td style={{ padding: '6px 10px', color: 'var(--muted)', whiteSpace: 'nowrap' }}>{k}</td>
+                      <td style={{ padding: '6px 10px', fontWeight: 600, wordBreak: 'break-all', userSelect: 'all' }}>{v}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 12 }}>
             <button className="btn btn-primary" onClick={verify} disabled={busy} style={{ padding: '6px 12px', fontSize: 12.5 }}>
               {busy ? 'Checking…' : 'Verify now'}

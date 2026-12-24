@@ -14,6 +14,7 @@ import { nextInvoiceNumber } from '../_lib/finance.js';
 import { serializeQuotePublic, isIncluded } from '../_lib/quotes.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
 import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
+import { todayISOInZone } from '../_lib/tz.js';
 import crypto from 'node:crypto';
 
 function hashToken(raw) {
@@ -24,7 +25,7 @@ async function resolve(token) {
   if (typeof token !== 'string' || token.length < 16) return null;
   const tokenHash = hashToken(token);
   const r = await sql`
-    SELECT q.*, cs.biz_name, cs.brand_logo_url, cs.brand_accent_color
+    SELECT q.*, cs.biz_name, cs.brand_logo_url, cs.brand_accent_color, cs.timezone AS biz_timezone
       FROM quotes q
       LEFT JOIN calendar_settings cs ON cs.workspace_id = q.workspace_id
      WHERE q.view_token_hash = ${tokenHash}
@@ -45,17 +46,23 @@ export default async function handler(req, res) {
     const row = await resolve(token);
     if (!row) return notFound(res, 'This estimate link is no longer active.');
 
-    if (req.method === 'GET') {
-      // Auto-mark expired if past expiry_date.
-      if (row.status === 'sent' && row.expiry_date) {
-        const expISO = row.expiry_date instanceof Date
-          ? row.expiry_date.toISOString().slice(0, 10) : row.expiry_date;
-        const today = new Date().toISOString().slice(0, 10);
-        if (expISO < today) {
-          await sql`UPDATE quotes SET status = 'expired', updated_at = NOW() WHERE id = ${row.id}`;
-          row.status = 'expired';
-        }
+    // Past its "valid until" date: the estimate is expired, whichever way
+    // it is reached. This used to run only when the page was VIEWED, so an
+    // accept sent straight to this endpoint (or from a page left open)
+    // still turned a long-expired estimate into an invoice at the old
+    // prices. The date is the business's own calendar day; an estimate is
+    // good through the end of its last day there.
+    const today = todayISOInZone(row.biz_timezone || 'UTC');
+    if (row.status === 'sent' && row.expiry_date) {
+      const expISO = row.expiry_date instanceof Date
+        ? row.expiry_date.toISOString().slice(0, 10) : String(row.expiry_date).slice(0, 10);
+      if (expISO < today) {
+        await sql`UPDATE quotes SET status = 'expired', updated_at = NOW() WHERE id = ${row.id} AND status = 'sent'`;
+        row.status = 'expired';
       }
+    }
+
+    if (req.method === 'GET') {
       return ok(res, {
         quote: serializeQuotePublic(row, {
           business: {
@@ -68,6 +75,7 @@ export default async function handler(req, res) {
     }
 
     if (req.method === 'POST') {
+      if (row.status === 'expired') return badRequest(res, 'This estimate has expired. Ask the business for a new one.');
       if (row.status !== 'sent') return badRequest(res, 'This estimate is no longer active.');
       const body = await readBody(req);
       const action = (body.action || '').toString();
@@ -122,6 +130,7 @@ export default async function handler(req, res) {
       const claim = await sql`
         UPDATE quotes SET status = 'accepted', accepted_at = NOW(), updated_at = NOW()
         WHERE id = ${row.id} AND status = 'sent'
+          AND (expiry_date IS NULL OR expiry_date >= ${today}::date)
         RETURNING id
       `;
       if (claim.rowCount === 0) return badRequest(res, 'This estimate is no longer active.');
