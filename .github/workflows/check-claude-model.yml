@@ -1,4 +1,4 @@
-name: Check for newer Claude Opus model
+name: Check for a newer assistant fallback model
 
 on:
   # Mondays 14:00 UTC. Off-peak for our US user base, gives the operator
@@ -32,8 +32,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22.x
+          cache: npm
 
-      - name: Check Anthropic for a newer Opus
+      # The script lists models with the same SDK the app uses.
+      - name: Install dependencies
+        run: npm ci --omit=dev --ignore-scripts
+
+      # Ivy picks the newest model of its tier live (api/_lib/ivyModel.js).
+      # This keeps the fallback it uses when that lookup fails from going
+      # stale. With no ANTHROPIC_API_KEY secret the step warns and passes.
+      - name: Compare the fallback model with the newest listed
         id: check
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -50,33 +58,35 @@ jobs:
           branch: auto/bump-ivy-model-${{ steps.check.outputs.latest }}
           base: main
           commit-message: |
-            ivy: bump IVY_MODEL ${{ steps.check.outputs.current }} → ${{ steps.check.outputs.latest }}
-          title: "ivy: bump IVY_MODEL to ${{ steps.check.outputs.latest }}"
+            ivy: fallback model ${{ steps.check.outputs.current }} → ${{ steps.check.outputs.latest }}
+          title: "ivy: fallback model to ${{ steps.check.outputs.latest }}"
           body: |
-            ## Auto-bump
+            ## Auto-bump of the fallback model
 
-            The weekly `check-claude-model` workflow detected a newer Claude Opus model on Anthropic's API.
+            The weekly `check-claude-model` workflow found a newer model of Ivy's tier on the Models API than the fallback written in `api/_lib/ivyModel.js`.
 
             | | |
             |---|---|
-            | Previous pin | `${{ steps.check.outputs.current }}` |
-            | New pin | `${{ steps.check.outputs.latest }}` |
-            | Major version bump? | `${{ steps.check.outputs.is_major_bump }}` |
+            | Fallback now | `${{ steps.check.outputs.current }}` |
+            | Newest listed | `${{ steps.check.outputs.latest }}` |
+            | Major version change? | `${{ steps.check.outputs.is_major_bump }}` |
+            | Why | ${{ steps.check.outputs.reason }} |
+
+            ## What this changes
+
+            Only `IVY_DEFAULT_MODEL`, the model Ivy falls back to when its live model lookup fails. The live lookup already resolves to the newest listed model, so production is most likely running `${{ steps.check.outputs.latest }}` already; this keeps the fallback the same as what normally runs.
 
             ## Review checklist
 
-            - [ ] CI passes (full test suite runs against the new model name - verifies the API still accepts it and tool-use loops still work)
-            - [ ] If `is_major_bump=true`, manually exercise Ivy on `/ivy` against a real workspace. Major version bumps often shift refusal behavior, tool-use compliance, and pricing.
-            - [ ] Check Anthropic's [pricing page](https://www.anthropic.com/pricing) - confirm the new model's cost-per-token doesn't blow the unit economics on our $49/mo plan. Update `ivyDailyRequests` caps in the plans config if it does.
-            - [ ] After merge, the Ivy Pro chip auto-updates because the label is sourced from `IVY_MODEL` (no UI change needed).
+            - [ ] CI passes.
+            - [ ] If the major version changed, try the assistant against a real workspace and run Admin → Assistant checks. Major versions can shift refusals, tool use and pricing.
+            - [ ] Check the new model's price per token against the assistant's daily limits.
 
             ## How this works
 
-            `scripts/check-claude-model.mjs` queries `GET https://api.anthropic.com/v1/models`, filters for `claude-opus-*-*` (the rolling marketing-name aliases, not date-pinned variants), and picks the highest `(major, minor)` tuple. The workflow only opens a PR when it's strictly newer than the value currently in `api/_lib/ivy.js`.
+            `scripts/check-claude-model.mjs` lists models with the SDK and applies the same rule the app applies at run time (`newestTierModel` in `api/_lib/ivyModel.js`). It opens a pull request only when the newest listed model is newer than the fallback, or the fallback is no longer listed.
 
-            To skip this bump, just close the PR without merging - the workflow will re-open it next week if the model is still the latest.
-
-            To pause auto-bumps entirely, disable the workflow in the Actions tab.
+            To skip this bump, close the pull request without merging; the workflow re-opens it next week if nothing changed. To pause the check, disable the workflow in the Actions tab. To hold the assistant on one model regardless, set the `IVY_MODEL` environment variable.
           labels: |
             auto-bump
             ivy

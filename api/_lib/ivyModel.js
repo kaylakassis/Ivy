@@ -6,7 +6,10 @@
 //   2. The newest Sonnet-family model the account can see, from the Models
 //      API (GET /v1/models, sorted by created_at). Cached in memory for six
 //      hours per serverless instance, so the lookup costs nothing per chat.
-//   3. IVY_DEFAULT_MODEL, if the lookup fails or there is no client.
+//   3. IVY_DEFAULT_MODEL, if the lookup fails or there is no client. A
+//      weekly job (.github/workflows/check-claude-model.yml) opens a pull
+//      request when a newer model of the tier exists, so this fallback does
+//      not go stale. Keep the declaration on one line: that job rewrites it.
 //
 // Sonnet is the tier Ivy runs on (owner decision, Oct 2026: the quality is
 // close to Opus for an assistant that reads live data and runs tools, at
@@ -23,6 +26,19 @@ let inflight = null;
 
 const TIER = /^claude-sonnet-\d/;
 
+// The newest model of Ivy's tier in a list from the Models API, or null.
+// One rule, used by the live lookup below and by the weekly check that
+// keeps IVY_DEFAULT_MODEL current (scripts/check-claude-model.mjs), so the
+// two cannot drift apart.
+export function newestTierModel(models) {
+  let best = null;
+  for (const m of models || []) {
+    if (!m || typeof m.id !== 'string' || !TIER.test(m.id)) continue;
+    if (!best || new Date(m.created_at) > new Date(best.created_at)) best = m;
+  }
+  return best;
+}
+
 export async function resolveIvyModel(client) {
   const pinned = (process.env.IVY_MODEL || '').trim();
   if (pinned) return pinned;
@@ -31,12 +47,9 @@ export async function resolveIvyModel(client) {
   if (inflight) return inflight;
   inflight = (async () => {
     try {
-      let best = null;
-      for await (const m of client.models.list({ limit: 100 })) {
-        if (!TIER.test(m.id)) continue;
-        if (!best || new Date(m.created_at) > new Date(best.created_at)) best = m;
-      }
-      const id = best?.id || IVY_DEFAULT_MODEL;
+      const seen = [];
+      for await (const m of client.models.list({ limit: 100 })) seen.push(m);
+      const id = newestTierModel(seen)?.id || IVY_DEFAULT_MODEL;
       cached = { id, at: Date.now() };
       return id;
     } catch (err) {

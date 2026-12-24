@@ -1,146 +1,134 @@
 // scripts/check-claude-model.mjs
 //
-// Polls Anthropic's models API for the highest-versioned Claude Opus
-// model and, if it's newer than the IVY_MODEL constant in
-// api/_lib/ivy.js, rewrites the constant in place. Designed to be run
-// by the GHA in .github/workflows/check-claude-model.yml - that
-// workflow handles opening the PR if this script changes the file.
+// Keeps Ivy's FALLBACK model current.
 //
-// Required env:
-//   ANTHROPIC_API_KEY  (read-only key works fine - only hits GET /v1/models)
+// Ivy does not run on a hard-coded model: api/_lib/ivyModel.js asks the
+// Models API for the newest model of its tier and uses that. The one
+// model id still written in the code is IVY_DEFAULT_MODEL, the fallback
+// used when that lookup fails. This script asks the same question the app
+// asks (same rule: newestTierModel) and, when the answer is newer than the
+// fallback, rewrites that one line. The workflow in
+// .github/workflows/check-claude-model.yml then opens a pull request.
 //
-// Optional env:
-//   GITHUB_OUTPUT      (the workflow appends key=value pairs for downstream
-//                       steps; if unset, the script just prints to stderr)
+// (Until Oct 2026 the model was a constant, IVY_MODEL in api/_lib/ivy.js,
+// and this script bumped it. The constant went away when the lookup became
+// live; the script kept looking for it and failed every week.)
+//
+// Env:
+//   ANTHROPIC_API_KEY  a key that can list models. Without it there is
+//                      nothing to compare against: the script says so with
+//                      a warning and exits 0, so a repository that has not
+//                      set the secret does not get a red run every week.
+//   GITHUB_OUTPUT      set by GitHub Actions; key=value lines are appended
+//                      for the later steps.
+//   IVY_MODEL_FILE     tests only: the file to read and rewrite.
+//
+// Outputs: current, latest, bumped (true/false), is_major_bump, reason.
 //
 // Exit codes:
-//   0 - ran cleanly. Whether the file changed is in GITHUB_OUTPUT's
-//       `bumped` field (true/false). The workflow keys off that.
-//   1 - script error (network down, API rejected key, file shape changed
-//       and the regex couldn't find IVY_MODEL, etc.). The workflow run
-//       fails loudly so the operator sees it.
+//   0  ran cleanly (see `bumped`), or skipped for want of a key.
+//   1  something is wrong and needs a person: the declaration could not be
+//      found, the API refused the key, or no model of the tier is visible.
 import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
+import { newestTierModel } from '../api/_lib/ivyModel.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const IVY_FILE = path.join(here, '..', 'api', '_lib', 'ivy.js');
-// IVY_MODEL is the SINGLE source of truth - UI label, billing log, and
-// the API call all read from it. Only Opus is in scope: Ivy is
-// deliberately on Anthropic's flagship tier; if the team decides to
-// shift to Sonnet/Haiku that's a manual product decision, not an
-// auto-bump candidate.
-const FAMILY = 'opus';
+export const DEFAULT_MODEL_FILE = path.join(here, '..', 'api', '_lib', 'ivyModel.js');
 
-// Pattern of the IVY_MODEL line. Captures the model id so we can compare
-// to whatever Anthropic returns. Tolerates `export const` or plain `const`
-// to survive the previous refactor.
-const MODEL_LINE_RE = /(export\s+)?const\s+IVY_MODEL\s*=\s*['"]([^'"]+)['"]/;
+// The one line this script reads and rewrites.
+const DECLARATION_RE = /^(export\s+const\s+IVY_DEFAULT_MODEL\s*=\s*)(['"])([^'"\n]+)\2/m;
 
-// Matches the rolling "marketing name" form like `claude-opus-4-8`.
-// Deliberately excludes date-pinned variants such as
-// `claude-opus-4-8-20251201` - those are for explicit pinning, not the
-// rolling alias Ivy uses. If Anthropic ever changes the naming scheme,
-// the GHA will fail loudly here and the operator will notice in the
-// scheduled-run failure email.
-const VERSION_RE = new RegExp(`^claude-${FAMILY}-(\\d+)-(\\d+)$`);
+class CheckError extends Error {}
+
+// The fallback model id written in the source, or a CheckError that says
+// what to fix. This is the step that failed silently for weeks.
+export function readFallbackModel(source, file = 'api/_lib/ivyModel.js') {
+  const m = DECLARATION_RE.exec(source || '');
+  if (!m) {
+    throw new CheckError(
+      `Could not find "export const IVY_DEFAULT_MODEL = '...'" in ${file}. `
+      + 'If the fallback model moved or changed shape, update DECLARATION_RE and DEFAULT_MODEL_FILE in scripts/check-claude-model.mjs.',
+    );
+  }
+  return m[3];
+}
+
+// The source with only the model id on that line changed.
+export function writeFallbackModel(source, id) {
+  return source.replace(DECLARATION_RE, (_line, head, quote) => `${head}${quote}${id}${quote}`);
+}
+
+// What to do, given the fallback in the code and what the Models API lists.
+export function decide(currentId, models) {
+  const latest = newestTierModel(models);
+  if (!latest) throw new CheckError('The Models API listed no model of Ivy\'s tier for this key.');
+  if (latest.id === currentId) return { bump: false, latest: latest.id, reason: 'the fallback is already the newest' };
+  const current = (models || []).find((m) => m?.id === currentId);
+  // The fallback is listed and is not older: leave it (never move backwards).
+  if (current && !(new Date(latest.created_at) > new Date(current.created_at))) {
+    return { bump: false, latest: latest.id, reason: 'the fallback is not older than the newest listed' };
+  }
+  const major = (id) => (/^claude-[a-z]+-(\d+)/.exec(id || '') || [])[1] || null;
+  const from = major(currentId), to = major(latest.id);
+  return {
+    bump: true,
+    latest: latest.id,
+    isMajorBump: from && to ? from !== to : 'unknown',
+    reason: current ? 'a newer model of the tier is listed' : 'the fallback is no longer listed for this key',
+  };
+}
 
 function output(key, value) {
   const line = `${key}=${value}`;
-  // Always log so the GHA run log shows what happened.
   console.log(line);
-  if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, line + '\n');
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
+}
+
+async function listModels() {
+  // Loaded here so the parts above can be imported (and tested) without it.
+  const { default: Anthropic } = await import('@anthropic-ai/sdk');
+  const client = new Anthropic();
+  const models = [];
+  try {
+    for await (const m of client.models.list({ limit: 100 })) models.push(m);
+  } catch (err) {
+    throw new CheckError(`The Models API request failed: ${err?.status ? `${err.status} ` : ''}${String(err?.message || err).slice(0, 200)}`);
   }
+  return models;
 }
 
-function die(msg) {
-  console.error('::error::' + msg);
-  process.exit(1);
-}
-
-async function fetchModels() {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) die('ANTHROPIC_API_KEY is not set');
-  const res = await fetch('https://api.anthropic.com/v1/models?limit=1000', {
-    headers: {
-      'x-api-key': key,
-      'anthropic-version': '2023-06-01',
-    },
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    die(`Anthropic /v1/models returned ${res.status}: ${body.slice(0, 200)}`);
-  }
-  const json = await res.json();
-  return Array.isArray(json?.data) ? json.data : [];
-}
-
-function pickLatestOpus(models) {
-  const candidates = [];
-  for (const m of models) {
-    const id = m?.id || '';
-    const match = VERSION_RE.exec(id);
-    if (!match) continue;
-    candidates.push({ id, major: parseInt(match[1], 10), minor: parseInt(match[2], 10) });
-  }
-  if (candidates.length === 0) return null;
-  candidates.sort((a, b) => (b.major - a.major) || (b.minor - a.minor));
-  return candidates[0];
-}
-
-function parseVersion(id) {
-  const m = VERSION_RE.exec(id);
-  if (!m) return null;
-  return { major: parseInt(m[1], 10), minor: parseInt(m[2], 10) };
-}
-
-function compareVersions(a, b) {
-  if (a.major !== b.major) return a.major - b.major;
-  return a.minor - b.minor;
-}
-
-async function main() {
-  const src = readFileSync(IVY_FILE, 'utf8');
-  const m = MODEL_LINE_RE.exec(src);
-  if (!m) die(`Could not find IVY_MODEL declaration in ${IVY_FILE}`);
-  const currentId = m[2];
+export async function main() {
+  const file = process.env.IVY_MODEL_FILE || DEFAULT_MODEL_FILE;
+  const source = readFileSync(file, 'utf8');
+  // Read the declaration first: a script that cannot find it is broken
+  // whether or not a key is set, and should say so.
+  const currentId = readFallbackModel(source, path.relative(process.cwd(), file) || file);
   output('current', currentId);
 
-  const currentVer = parseVersion(currentId);
-  if (!currentVer) {
-    // The current pin uses a shape the script doesn't understand
-    // (date-pinned, alias, future format). Surface it; the operator
-    // can decide whether to update by hand.
+  if (!(process.env.ANTHROPIC_API_KEY || '').trim()) {
+    console.log('::warning::ANTHROPIC_API_KEY is not set for this workflow, so there is nothing to compare the fallback model against. Add it as a repository secret (a key that can list models is enough) to turn this check on.');
     output('bumped', 'false');
-    output('reason', `current IVY_MODEL "${currentId}" doesn't match expected pattern; skipping auto-bump`);
+    output('reason', 'skipped: no API key');
     return;
   }
 
-  const models = await fetchModels();
-  const latest = pickLatestOpus(models);
-  if (!latest) die(`No claude-${FAMILY}-*-* models returned by Anthropic API`);
-  output('latest', latest.id);
+  const verdict = decide(currentId, await listModels());
+  output('latest', verdict.latest);
+  output('reason', verdict.reason);
+  if (!verdict.bump) { output('bumped', 'false'); return; }
 
-  const diff = compareVersions(latest, currentVer);
-  if (diff <= 0) {
-    // Already on the latest (or somehow ahead - unusual but harmless).
-    output('bumped', 'false');
-    return;
-  }
-
-  const isMajorBump = latest.major > currentVer.major;
-  output('is_major_bump', String(isMajorBump));
-
-  // Rewrite the file. We only touch the captured string in the IVY_MODEL
-  // line - everything else (export keyword, surrounding whitespace,
-  // adjacent comments) is preserved exactly so the diff stays one line.
-  const updated = src.replace(MODEL_LINE_RE, (line) =>
-    line.replace(currentId, latest.id),
-  );
-  if (updated === src) die('Rewrite produced no change - refusing to commit a no-op');
-  writeFileSync(IVY_FILE, updated);
+  const updated = writeFallbackModel(source, verdict.latest);
+  if (updated === source) throw new CheckError('The rewrite changed nothing. Refusing to report a bump.');
+  writeFileSync(file, updated);
+  output('is_major_bump', String(verdict.isMajorBump));
   output('bumped', 'true');
 }
 
-main().catch((err) => die(err?.message || String(err)));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error(`::error::${err instanceof CheckError ? err.message : (err?.stack || String(err))}`);
+    process.exit(1);
+  });
+}
