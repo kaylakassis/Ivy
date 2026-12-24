@@ -157,6 +157,38 @@ export async function getDisplayInfo({ workspaceId, settings }) {
 }
 
 // Create an Order via PayPal Orders v2 with PAY_UPON_INVOICE rail off
+// What a PayPal order carries back to us so the payment can be matched.
+//
+// PayPal allows 127 characters in custom_id. The whole metadata object was
+// stringified and cut at 127: for an invoice that JSON is 135 characters
+// (two ids and the invoice number), for a booking deposit over 200, so it
+// was cut mid-string, never parsed again, and the payment was dropped as
+// "no invoice". The client paid and the invoice stayed unpaid.
+//
+// Only invoice_id is ever read back (api/_lib/paypalApply.js): the business
+// comes from the payee merchant id, or from ?ws= on the return address.
+// So that is all that is sent, and it is never cut.
+export function paypalOrderReference(metadata = {}) {
+  const invoiceId = metadata?.invoice_id;
+  const ref = JSON.stringify(invoiceId ? { invoice_id: String(invoiceId) } : (metadata || {}));
+  if (ref.length > 127) throw new Error('PayPal reference is too long to be read back');
+  return ref;
+}
+
+// Read custom_id back. Orders opened before the fix above still carry the
+// cut-off JSON; invoice_id was written first, so it is whole inside it and
+// can still be recovered. Returns {} when there is nothing usable.
+export function parsePaypalReference(customId) {
+  if (!customId || typeof customId !== 'string') return {};
+  try {
+    const v = JSON.parse(customId);
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    const m = customId.match(/"invoice_id"\s*:\s*"([^"\\]{1,100})"/);
+    return m ? { invoice_id: m[1] } : {};
+  }
+}
+
 // and the merchant set as the payee. Returns the approval URL the
 // customer is redirected to. PayPal's hosted approval page renders a
 // PayPal button + Venmo button (US, eligible buyers) + a Pay-with-Card
@@ -180,7 +212,7 @@ export async function createCheckoutSession({
         value: (amountCents / 100).toFixed(2),
       },
       description: (description || 'Charge').slice(0, 127),
-      custom_id: JSON.stringify(metadata).slice(0, 127),
+      custom_id: paypalOrderReference(metadata),
       payee: { merchant_id: fs.paypalMerchantId },
     }],
     application_context: {
@@ -373,8 +405,7 @@ export function parseWebhookEvent(event) {
   if (!event) return null;
   if (event.event_type === 'PAYMENT.CAPTURE.COMPLETED') {
     const r = event.resource || {};
-    let metadata = {};
-    try { if (r.custom_id) metadata = JSON.parse(r.custom_id); } catch { /* ignore */ }
+    const metadata = parsePaypalReference(r.custom_id);
     const amount = r.amount?.value ? Math.round(Number(r.amount.value) * 100) : 0;
     return {
       type:        'checkout.completed',

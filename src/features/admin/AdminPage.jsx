@@ -14,7 +14,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Icons } from '../../components/Icons.jsx';
 import EmptyNote from '../../components/EmptyNote.jsx';
-import { api } from '../../lib/api.js';
+import { api, apiUrl } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { useIntervalWhenVisible } from '../../lib/useIntervalWhenVisible.js';
 import { US_STATE_NAME } from '../../lib/locations.js';
@@ -2454,7 +2454,7 @@ function MarketingTab() {
   const exportCsv = () => {
     const qs = new URLSearchParams({ format: 'csv' });
     if (query) qs.set('q', query);
-    window.location.href = `/api/admin/marketing-list?${qs.toString()}`;
+    window.location.href = apiUrl(`/admin/marketing-list?${qs.toString()}`);
   };
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const date = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '');
@@ -2758,7 +2758,7 @@ function AuditTab() {
 function ExportTab() {
   const get = (kind) => {
     // Direct download - let the browser handle the CSV save dialog.
-    window.location.href = `/api/admin/export?kind=${encodeURIComponent(kind)}`;
+    window.location.href = apiUrl(`/admin/export?kind=${encodeURIComponent(kind)}`);
   };
   return (
     <div className="card" style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -3407,7 +3407,7 @@ function WaitlistTab() {
           <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600, flex: 1 }}>
             Waitlist {data ? `· ${data.total}` : ''}
           </h3>
-          <a className="btn btn-outline" href="/api/admin/waitlist?format=csv" style={{ fontSize: 13 }}>Export CSV</a>
+          <a className="btn btn-outline" href={apiUrl('/admin/waitlist?format=csv')} style={{ fontSize: 13 }}>Export CSV</a>
           <button className="btn btn-outline" disabled={announceBusy} onClick={() => announce(true)} style={{ fontSize: 13 }}>
             Preview announcement
           </button>

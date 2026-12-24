@@ -8,7 +8,7 @@ import ResendVerifyLink from '../../components/ResendVerifyLink.jsx';
 import EmptyNote from '../../components/EmptyNote.jsx';
 import { SkelPageHeader, SkelStatGrid, SkelRowList } from '../../components/Skeleton.jsx';
 import { useInvoices } from './state.js';
-import { api } from '../../lib/api.js';
+import { api, apiUrl } from '../../lib/api.js';
 import { fmtMoney as fmtMoneyShared } from '../../lib/money.js';
 import { fmtDateOnly } from '../../lib/dateOnly.js';
 import { useViewport } from '../../lib/viewport.js';
@@ -31,6 +31,7 @@ import FinancePackages from './Packages.jsx';
 import { usePullRefresh } from '../../lib/pullRefresh.js';
 import { invoiceMoney, invoiceActions } from '../../lib/invoiceRules.js';
 import { askText, showNotice } from '../../lib/confirm.js';
+import { isNative } from '../../lib/platform.js';
 
 const STATUS_META = {
   draft:    { label: 'Draft',    color: 'var(--muted)' },
@@ -103,8 +104,14 @@ export default function Finance() {
       return;
     }
     setExportMenuOpen(false);
+    // The iPhone app cannot save a downloaded file, and sending the app's
+    // own screen to this address would leave it on a blank page.
+    if (isNative()) {
+      showNotice('Exports download as a file, which the app cannot save. Open Ivy in a browser on your computer to download this one.');
+      return;
+    }
     // Cookie auth carries because /api is same-origin.
-    window.location.href = path + (path.includes('?') ? '&' : '?') + 'year=' + y;
+    window.location.href = apiUrl(path + (path.includes('?') ? '&' : '?') + 'year=' + y);
   };
 
   // Archived invoices (settled ones the owner hid) only show under the
@@ -280,32 +287,32 @@ export default function Finance() {
                 <ExportMenuItem
                   label="Year-end income summary"
                   hint="For your accountant"
-                  onClick={() => downloadCSV('/api/finance/tax-export')}
+                  onClick={() => downloadCSV('/finance/tax-export')}
                 />
                 <ExportMenuHeader label="QuickBooks Online"/>
                 <ExportMenuItem
                   label="Sales (invoices)"
                   hint="Import as sales transactions"
-                  onClick={() => downloadCSV('/api/finance/accounting-export?format=quickbooks&type=invoices')}
+                  onClick={() => downloadCSV('/finance/accounting-export?format=quickbooks&type=invoices')}
                 />
                 {hasPastExpenses && (
                   <ExportMenuItem
                     label="Expenses you logged"
                     hint="Expense tracking was retired; these are yours to keep"
-                    onClick={() => downloadCSV('/api/finance/accounting-export?format=quickbooks&type=expenses')}
+                    onClick={() => downloadCSV('/finance/accounting-export?format=quickbooks&type=expenses')}
                   />
                 )}
                 <ExportMenuHeader label="Xero"/>
                 <ExportMenuItem
                   label="Sales (invoices)"
                   hint="Import as sales invoices"
-                  onClick={() => downloadCSV('/api/finance/accounting-export?format=xero&type=invoices')}
+                  onClick={() => downloadCSV('/finance/accounting-export?format=xero&type=invoices')}
                 />
                 {hasPastExpenses && (
                   <ExportMenuItem
                     label="Expenses you logged"
                     hint="Expense tracking was retired; these are yours to keep"
-                    onClick={() => downloadCSV('/api/finance/accounting-export?format=xero&type=expenses')}
+                    onClick={() => downloadCSV('/finance/accounting-export?format=xero&type=expenses')}
                   />
                 )}
               </div>

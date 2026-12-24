@@ -20,6 +20,7 @@ import { invalidateOwnerWorkspace } from './clientPortal.js';
 import { validateAvailability, availabilityFromPreset, validateBookingRules, validateBusinessBasics, AVAILABILITY_PRESETS } from './settingsValidation.js';
 import { sendEmail, emailShell } from './email.js';
 import { WEBSITE_TOOLS, WEBSITE_HANDLERS, WEBSITE_SENSITIVE, describeWebsiteAction, refuseWebsiteAction, websiteCardSwatches } from './ivyWebsiteTools.js';
+import { workspaceStanding } from './workspaceGate.js';
 import { OWNER_TOOLS, OWNER_HANDLERS, OWNER_SENSITIVE, OWNER_READ_ONLY, describeOwnerAction, refuseOwnerAction, EVENT_COLORS, EVENT_COLOR_NAMES } from './ivyOwnerTools.js';
 import {
   APP_TOOLS, APP_HANDLERS, APP_SENSITIVE, APP_READ_ONLY, APP_WRITE_TOOLS, appCallIsRead, appToolNeedsApproval,
@@ -1356,6 +1357,14 @@ function fmtMinAsTime(m) {
 // enough that a stale "send this" from an earlier chat cannot fire later.
 const PENDING_TTL = '15 minutes';
 
+// What the assistant is told (and so tells the owner) when the business
+// cannot be changed right now. Plain sentences: they reach the screen.
+export const STANDING_REFUSAL = {
+  on_hold: 'This account is on hold while it is being reviewed, so nothing was changed. Tell the owner to email hello@joinivy.ai and it will be sorted out.',
+  inactive: 'This business does not have an active plan, so nothing was changed. Looking things up still works. Tell the owner they can start or renew their plan in the app, then ask again.',
+  unverified: 'The plan for this business could not be checked just now, so nothing was changed. Ask the owner to try again in a moment.',
+};
+
 // Runs a tool for the model. Sensitive tools (SENSITIVE_TOOLS, a workflow
 // with outbound actions, a contact-detail change, enabling an outbound
 // automation) are never executed here: the call is recorded in
@@ -1369,6 +1378,16 @@ export async function executeIvyTool(name, args, ctx, opts = {}) {
   // server-side record, never a flag in the arguments.
   const a = { ...(args || {}) };
   delete a.confirm;
+  // A business on a risk hold, or without an active plan, cannot be
+  // changed through the assistant any more than through the app. Looking
+  // things up (and the assistant's own memory) stays open: the chat is
+  // free on purpose. Checked here because this is the one place every
+  // change goes through, whether the model asked or the owner approved a
+  // card, and before a card is shown, so nobody approves what cannot run.
+  if (ivyActionKind(name, a) !== null) {
+    const standing = await workspaceStanding(ctx?.workspaceId);
+    if (!standing.canChange) return { error: STANDING_REFUSAL[standing.reason] || STANDING_REFUSAL.inactive };
+  }
   if (opts.approved !== true && (SENSITIVE_TOOLS.has(name) || await needsArgumentApproval(name, a, ctx))) {
     // Calls that can never be right are refused before a card is shown, so
     // the owner is never asked to approve something that will not run (or

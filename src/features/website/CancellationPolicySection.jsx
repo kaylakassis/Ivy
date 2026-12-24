@@ -7,6 +7,7 @@
 // text (escaped), line breaks kept with pre-wrap.
 import React, { useContext, useEffect, useState } from 'react';
 import { SiteLinkContext } from './SectionRenderer.jsx';
+import { apiUrl } from '../../lib/apiUrl.js';
 
 const container = {
   padding: 'clamp(48px, 9vw, 80px) clamp(20px, 6vw, 64px)',
@@ -21,7 +22,7 @@ function usePolicy(handle) {
   useEffect(() => {
     if (fromSite !== undefined || !handle) return undefined;
     let alive = true;
-    fetch(`/api/cancellation-policy/public?site=${encodeURIComponent(handle)}`, { credentials: 'omit' })
+    fetch(apiUrl(`/cancellation-policy/public?site=${encodeURIComponent(handle)}`), { credentials: 'omit' })
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => { if (alive) setFetched(j?.policy || null); })
       .catch(() => { if (alive) setFetched(null); });

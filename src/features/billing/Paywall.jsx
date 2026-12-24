@@ -25,7 +25,7 @@ import ExitInterviewSheet from '../../components/ExitInterviewSheet.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Icons } from '../../components/Icons.jsx';
-import { api } from '../../lib/api.js';
+import { api, apiUrl } from '../../lib/api.js';
 import { isIos, isNative } from '../../lib/platform.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { getIapOfferings, purchaseIapPackage, restoreIapPurchases, identifyIapUser, redeemIapOfferCode, iapUnavailableReason, iapIdentifyRefusal } from '../../lib/iap.js';
@@ -392,9 +392,7 @@ export default function Paywall({ ctx, onRefresh }) {
   const emailExport = async () => {
     setBusy('export'); setExportNote(null);
     try {
-      const res = await fetch('/api/account/export', { method: 'POST', credentials: 'include' });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+      const j = (await api.post('/account/export')) || {};
       setExportNote(j.attached ? 'Sent. Check your inbox for a .json file with everything in it.' : 'Your export is large, so we emailed you a download link instead.');
     } catch (e) {
       setExportNote(e.message || 'Could not send the export. Please try again.');
@@ -509,7 +507,7 @@ export default function Paywall({ ctx, onRefresh }) {
               Download it before then, or {trialExpired ? 'pick a plan' : 'resubscribe'} to keep everything exactly as it is.
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
                 {!isNative() && (
-                  <a href="/api/account/export" download className="btn btn-ghost" style={{ padding: '5px 10px', fontSize: 12.5, textDecoration: 'none' }}>
+                  <a href={apiUrl('/account/export')} download className="btn btn-ghost" style={{ padding: '5px 10px', fontSize: 12.5, textDecoration: 'none' }}>
                     Download my data
                   </a>
                 )}
@@ -850,11 +848,21 @@ export default function Paywall({ ctx, onRefresh }) {
                     <span aria-hidden="true" style={{ color: 'var(--muted-2)', alignSelf: 'center' }}>·</span>
                   </>
                 )}
-                <a href="/api/account/export" download
-                  className="btn btn-ghost"
-                  style={{ padding: compact ? '2px 6px' : '5px 9px', color: 'var(--muted)', textDecoration: 'none', minHeight: compact ? 34 : undefined }}>
-                  Export my data
-                </a>
+                {isNative() ? (
+                  // The iPhone app cannot save a downloaded file (and a bare
+                  // link points into the app, not at the server): email it.
+                  <button type="button" onClick={emailExport} disabled={busy != null}
+                    className="btn btn-ghost"
+                    style={{ padding: compact ? '2px 6px' : '5px 9px', color: 'var(--muted)', minHeight: compact ? 34 : undefined }}>
+                    {busy === 'export' ? 'Sending…' : 'Email my data'}
+                  </button>
+                ) : (
+                  <a href={apiUrl('/account/export')} download
+                    className="btn btn-ghost"
+                    style={{ padding: compact ? '2px 6px' : '5px 9px', color: 'var(--muted)', textDecoration: 'none', minHeight: compact ? 34 : undefined }}>
+                    Export my data
+                  </a>
+                )}
                 <span aria-hidden="true" style={{ color: 'var(--muted-2)', alignSelf: 'center' }}>·</span>
                 <button onClick={logout} disabled={busy != null}
                   className="btn btn-ghost"
@@ -862,6 +870,10 @@ export default function Paywall({ ctx, onRefresh }) {
                   {busy === 'logout' ? 'Signing out…' : 'Log out'}
                 </button>
               </div>
+              {/* The alert above shows this note when it is on screen. */}
+              {isNative() && exportNote && !sub?.dataDeletionAt && (
+                <div role="status" style={{ fontSize: 12.5, color: 'var(--fg-2)', textAlign: 'center' }}>{exportNote}</div>
+              )}
 
               {/* isClient carve-out: one labeled link to the OTHER
                   business's portal - never a generic /me link. */}

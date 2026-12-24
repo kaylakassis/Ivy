@@ -13,6 +13,7 @@ import { Icons } from '../../components/Icons.jsx';
 import EmptyNote from '../../components/EmptyNote.jsx';
 import { useTweaks } from '../../lib/tweaks.js';
 import { TermsNote } from '../../components/PrivacyNote.jsx';
+import { apiUrl } from '../../lib/apiUrl.js';
 
 export default function ReviewPage() {
   const { token } = useParams();
@@ -34,7 +35,7 @@ export default function ReviewPage() {
 
   useEffect(() => {
     let live = true;
-    fetch('/api/review/' + encodeURIComponent(token), { credentials: 'omit' })
+    fetch(apiUrl('/review/' + encodeURIComponent(token)), { credentials: 'omit' })
       .then(async (res) => {
         if (!res.ok) {
           const j = await res.json().catch(() => ({}));
@@ -53,7 +54,7 @@ export default function ReviewPage() {
     if (!rating) return;
     setSubmitting(true);
     try {
-      const res = await fetch('/api/review/' + encodeURIComponent(token), {
+      const res = await fetch(apiUrl('/review/' + encodeURIComponent(token)), {
         method: 'POST',
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json' },

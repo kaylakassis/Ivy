@@ -135,6 +135,47 @@ export function cleanRecurringInput(body, { partial = false } = {}) {
   return { ok: true, sanitized: out };
 }
 
+// After an owner restores a deleted account: move each of their active
+// schedules on to its next date from today. While the account was deleted
+// nothing ran (api/cron/recurring-invoices.js skips a deleted owner), so
+// next_run_at is in the past. Left there, the daily job would mint one
+// invoice per missed period, back to back, and charge clients' cards for
+// all of them the morning after the restore. Missed periods are skipped,
+// not billed. A schedule due today is left due today.
+// Returns how many schedules were moved.
+export async function skipMissedRecurringPeriods(ownerUserId) {
+  if (!ownerUserId) return 0;
+  const { rows } = await sql`
+    SELECT ri.id, ri.next_run_at, ri.cadence, ri.end_date,
+           (NOW() AT TIME ZONE COALESCE(cs.timezone, 'UTC'))::date::text AS today
+      FROM recurring_invoices ri
+      JOIN workspaces w ON w.id = ri.workspace_id
+      LEFT JOIN calendar_settings cs ON cs.workspace_id = ri.workspace_id
+     WHERE w.owner_id = ${ownerUserId}
+       AND ri.status = 'active'
+       AND ri.next_run_at < (NOW() AT TIME ZONE COALESCE(cs.timezone, 'UTC'))::date
+  `;
+  let moved = 0;
+  for (const r of rows) {
+    const old = toDateString(r.next_run_at);
+    let next = old;
+    for (let i = 0; i < 2000 && next < r.today; i++) next = advanceDate(next, r.cadence);
+    if (next === old) continue;
+    const ended = !!(r.end_date && toDateString(r.end_date) < next);
+    // eslint-disable-next-line no-await-in-loop
+    const upd = await sql`
+      UPDATE recurring_invoices SET
+        next_run_at = ${next}::date,
+        status      = ${ended ? 'ended' : 'active'},
+        updated_at  = NOW()
+      WHERE id = ${r.id} AND status = 'active' AND next_run_at = ${old}::date
+      RETURNING id
+    `;
+    moved += upd.rows.length;
+  }
+  return moved;
+}
+
 // Materializes a single recurring schedule into a real invoice row.
 // Caller is the cron (or a manual "Run now" button). Returns the
 // new invoice row, or null if the schedule is no longer eligible

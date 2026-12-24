@@ -37,7 +37,9 @@ import { browserTimeZone, tzDisplay } from '../../lib/timezones.js';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Icons } from '../../components/Icons.jsx';
 import ResendVerifyLink from '../../components/ResendVerifyLink.jsx';
-import { api } from '../../lib/api.js';
+import { api, apiUrl } from '../../lib/api.js';
+import { isNative } from '../../lib/platform.js';
+import { openInSystemBrowser } from '../../lib/native.js';
 import { useTweaks } from '../../lib/tweaks.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { useUserContext } from '../../lib/userContext.jsx';
@@ -56,6 +58,7 @@ import {
 
 import { labelled } from '../../lib/labelled.js';
 import NotABusiness from '../../components/NotABusiness.jsx';
+import Paywall from '../billing/Paywall.jsx';
 // OTHER / OUTSIDE_US sentinels, validation and the save payload for the
 // About step live in aboutFields.jsx (shared with the dashboard prompt).
 
@@ -148,7 +151,27 @@ function isServerTrouble(e) {
   return !st || st >= 500;
 }
 
+// Setup is free to use for a limited time (the server's setup grace
+// period). When that time is over and the wizard was never finished, every
+// save the wizard makes would be refused, so the owner gets the paywall
+// here instead of steps that cannot save. Once a plan or trial is running
+// the wizard comes back where they left off. On a risk hold the wizard
+// stays (subscribing would not unlock anything; the app shell says so).
 export default function OnboardingPage() {
+  const { ctx, refresh } = useUserContext();
+  const walled = !!(ctx?.isOwner && ctx?.owns?.setupGraceEnded
+    && !ctx?.subscription?.isActive && !ctx?.subscription?.onHold);
+  // Same body class the app shell sets: locks the page behind the wall.
+  useEffect(() => {
+    if (!walled) return undefined;
+    document.body.classList.add('app-walled');
+    return () => document.body.classList.remove('app-walled');
+  }, [walled]);
+  if (walled) return <Paywall ctx={ctx} onRefresh={refresh}/>;
+  return <OnboardingWizard/>;
+}
+
+function OnboardingWizard() {
   const [tweaks] = useTweaks();
   const { user } = useAuth();
   const { ctx } = useUserContext();
@@ -1299,6 +1322,34 @@ function AvailabilityStep({ availability, setAvailability }) {
 }
 
 // Compact pill-shaped quick-set button.
+// iPhone app: start the card processor connection. The server hands back
+// the address (it needs the app's sign-in to do so), then the phone's
+// browser opens it.
+function ConnectFromPhoneButton() {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const go = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const r = await api.get('/finance/stripe-oauth-init?mode=json&from=app');
+      if (!r?.url) throw new Error('No connection link came back');
+      openInSystemBrowser(r.url);
+    } catch (e) {
+      setErr(e.message || 'Could not start the connection. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button type="button" className="btn btn-primary" onClick={go} disabled={busy} style={{ alignSelf: 'flex-start' }}>
+        <Icons.Spark size={13} sw={1.8}/> {busy ? 'Opening…' : 'Connect Stripe'}
+      </button>
+      {err && <div role="alert" style={{ fontSize: 12.5, color: 'var(--danger)' }}>{err}</div>}
+    </>
+  );
+}
+
 function PresetChip({ label, onClick, tone = 'normal' }) {
   return (
     <button onClick={onClick} type="button" style={{
@@ -1375,10 +1426,18 @@ function PaymentsStep({ stripeStatus }) {
             <div style={{ fontSize: 14 }}>
               Stripe handles the cards. Connect once - funds settle to your own bank account.
             </div>
-            <a href="/api/finance/stripe-oauth-init?from=onboarding" className="btn btn-primary"
-              style={{ alignSelf: 'flex-start' }}>
-              <Icons.Spark size={13} sw={1.8}/> Connect Stripe
-            </a>
+            {isNative() ? (
+              // Phone: a bare /api link points into the app bundle and could
+              // not carry the app's sign-in anyway. Ask the server for the
+              // connection address, then open it in the browser (the same
+              // way Money > Payment settings does it).
+              <ConnectFromPhoneButton/>
+            ) : (
+              <a href={apiUrl('/finance/stripe-oauth-init?from=onboarding')} className="btn btn-primary"
+                style={{ alignSelf: 'flex-start' }}>
+                <Icons.Spark size={13} sw={1.8}/> Connect Stripe
+              </a>
+            )}
             <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
               Takes ~3 minutes. We never see your bank info - it goes direct to Stripe.
             </div>

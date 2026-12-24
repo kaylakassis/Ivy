@@ -15,6 +15,8 @@
 // two tabs cannot run it twice.
 import { sql } from '../_lib/db.js';
 import { requireUser, ensureWorkspace } from '../_lib/auth.js';
+import { workspaceStanding, ON_HOLD_PAYLOAD } from '../_lib/workspaceGate.js';
+import { ivyActionKind } from '../_lib/ivyTools.js';
 import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { executePendingAction } from '../_lib/ivyApproval.js';
@@ -56,6 +58,25 @@ export default async function handler(req, res) {
     }
 
     if (row.executed_at) return conflict(res, 'This action has already run.');
+    // Approving runs the action. A business on a risk hold or without an
+    // active plan cannot be changed (the gate the assistant's endpoints skip
+    // is where that is normally checked). Refused before the card is
+    // claimed, so it is still there if the plan is renewed in time.
+    // Skipping a card (DELETE, above) changes nothing and stays open, and so
+    // does a card that only saves to the assistant's own memory, which a
+    // lapsed owner may still use (a hold stops that too).
+    const standing = await workspaceStanding(workspaceId);
+    const changesBusiness = ivyActionKind(row.tool, row.args) !== null;
+    if (standing.onHold || (changesBusiness && !standing.canChange)) {
+      res.status(402).json(standing.onHold ? ON_HOLD_PAYLOAD : {
+        error: 'subscription-required',
+        status: 'inactive',
+        message: standing.reason === 'unverified'
+          ? 'We could not verify your subscription right now. Please retry in a moment.'
+          : 'Your plan is not active, so this was not done. Start or renew your plan, then approve it again.',
+      });
+      return;
+    }
     if (new Date(row.expires_at).getTime() <= Date.now()) return conflict(res, 'This approval has expired. Ask Ivy again if you still want it.');
 
     // Claim-and-run is shared with the legacy path (api/_lib/ivyApproval.js):

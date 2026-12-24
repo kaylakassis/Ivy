@@ -736,8 +736,16 @@ export async function chargeInvoiceAutopay({ workspaceId, invoiceId, retry = fal
   if (!['draft', 'sent', 'overdue'].includes(inv.status) || inv.archived_at) return { outcome: 'not_open' };
   // A business on a risk hold never charges anyone (api/_lib/riskHold.js).
   // Left exactly as it is, so it runs normally if the hold is lifted.
-  const heldR = await sql`SELECT risk_hold_at FROM workspaces WHERE id = ${workspaceId}`;
-  if (heldR.rows[0]?.risk_hold_at) return { outcome: 'on_hold' };
+  // The same goes for a business whose owner has deleted their account
+  // (restorable for 30 days) or whose data has been purged: nobody is there
+  // to answer for the charge. Checked here, not only in the daily job,
+  // because retries and the recovery sweep reach a card through this too.
+  const heldR = await sql`
+    SELECT w.risk_hold_at, w.data_purged_at, u.id AS owner_id, u.deleted_at AS owner_deleted_at
+      FROM workspaces w LEFT JOIN users u ON u.id = w.owner_id
+     WHERE w.id = ${workspaceId}`;
+  const biz = heldR.rows[0];
+  if (!biz || biz.risk_hold_at || biz.data_purged_at || !biz.owner_id || biz.owner_deleted_at) return { outcome: 'on_hold' };
 
   const agR = await sql`
     SELECT * FROM autopay_agreements

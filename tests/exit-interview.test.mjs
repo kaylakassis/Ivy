@@ -234,7 +234,7 @@ async function main() {
   assert(listIn(form, 'export const TRIAL_REASONS', 'export const reasonsFor') === same(lib.TRIAL_REASONS), 'and the same for the trial question');
   assert(!/[–—]| - /.test(JSON.stringify(lib.EXIT_REASONS) + sheet.replace(/\/\/.*$/gm, '')), 'no dashes in the wording');
   const acct = read('src/features/account/AccountPage.jsx');
-  assert(/data-delete-why/.test(acct) && /api\.post\('\/me\/exit-interview', \{ source: 'delete'/.test(acct) && /\.catch\(\(\) => \{\}\);\s*\}\s*const res = await fetch\('\/api\/account\/delete'/.test(acct), 'the delete screen asks (optional), and a failure to save the answer never blocks the delete');
+  assert(/data-delete-why/.test(acct) && /api\.post\('\/me\/exit-interview', \{ source: 'delete'/.test(acct) && /\.catch\(\(\) => \{\}\);\s*\}\s*(?:\/\/[^\n]*\s*)*await api\.post\('\/account\/delete'/.test(acct), 'the delete screen asks (optional), and a failure to save the answer never blocks the delete');
   assert(/path="\/exit\/:token"\s+element=\{<ExitPage \/>\}/.test(read('src/App.jsx')) && (read('public/robots.txt').match(/Disallow: \/exit\//g) || []).length >= 2, 'the email link has its own page, kept out of search engines');
   assert(/tab === 'exits'\s+&& <ExitAnswersTab\/>/.test(read('src/features/admin/AdminPage.jsx')), 'Admin has an Exit answers tab');
 }

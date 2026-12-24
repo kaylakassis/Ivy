@@ -89,14 +89,28 @@ export default async function handler(req, res) {
       return twiml(res); // no state change - carrier/Twilio sends the HELP reply
     }
 
-    // Find the matching client + their most recently active thread.
+    // Find whose conversation this reply belongs to.
+    //
+    // Every business texts from the same shared numbers, and the same
+    // person can be a client of more than one business. A reply is an
+    // answer to the last text that person received, so it goes to the
+    // business that texted this number most recently (sms_outbound_log,
+    // written by sendClientSms). It used to go to whichever business had
+    // the most recent conversation of any kind, including email and in-app
+    // messages, so a client answering the salon's reminder could land in
+    // the trainer's inbox.
+    //
+    // When no business has a recorded text to this number (texts sent
+    // before this record existed), the old rule still applies, so no reply
+    // is dropped.
     const { rows } = await sql`
       SELECT c.id AS client_id, c.workspace_id, t.id AS thread_id
         FROM clients c
         LEFT JOIN message_threads t ON t.client_id = c.id AND t.workspace_id = c.workspace_id
+        LEFT JOIN sms_outbound_log o ON o.workspace_id = c.workspace_id AND o.phone_last10 = ${last10}
        WHERE c.phone IS NOT NULL
          AND right(regexp_replace(c.phone, '\\D', '', 'g'), 10) = ${last10}
-       ORDER BY t.last_message_at DESC NULLS LAST
+       ORDER BY o.last_sent_at DESC NULLS LAST, t.last_message_at DESC NULLS LAST, c.created_at ASC, c.id ASC
        LIMIT 1
     `;
     const match = rows[0];

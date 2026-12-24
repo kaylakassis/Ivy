@@ -21,15 +21,16 @@
 //     src/lib/nativeAuth.js) and `X-Client-Platform: ios` so the server
 //     knows to look at the header instead of the cookie.
 import { isNative, getPlatform } from './platform.js';
+import { API_BASE, apiUrl } from './apiUrl.js';
 import { getNativeAuthToken, primeNativeAuth } from './nativeAuth.js';
 import { isOffline, noteNetworkFailure, noteNetworkSuccess, noteOfflineRequest, OFFLINE_MESSAGE } from './offline.js';
 
 const RETRY_METHODS = new Set(['GET']);
 
 // Empty on web (relative `/api/…` is same-origin), absolute on native
-// builds. Vite inlines this at build time - at runtime it's a constant
-// string per bundle.
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+// builds: see src/lib/apiUrl.js, which also exports apiUrl() for the few
+// callers that must build a server address themselves.
+export { apiUrl };
 
 // Helper mode (api/_lib/helpers.js): while the helper shell is mounted
 // every request names the business the helper is acting on. The server

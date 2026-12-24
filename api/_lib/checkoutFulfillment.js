@@ -81,11 +81,18 @@ export async function issueGiftCardFromSession({ workspaceId, session }) {
     RETURNING *
   `;
   // Email the recipient with the raw code. We never store it -
-  // this is the only moment it's available.
+  // this is the only moment it's available, so it MUST reach a person
+  // before this function reports success: a card whose code nobody holds
+  // is money taken for nothing, and nothing can show the code again.
+  //   1. the recipient (the normal case)
+  //   2. if that email cannot be sent, the buyer, with a note to pass it on
+  //   3. if neither can be sent, the card is taken back and this throws, so
+  //      the payment provider's retry issues a fresh code and tries again
+  let codeWentTo = null;
   try {
     if (recipEmail) {
       const branding = await fetchBranding(workspaceId);
-      await sendEmail({
+      const sent = await sendEmail({
         to: recipEmail,
         subject: `You got a gift card from ${senderName || branding.businessName || 'a friend'}`,
         replyTo: branding.replyTo,
@@ -105,16 +112,34 @@ export async function issueGiftCardFromSession({ workspaceId, session }) {
           branding,
         }),
       });
+      // sendEmail refuses some addresses without throwing (a deleted
+      // account's address): that is not a delivery.
+      if (sent?.skipped) throw new Error(`not sent (${sent.skipped})`);
+      codeWentTo = 'recipient';
     }
   } catch (mailErr) {
     // eslint-disable-next-line no-console
     console.error('[fulfillment] gift card email failed:', mailErr.message);
   }
+  if (!codeWentTo && senderEmail) {
+    try {
+      await sendGiftCardCodeToBuyer({ workspaceId, senderName, senderEmail, recipName, recipEmail, amountCents, rawCode });
+      codeWentTo = 'buyer';
+    } catch (mailErr) {
+      // eslint-disable-next-line no-console
+      console.error('[fulfillment] gift card code to buyer failed:', mailErr.message);
+    }
+  }
+  if (!codeWentTo) {
+    await sql`DELETE FROM gift_cards WHERE id = ${ins.rows[0].id} AND workspace_id = ${workspaceId}`;
+    throw new Error('Gift card code could not be emailed to the recipient or the buyer; the card was not issued and will be retried');
+  }
   // The buyer gets a receipt (the code itself only ever goes to the
   // recipient). Skipped when the buyer is also the recipient - that one
-  // email already shows the amount. Once per purchase: this runs only on
-  // the INSERT that issued the card.
-  if (senderEmail && String(senderEmail).toLowerCase() !== String(recipEmail || '').toLowerCase()) {
+  // email already shows the amount - and when the buyer was just sent the
+  // code itself, which is their receipt. Once per purchase: this runs only
+  // on the INSERT that issued the card.
+  if (codeWentTo === 'recipient' && senderEmail && String(senderEmail).toLowerCase() !== String(recipEmail || '').toLowerCase()) {
     try {
       await sendGiftCardBuyerReceipt({ workspaceId, senderName, senderEmail, recipName, recipEmail, amountCents });
     } catch (mailErr) {
@@ -133,6 +158,35 @@ export async function issueGiftCardFromSession({ workspaceId, session }) {
     },
   });
   return { marked: 'gift-card-issued' };
+}
+
+// The recipient's email could not be sent (a mistyped address, a full
+// inbox, the mail service refusing it). The buyer paid, so the buyer gets
+// the code and is asked to pass it on. Sent directly, not through the
+// client's email preferences: this is the thing they bought.
+async function sendGiftCardCodeToBuyer({ workspaceId, senderName, senderEmail, recipName, recipEmail, amountCents, rawCode }) {
+  const branding = await fetchBranding(workspaceId);
+  const business = branding.businessName || 'the business';
+  const who = recipName || recipEmail || 'the recipient';
+  const sent = await sendEmail({
+    to: senderEmail,
+    subject: `Your gift card for ${who}: here is the code`,
+    replyTo: branding.replyTo,
+    html: emailShell({
+      heading: 'Your gift card code',
+      branding,
+      body: `<p>Hi ${escapeHtml((senderName || '').split(/\s+/)[0] || 'there')},</p>
+        <p>Your payment of <strong>${fmtMoney(amountCents / 100)}</strong> to <strong>${escapeHtml(business)}</strong> went through.</p>
+        <p>We could not deliver the gift card email to ${escapeHtml(who)}${recipEmail ? ` (${escapeHtml(recipEmail)})` : ''}, so here is the code for you to pass on.</p>
+        <p style="font-size:13px;color:#85827B;margin-top:18px;">Gift card code:</p>
+        <div style="font-family:ui-monospace,monospace;font-size:18px;font-weight:600;letter-spacing:0.04em;padding:10px 14px;background:#F6F5F1;border:1px solid #E8E4DC;border-radius:8px;display:inline-block;">${escapeHtml(rawCode)}</div>
+        <p style="font-size:13px;color:#85827B;margin-top:18px;">Card balance: <strong>${fmtMoney(amountCents / 100)}</strong></p>
+        <p>${escapeHtml(who)} can apply it when booking with ${escapeHtml(business)}. Keep this email: the code is shown only here.</p>
+        <p>This email is also your receipt.</p>`,
+      footer: `Questions about this purchase? Reply to this email to reach ${escapeHtml(business)}.`,
+    }),
+  });
+  if (sent?.skipped) throw new Error(`not sent (${sent.skipped})`);
 }
 
 async function sendGiftCardBuyerReceipt({ workspaceId, senderName, senderEmail, recipName, recipEmail, amountCents }) {

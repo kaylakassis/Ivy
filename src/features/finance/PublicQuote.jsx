@@ -9,6 +9,7 @@ import { useTweaks } from '../../lib/tweaks.js';
 import { useViewport } from '../../lib/viewport.js';
 import { fmtDateOnly } from '../../lib/dateOnly.js';
 import { TermsNote } from '../../components/PrivacyNote.jsx';
+import { apiUrl } from '../../lib/apiUrl.js';
 
 function fmtMoney(n) {
   return '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -34,7 +35,7 @@ export default function PublicQuote() {
 
   useEffect(() => {
     let live = true;
-    fetch('/api/quote-view/' + encodeURIComponent(token), { credentials: 'omit' })
+    fetch(apiUrl('/quote-view/' + encodeURIComponent(token)), { credentials: 'omit' })
       .then(async (res) => {
         if (!res.ok) {
           const j = await res.json().catch(() => ({}));
@@ -59,7 +60,7 @@ export default function PublicQuote() {
   const submit = async (action, reason, selections) => {
     setSubmitting(true); setSubmitErr(null);
     try {
-      const res = await fetch('/api/quote-view/' + encodeURIComponent(token), {
+      const res = await fetch(apiUrl('/quote-view/' + encodeURIComponent(token)), {
         method: 'POST',
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json' },

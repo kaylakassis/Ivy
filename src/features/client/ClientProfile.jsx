@@ -16,7 +16,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Icons } from '../../components/Icons.jsx';
 import { SkelLine, SkelBlock } from '../../components/Skeleton.jsx';
-import { api } from '../../lib/api.js';
+import { api, apiUrl } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { isNative } from '../../lib/platform.js';
 import { uploadUserFile } from '../../lib/blobUpload.js';
@@ -448,7 +448,7 @@ function MyDataCard({ email, canDelete }) {
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
           {!native && (
-            <a href="/api/me/export" download className="btn btn-outline" style={{ ...actionBtn, textDecoration: 'none' }}>
+            <a href={apiUrl('/me/export')} download className="btn btn-outline" style={{ ...actionBtn, textDecoration: 'none' }}>
               <Icons.ArrowDown size={14} sw={1.8}/> Download my data
             </a>
           )}
