@@ -14,19 +14,30 @@
 // succeeds, the login flow is NOT gated by 2FA - so a user who
 // abandons the setup midway isn't locked out.
 //
-// Re-enrolling (calling this again on an already-enrolled account)
-// rotates both the secret + backup codes. Useful for "I think someone
-// saw my codes" recovery without going through a password reset.
+// Starting a setup never touches what sign-in uses today. The new secret
+// and backup codes are kept as PENDING (users.totp_pending_*) and only
+// replace the live ones when a code from the new setup is accepted. This
+// endpoint used to overwrite the live secret and backup codes and clear
+// enrolled_at at once: anyone holding a signed-in session (a stolen
+// cookie) could switch 2-step off with one request, no password and no
+// alert, then bind their own authenticator and lock the owner out.
+//
+// When 2-step is already on (authenticator app or email codes; the backup
+// codes are shared between them), starting a new setup also needs the
+// current password, the same as turning it off (disable.js):
+//   body: { password }
 import { sql } from '../../_lib/db.js';
-import { requireUser, invalidateUserCache, refuseImpersonated } from '../../_lib/auth.js';
+import { requireUser, verifyPassword, refuseImpersonated } from '../../_lib/auth.js';
 import { requireSameOrigin } from '../../_lib/security.js';
+import { readBody } from '../../_lib/body.js';
+import { enforce } from '../../_lib/rate-limit.js';
 import { encrypt } from '../../_lib/secrets.js';
 import {
   generateSecret, base32Encode, otpauthUrl,
   generateBackupCodes, hashBackupCode,
 } from '../../_lib/totp.js';
 import { recordAudit } from '../../_lib/audit.js';
-import { badRequest, methodNotAllowed, ok, serverError } from '../../_lib/json.js';
+import { badRequest, methodNotAllowed, ok, serverError, unauthorized } from '../../_lib/json.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
@@ -43,6 +54,38 @@ export default async function handler(req, res) {
       return badRequest(res, 'Confirm your email address first, using the link we emailed you. Then come back and turn this on.');
     }
 
+    // 2-step already on: confirm the password before preparing a
+    // replacement. A signed-in session alone is not enough.
+    const { rows } = await sql`
+      SELECT password_hash, totp_enrolled_at, mfa_email_enabled_at FROM users WHERE id = ${user.id}
+    `;
+    const current = rows[0] || {};
+    const alreadyOn = !!(current.totp_enrolled_at || current.mfa_email_enabled_at);
+    if (alreadyOn) {
+      // Five tries per 15 minutes per account, so this cannot be used to
+      // guess the password. (Five a minute was 7,200 guesses a day.)
+      const blocked = await enforce(req, res, [
+        { key: `totp:enroll:${user.id}`, max: 5, windowSeconds: 15 * 60 },
+      ]);
+      if (blocked) return;
+      const body = await readBody(req).catch(() => ({}));
+      const password = String(body?.password || '');
+      if (!password) {
+        return res.status(400).json({
+          error: 'Enter your password to change 2-step verification.',
+          code: 'password_required',
+        });
+      }
+      if (!current.password_hash || !(await verifyPassword(password, current.password_hash))) {
+        recordAudit(req, {
+          actor: user, targetUserId: user.id,
+          action: 'totp.enroll.failed',
+          meta: { reason: 'wrong_password' },
+        });
+        return unauthorized(res, 'Wrong password.');
+      }
+    }
+
     // Generate fresh secret + backup codes. The secret is what the
     // authenticator app stores; backup codes are emergency-only
     // single-use recovery for "lost my phone".
@@ -56,16 +99,15 @@ export default async function handler(req, res) {
     // on the verify path + every login.
     const secretEncrypted = encrypt(secretBase32);
 
-    // Save with enrolled_at = NULL (pending). Login gate stays off
-    // until verify confirms the user can read codes from their app.
-    // We overwrite any existing pending secret so a half-done prior
-    // enrollment doesn't leak through.
+    // Saved as PENDING only. The live secret, the live backup codes and
+    // enrolled_at are not touched here: sign-in keeps working exactly as
+    // it did until verify.js accepts a code from this new setup. A newer
+    // pending setup replaces an older one.
     await sql`
       UPDATE users SET
-        totp_secret_encrypted    = ${secretEncrypted},
-        totp_backup_codes_hashed = ${JSON.stringify(hashedCodes)}::jsonb,
-        totp_enrolled_at         = NULL,
-        updated_at               = NOW()
+        totp_pending_secret_encrypted    = ${secretEncrypted},
+        totp_pending_backup_codes_hashed = ${JSON.stringify(hashedCodes)}::jsonb,
+        updated_at                       = NOW()
        WHERE id = ${user.id}
     `;
 
@@ -74,10 +116,8 @@ export default async function handler(req, res) {
     recordAudit(req, {
       actor: user, targetUserId: user.id,
       action: 'totp.enroll.initiated',
-      meta: { backup_code_count: backupCodes.length },
+      meta: { backup_code_count: backupCodes.length, replacing: alreadyOn },
     });
-
-    invalidateUserCache(user.id); // /auth/me shows the new 2FA state at once
 
     return ok(res, {
       // Display label for the authenticator app - shows up under

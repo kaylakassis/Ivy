@@ -12,7 +12,8 @@
 //                      /auth/totp/disable turns it off with the password.
 //
 // Sign-in is never changed until a code has been confirmed, and turning
-// anything off needs the current password, so a stolen session can't.
+// anything off needs the current password, so a stolen session can't. So
+// does adding an app while email codes are on (it replaces the backup codes).
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { api } from '../../lib/api.js';
@@ -108,12 +109,19 @@ export default function TwoFactor({ bare = false }) {
   };
 
   // ── Authenticator app ──
-  const startApp = async () => {
+  // With 2-step already on (email codes), adding an app replaces the backup
+  // codes, so the server asks for the password first, the same as turning
+  // a method off. Nothing about sign-in changes until the app's code is
+  // accepted.
+  const startApp = async (e) => {
+    e?.preventDefault?.();
+    if (anyOn && mode !== 'app-password') { open('app-password'); return; }
     setErr(''); setDone(''); setBusy(true);
     try {
-      const r = await api.post('/auth/totp/enroll', {});
+      const r = await api.post('/auth/totp/enroll', anyOn ? { password } : {});
+      setPassword('');
       setSetup(r); setMode('app-setup');
-    } catch (e) { setErr(e.message || 'Could not start setup.'); }
+    } catch (e2) { setErr(e2.message || 'Could not start setup.'); }
     finally { setBusy(false); }
   };
 
@@ -252,6 +260,16 @@ export default function TwoFactor({ bare = false }) {
         </form>
       )}
 
+      {mode === 'app-password' && (
+        <form onSubmit={startApp} style={panelS}>
+          <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+            Confirm your password to add an authenticator app. Sign-in is not changed until the app's code is accepted.
+          </div>
+          <PasswordRow password={password} setPassword={setPassword} busy={busy} onCancel={reset} label="Continue"/>
+          {err && <div style={errS}>{err}</div>}
+        </form>
+      )}
+
       {mode === 'app-setup' && setup && (
         <form onSubmit={verifyApp} style={{ ...panelS, gap: 16 }}>
           <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'flex-start' }}>
@@ -332,13 +350,13 @@ function BackupCodes({ codes }) {
   );
 }
 
-function PasswordRow({ password, setPassword, busy, onCancel }) {
+function PasswordRow({ password, setPassword, busy, onCancel, label = 'Turn off' }) {
   return (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
       <input className="input" type="password" autoComplete="current-password" value={password}
         onChange={(e) => setPassword(e.target.value)} placeholder="Current password" aria-label="Current password"
         style={{ width: 220, maxWidth: '100%', fontSize: 16 }} required autoFocus/>
-      <button type="submit" className="btn btn-primary" disabled={busy || !password}>{busy ? '…' : 'Turn off'}</button>
+      <button type="submit" className="btn btn-primary" disabled={busy || !password}>{busy ? '…' : label}</button>
       <button type="button" className="btn btn-outline" onClick={onCancel} disabled={busy}>Cancel</button>
     </div>
   );

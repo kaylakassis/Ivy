@@ -132,10 +132,31 @@ async function main() {
   const admin = await mkUser('admin', 'super_admin');
   _setLimitsForTests({ readsFlagHour: 5, readsSlowHour: 10, readsSlowPerMinute: 1 });
   assert(await walk(admin, 40) === 0 && await readsOf(`u:${admin.id}`) === 0 && !(await flagOf(`u:${admin.id}`)), 'an operator is never counted or slowed');
+  // An operator "viewing as" a user is known by the session's signed
+  // `imp` claim. A cookie named ivy_admin_session proves nothing: anyone
+  // can add one to their own requests.
   const c = await mkUser('c');
-  for (let i = 0; i < 40; i++) await watchRead(get(`/api/clients?cursor=${i}`, { cookie: 'ivy_session=x; ivy_admin_session=y' }), c);
+  for (let i = 0; i < 40; i++) await watchRead(get(`/api/clients?cursor=${i}`), c, { viewingAs: true });
   await _settleForTests();
   assert(await readsOf(`u:${c.id}`) === 0, 'an operator viewing as a user does not count against that user');
+  const viewCookie = `ivy_session=${signSession(c.id, { imp: admin.id })}`;
+  let through = 0;
+  for (let i = 100; i < 140; i++) { if (await requireUser(get(`/api/clients?cursor=${i}`, { cookie: viewCookie }), mkRes())) through++; }
+  await _settleForTests();
+  assert(through === 40 && await readsOf(`u:${c.id}`) === 0 && !(await flagOf(`u:${c.id}`)), 'through the front door too: a real "viewing as" session is never counted or slowed');
+  const d = await mkUser('d');
+  for (let i = 0; i < 40; i++) await watchRead(get(`/api/clients?cursor=${i}`, { cookie: 'ivy_session=x; ivy_admin_session=y' }), d);
+  await _settleForTests();
+  assert(await readsOf(`u:${d.id}`) > 0 && !!(await flagOf(`u:${d.id}`)), 'adding a cookie named ivy_admin_session does not switch the watch off');
+  const e2 = await mkUser('e');
+  const forged = `ivy_session=${signSession(e2.id)}; ivy_admin_session=${signSession(admin.id)}`;
+  const forgedCodes = [];
+  for (let i = 0; i < 40; i++) { const rs = mkRes(); forgedCodes.push((await requireUser(get(`/api/clients?cursor=${i}`, { cookie: forged }), rs)) ? 'ok' : rs.statusCode); await _settleForTests(); }
+  assert(await readsOf(`u:${e2.id}`) > 0 && forgedCodes.includes(429), `and an account that sends one with every request is still counted and slowed (${forgedCodes.filter((x) => x === 429).length} of 40 refused)`);
+  const tampered = signSession(e2.id).split('.');
+  tampered[1] = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(tampered[1], 'base64url').toString()), imp: admin.id })).toString('base64url');
+  const rsT = mkRes();
+  assert(!(await requireUser(get('/api/clients?cursor=tampered', { cookie: `ivy_session=${tampered.join('.')}` }), rsT)) && rsT.statusCode === 401, 'the claim cannot be written into a session by hand (the signature no longer matches)');
   assert(!(await watchRead(null, null)).limited && !(await watchRead({ method: 'GET' }, {})).limited, 'a malformed call lets the request through');
 
   console.log('\n[4] Admin');
@@ -228,7 +249,9 @@ async function main() {
 
   console.log('\n[7] wiring');
   const auth = readFileSync(new URL('../api/_lib/auth.js', import.meta.url), 'utf8');
-  assert(/if \(refuseIfSlowed\(res, await watchRead\(req, row\)\)\) return null;/.test(auth), 'every signed-in request passes the watch');
+  assert(/if \(refuseIfSlowed\(res, await watchRead\(req, row, \{ viewingAs: !!session\.imp \}\)\)\) return null;/.test(auth), 'every signed-in request passes the watch, and "viewing as" comes from the signed session');
+  const watch = readFileSync(new URL('../api/_lib/activityWatch.js', import.meta.url), 'utf8');
+  assert(!/headers\?*\.cookie/.test(watch) && !/ivy_admin_session=/.test(watch.replace(/\/\/.*$/gm, '')), 'the watch itself never reads cookies');
   const guarded = ['api/calendar/public/[slug].js', 'api/website/public/[handle].js', 'api/site/[handle]/index.js', 'api/site/[handle]/[slug].js',
     'api/site/[handle]/products.js', 'api/shop/[slug]/index.js', 'api/shop/[slug]/data.js', 'api/businesses/[slug]/index.js'];
   const missing = guarded.filter((p) => !/guardVisit\(req, res,/.test(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')));

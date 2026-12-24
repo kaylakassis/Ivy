@@ -56,7 +56,7 @@ async function loadUser(userId) {
 // returns the wire-shape { subject, html, preheader }. Used by both the
 // real notify path AND the admin preview endpoint, so the preview an
 // operator sees is byte-for-byte what real users get.
-export function renderSecurityAlert({ kind, firstName: fnRaw, device, ip, when, enabled, supportEmail, method, stillOn }) {
+export function renderSecurityAlert({ kind, firstName: fnRaw, device, ip, when, enabled, supportEmail, method, stillOn, replaced }) {
   const fn = escapeHtml(fnRaw || 'there');
   const supportAddr = supportEmail || process.env.EMAIL_REPLY_TO || 'hello@joinivy.ai';
 
@@ -82,6 +82,13 @@ export function renderSecurityAlert({ kind, firstName: fnRaw, device, ip, when, 
     preheader = 'Sign-in still asks for a code.';
     heading = 'A 2-step verification method was removed';
     intro = `${label} ${method === 'email' ? 'were' : 'was'} removed from 2-step verification on your Ivy account. Sign-in still asks for a code from your other method.`;
+    decided = `<p>If you didn't make this change, secure your account right away.</p>`;
+  } else if (kind === 'two_factor' && enabled && replaced) {
+    // The account already had an authenticator app; a new one took its place.
+    subject = 'Your authenticator app was replaced';
+    preheader = 'Sign-in now asks for a code from the new app.';
+    heading = 'Your authenticator app was replaced';
+    intro = 'A new authenticator app was set up for 2-step verification on your Ivy account. Codes from the app you used before no longer work, and neither do your old backup codes.';
     decided = `<p>If you didn't make this change, secure your account right away.</p>`;
   } else if (kind === 'two_factor') {
     subject = enabled ? 'Two-factor authentication is on' : 'Two-factor authentication was turned off';
@@ -118,7 +125,7 @@ export function renderSecurityAlert({ kind, firstName: fnRaw, device, ip, when, 
   return { subject, html, preheader };
 }
 
-async function sendSecurityAlert({ userId, kind, ip, userAgent, enabled, method, stillOn }) {
+async function sendSecurityAlert({ userId, kind, ip, userAgent, enabled, method, stillOn, replaced }) {
   try {
     const u = await loadUser(userId);
     if (!u?.email) return;
@@ -131,6 +138,7 @@ async function sendSecurityAlert({ userId, kind, ip, userAgent, enabled, method,
       enabled,
       method,
       stillOn,
+      replaced,
     });
     if (!rendered) return;
     await sendEmailToUser({
@@ -151,9 +159,10 @@ export async function notifyPasswordChanged({ userId, ip, userAgent } = {}) {
 }
 
 // method: 'totp' | 'email' (optional, shown in the email). stillOn: true when
-// one method was removed but another still guards sign-in.
-export async function notifyTwoFactorChanged({ userId, enabled, ip, userAgent, method, stillOn } = {}) {
-  return sendSecurityAlert({ userId, kind: 'two_factor', ip, userAgent, enabled, method, stillOn });
+// one method was removed but another still guards sign-in. replaced: true
+// when an authenticator app that was already on was swapped for a new one.
+export async function notifyTwoFactorChanged({ userId, enabled, ip, userAgent, method, stillOn, replaced } = {}) {
+  return sendSecurityAlert({ userId, kind: 'two_factor', ip, userAgent, enabled, method, stillOn, replaced });
 }
 
 // The 6-digit sign-in (or setup) code for email 2-step verification. Pure

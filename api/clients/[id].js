@@ -7,7 +7,8 @@
 
 import crypto from 'node:crypto';
 import { sql } from '../_lib/db.js';
-import { requireUser } from '../_lib/auth.js';
+import { requireUser, validEmail } from '../_lib/auth.js';
+import { forbidden } from '../_lib/json.js';
 import { ensureActiveWorkspace } from '../_lib/workspaceGate.js';
 import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
@@ -57,7 +58,29 @@ export default async function handler(req, res) {
         if (v.length > 120) return badRequest(res, 'Name too long');
         push('name', v);
       }
-      if ('email' in body) push('email', body.email ? body.email.toString().trim().toLowerCase() : null);
+      if ('email' in body) {
+        // The email on a client record is who the client portal shows that
+        // record to (api/_lib/clientPortal.js): its invoices, documents,
+        // bookings and messages. So it is checked, and only the owner may
+        // change it. A helper who could set it to their own address would
+        // see everything the business holds on that client.
+        const next = body.email ? String(body.email).trim().toLowerCase() : null;
+        if (next && (next.length > 254 || !validEmail(next))) return badRequest(res, "That email doesn't look right");
+        const current = existing.email ? String(existing.email).trim().toLowerCase() : null;
+        if (next !== current) {
+          if (req.helper) return forbidden(res, "Only the owner can change a client's email");
+          push('email', next);
+          // A different address is a different portal identity: the account
+          // linked through the old address no longer sees this record, and
+          // the confirmed owner of the new one is linked the next time they
+          // open their portal. (This is what undoes a mistyped address.)
+          push('user_id', null);
+          push('portal_hidden_at', null);
+        } else if (next !== (existing.email ?? null) && !req.helper) {
+          // Same address, tidied (capitals or spaces only).
+          push('email', next);
+        }
+      }
       if ('phone' in body) {
         const raw = body.phone ? String(body.phone).trim() : null;
         if (raw === null || raw === '') push('phone', null);

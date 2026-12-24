@@ -71,7 +71,9 @@ async function signup(email) {
 async function verify(userId) {
   const tok = await createToken({ userId, kind: KIND_VERIFY, ttlMinutes: 60 });
   const r = mockRes();
-  await verifyEmailHandler(req({ method: 'POST', body: { token: tok } }), r);
+  // The link asks whoever opens it to show they made the account; here
+  // that is the sign-up password (tests/verify-email-proof.test.mjs).
+  await verifyEmailHandler(req({ method: 'POST', body: { token: tok, password: 'sufficiently-long-pass-123' } }), r);
   return { r, tok };
 }
 async function me(userId) {

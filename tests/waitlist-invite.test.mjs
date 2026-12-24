@@ -110,7 +110,9 @@ async function run() {
   const newUserId = r.body?.user?.id;
   const vtok = await createToken({ userId: newUserId, kind: KIND_VERIFY, ttlMinutes: 60 });
   r = makeRes();
-  await verifyEmailHandler(req({ body: { token: vtok } }), r);
+  // The link asks whoever opens it to show they made the account; here
+  // that is the sign-up password (tests/verify-email-proof.test.mjs).
+  await verifyEmailHandler(req({ body: { token: vtok, password: signupBody.password } }), r);
   assert(r.statusCode === 200, `email confirmed (${r.statusCode})`);
   row = (await sql`SELECT status FROM waitlist_signups WHERE LOWER(email) = ${email}`).rows[0];
   assert(row.status === 'converted', 'row marked converted once the email is confirmed');
