@@ -13,9 +13,11 @@
 import { getGateSettings, isGateUnlocked, getLaunchMode, hasBypassCookie } from '../_lib/earlyAccess.js';
 import { methodNotAllowed, ok, serverError } from '../_lib/json.js';
 import { issueFormToken } from '../_lib/humanCheck.js';
+import { publicReadsExceeded } from '../_lib/publicPace.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
+  if (publicReadsExceeded(req, res, 'launch-status')) return undefined;
   try {
     res.setHeader?.('Cache-Control', 'no-store');
     const [settings, launchMode, bypassed] = await Promise.all([

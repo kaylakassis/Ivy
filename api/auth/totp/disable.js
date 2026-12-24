@@ -25,11 +25,11 @@ export default async function handler(req, res) {
     if (!user) return;
     if (refuseImpersonated(req, res)) return;
 
-    // Cheap rate-limit on password-verify so a stolen-session
-    // attacker can't brute-force the password offline through this
-    // endpoint. 5 / minute / user.
+    // Rate-limit on password-verify so a stolen-session attacker can't
+    // work through passwords on this endpoint. 5 per 15 minutes per user
+    // (it was 5 a minute, which is 7,200 guesses a day).
     const blocked = await enforce(req, res, [
-      { key: `totp:disable:${user.id}`, max: 5, windowSeconds: 60 },
+      { key: `totp:disable:${user.id}`, max: 5, windowSeconds: 15 * 60 },
     ]);
     if (blocked) return;
 

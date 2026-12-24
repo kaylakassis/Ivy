@@ -32,6 +32,10 @@ active.
 | `webhook_failures` | Rows in `webhook_failures` in the last hour (a handler threw, or a provider verification call failed) | 3 or more |
 | `webhook_signature` | Signature or bearer rejections in `webhook_failures` in the last hour | 5 or more |
 | `readiness:<key>` | A required Readiness item reports `fail`: `JWT_SECRET`, `ADMIN_SECRET`, `CRON_SECRET`, `SECRETS_KEY`, `APP_URL`, database, `RESEND_API_KEY`, `EMAIL_FROM` | Any `fail` |
+| `signin_guessing` | Failed sign-ins in the last hour (`audit_events`, action `auth.login_fail`) from one network address | 15 or more, for 5 or more different emails |
+| `signin_failures` | All failed sign-ins in the last hour | 100 or more |
+| `two_step_guessing` | Wrong 2-step codes after a correct password (`auth.mfa_failed`) on one account in the last hour | 10 or more |
+| `change_limit` | An account was refused for changing things faster than a person can (`api.write_limit`; more than 240 changes a minute or 3,000 an hour) | 1 or more accounts |
 | `check_error:<group>` | One of the checks above could not run | The error message |
 
 The webhook rows are written from the catch blocks of `/api/webhooks/*`,

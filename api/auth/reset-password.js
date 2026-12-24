@@ -24,6 +24,7 @@ export default async function handler(req, res) {
 
     const ip = getClientIp(req);
     const blocked = await enforce(req, res, [
+      { key: `reset:quarter:ip:${ip}`, max: 5, windowSeconds: 15 * 60 },
       { key: `reset:ip:${ip}`, max: 10, windowSeconds: 60 * 60 },
     ]);
     if (blocked) return;

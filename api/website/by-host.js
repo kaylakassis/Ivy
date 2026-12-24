@@ -14,9 +14,11 @@ import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
 import { loadPublicSite } from '../_lib/publicSite.js';
 import { methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
 import { loadWorkspaceAccess, archivedPayload } from '../_lib/businessAccess.js';
+import { publicReadsExceeded } from '../_lib/publicPace.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
+  if (publicReadsExceeded(req, res, 'site-by-host')) return undefined;
   try {
     await ensureSchemaApplied();
     // The custom domain the visitor actually typed. x-forwarded-host is

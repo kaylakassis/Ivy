@@ -67,6 +67,18 @@ export function serverError(res, err, req) {
     console.warn('[api] 403: client-only ·', res.req?.method, res.req?.url);
     return res.status(403).json({ error: 'client-only', message: err.message });
   }
+  // A request we could not read (api/_lib/body.js): too large, not valid
+  // JSON, not an object, or cut off. The sender's mistake, not ours, so it
+  // gets the matching 4xx and is not reported as a server error.
+  const bodyStatus = { payload_too_large: 413, invalid_json: 400, invalid_body: 400, body_aborted: 400, body_timeout: 408 }[err?.code];
+  if (bodyStatus) {
+    // eslint-disable-next-line no-console
+    console.warn(`[api] ${bodyStatus}: ${err.code} ·`, res.req?.method, res.req?.url);
+    return res.status(bodyStatus).json({
+      error: bodyStatus === 413 ? 'That request is too large.' : err.message,
+      code: err.code,
+    });
+  }
   // Log the error server-side (Vercel captures console.error in logs) but
   // redact PII first - Postgres errors + stacks can carry query params
   // (emails, phones, tokens) into third-party log aggregators. Sentry's

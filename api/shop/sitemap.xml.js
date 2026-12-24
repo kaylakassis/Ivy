@@ -3,6 +3,7 @@
 import { warmupDbOnce } from '../_lib/db.js';
 import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
 import { publishedShopSlugs } from '../_lib/shops.js';
+import { publicReadsExceeded } from '../_lib/publicPace.js';
 
 const ORIGIN = 'https://www.joinivy.ai';
 
@@ -11,6 +12,7 @@ export default async function handler(req, res) {
     res.statusCode = 405;
     return res.end('Method Not Allowed');
   }
+  if (publicReadsExceeded(req, res, 'shops-sitemap')) return undefined;
   try {
     await warmupDbOnce();
     await ensureSchemaApplied();
