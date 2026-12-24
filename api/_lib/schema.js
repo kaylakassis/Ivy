@@ -5861,4 +5861,18 @@ UPDATE time_entries SET
        duration_seconds = COALESCE(duration_seconds, GREATEST(0, EXTRACT(EPOCH FROM (NOW() - started_at))::int)),
        status = 'stopped', updated_at = NOW()
  WHERE status = 'running';
+
+-- Scheduled jobs that go through every business take the least recently
+-- checked first, so a run that runs out of time picks up where the last
+-- one stopped instead of starting from the same businesses again.
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS billing_reconciled_at TIMESTAMPTZ;
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS ivy_agent_ran_at TIMESTAMPTZ;
+ALTER TABLE finance_settings ADD COLUMN IF NOT EXISTS stripe_reconciled_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_workspaces_billing_reconciled ON workspaces(billing_reconciled_at NULLS FIRST) WHERE stripe_subscription_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_workspaces_ivy_agent_ran ON workspaces(ivy_agent_ran_at NULLS FIRST);
+CREATE INDEX IF NOT EXISTS idx_finance_settings_stripe_reconciled ON finance_settings(stripe_reconciled_at NULLS FIRST);
+
+-- The nightly clean-up removes rate limit rows by age; the only other
+-- index starts with the key, so finding old rows meant reading the table.
+CREATE INDEX IF NOT EXISTS idx_rate_limits_attempted_at ON rate_limits(attempted_at);
 `;

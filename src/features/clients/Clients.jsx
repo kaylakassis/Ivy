@@ -21,6 +21,7 @@ import { stagger, useFreshKeys, GrowIn } from '../../components/motion/stagger.j
 import { useFolders } from './folders.js';
 import { useViewport } from '../../lib/viewport.js';
 import { api } from '../../lib/api.js';
+import { loadMissingMetrics } from './metricsPaging.js';
 import { usePullRefresh } from '../../lib/pullRefresh.js';
 
 const DAY = 86400e3;
@@ -196,17 +197,27 @@ export default function Clients() {
     setOpenFolderId(list[0].id);
   };
 
-  // Bulk metrics keyed by clientId: sessions left, due date, monthly $,
-  // 30-day revenue. One round-trip on mount + on `clients` length change
-  // (so newly-added clients pick up zero-state metrics immediately).
+  // Metrics keyed by clientId: sessions left, due date, monthly $,
+  // 30-day revenue. Asked for the rows on screen only (the list is paged),
+  // so "Show more" fetches just the new page. When the number of clients
+  // changes, the rows on screen are asked for again (so a newly added
+  // client picks up its zero-state metrics immediately).
   const [metricsById, setMetricsById] = useState({});
+  const metricsLoaded = useRef({ count: undefined, ids: new Set() });
+  const shownIds = useMemo(() => clients.map((c) => c.id).join(','), [clients]);
+  const clientCount = summary?.counts?.all;
   useEffect(() => {
     let live = true;
-    api.get('/clients/metrics?all=1')
-      .then((r) => { if (live) setMetricsById(r.metrics || {}); })
-      .catch((e) => console.warn('[Clients] metrics fetch failed:', e.message));
+    if (metricsLoaded.current.count !== clientCount) metricsLoaded.current = { count: clientCount, ids: new Set() };
+    loadMissingMetrics({
+      ids: shownIds ? shownIds.split(',') : [],
+      loaded: metricsLoaded.current.ids,
+      get: (path) => api.get(path),
+      isLive: () => live,
+      onMetrics: (m) => setMetricsById((prev) => ({ ...prev, ...m })),
+    }).catch((e) => console.warn('[Clients] metrics fetch failed:', e.message));
     return () => { live = false; };
-  }, [summary?.counts?.all]);
+  }, [shownIds, clientCount]);
 
   useEffect(() => {
     let live = true;

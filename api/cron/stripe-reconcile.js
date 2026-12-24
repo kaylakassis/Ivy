@@ -38,6 +38,7 @@ import { syncStripeAccountStatuses } from '../_lib/riskHold.js';
 import { trackCron } from '../_lib/cronMetrics.js';
 import { ok, serverError, unauthorized } from '../_lib/json.js';
 import { shardFromReq, shardClause, withDeadline, terminationReason } from '../_lib/cronShard.js';
+import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
 
 // Per-batch workspace fetch. Each workspace fires N Stripe API calls
 // (1 per page of subs) so smaller batches mean tighter deadline checks
@@ -71,6 +72,7 @@ async function handler(req, res) {
   if (!(await cronAuthorized(req))) return unauthorized(res);
 
   try {
+    await ensureSchemaApplied();
     const { shard, shards } = shardFromReq(req);
     const shardFilter = shardClause({ shard, shards }, 'workspace_id');
 
@@ -87,31 +89,40 @@ async function handler(req, res) {
     let workspaces = 0, scanned = 0, applied = 0, created = 0,
         retiered = 0, skipped = 0, errors = 0, rateLimited = 0, batches = 0;
     let emptied = false;
-    // Keyset pagination over finance_settings.workspace_id so a long
-    // backlog can be drained across multiple cron ticks without
-    // re-processing the same workspaces. UUID lexicographic order is
-    // stable enough for keyset paging.
-    let cursor = null;
+    // LEAST RECENTLY CHECKED FIRST (finance_settings.stripe_reconciled_at,
+    // stamped after every business whether or not Stripe answered). A run
+    // that runs out of time leaves the unchecked ones with the oldest
+    // stamps, so the next run starts with them. It used to walk workspace
+    // ids from the lowest on every run, so once there were more businesses
+    // than one run could cover, the rest were never checked.
+    // Rows stamped during this run are not picked again by it.
+    const runStart = new Date();
+    // If a stamp could not be written the row comes straight back: stop
+    // rather than check the same business over and over.
+    const seenWs = new Set();
+    const stamp = (workspaceId) => sql`UPDATE finance_settings SET stripe_reconciled_at = NOW() WHERE workspace_id = ${workspaceId}`.catch(() => {});
 
     await withDeadline(async (deadline) => {
       while (Date.now() < deadline) {
-        const cursorClause = cursor ? `AND workspace_id > '${cursor}'` : '';
         // eslint-disable-next-line no-await-in-loop
         const ws = await sql.query(
           `SELECT workspace_id FROM finance_settings
             WHERE (stripe_connect_user_id IS NOT NULL
                OR stripe_secret_encrypted IS NOT NULL)
-              ${cursorClause}
+              AND (stripe_reconciled_at IS NULL OR stripe_reconciled_at < $1)
               ${shardFilter}
-            ORDER BY workspace_id ASC
+            ORDER BY stripe_reconciled_at ASC NULLS FIRST, workspace_id ASC
             LIMIT ${WS_BATCH_SIZE}`,
+          [runStart],
         );
         if (ws.rows.length === 0) { emptied = true; break; }
+        if (ws.rows.every((r) => seenWs.has(r.workspace_id))) break;
         batches += 1;
-        cursor = ws.rows[ws.rows.length - 1].workspace_id;
 
         for (const row of ws.rows) {
           if (Date.now() >= deadline) break;
+          if (seenWs.has(row.workspace_id)) continue;
+          seenWs.add(row.workspace_id);
           workspaces += 1;
           const workspaceId = row.workspace_id;
           let creds;
@@ -120,6 +131,8 @@ async function handler(req, res) {
             creds = await loadStripeCreds(workspaceId);
           } catch {
             skipped++;
+            // eslint-disable-next-line no-await-in-loop
+            await stamp(workspaceId);
             continue;
           }
 
@@ -179,6 +192,10 @@ async function handler(req, res) {
             startingAfter = subs[subs.length - 1]?.id;
             if (!startingAfter) break;
           }
+          // Stamped whether or not Stripe answered: a business whose key
+          // no longer works must not hold everyone else back.
+          // eslint-disable-next-line no-await-in-loop
+          await stamp(workspaceId);
         }
       }
     });

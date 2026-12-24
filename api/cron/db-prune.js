@@ -28,16 +28,22 @@
 // Each table is independent - a failure on one shouldn't abort the
 // others. Per-table try/catch with reportError on failure.
 //
-// Caps DELETE batches so the cron stays within the function-time
-// limit even if a backlog has accumulated (catch-up over many
-// nightly runs is fine).
+// Rows go in batches of BATCH_LIMIT, and each table is emptied batch
+// after batch until nothing old is left or the run's time is up. (It
+// used to take ONE batch per table per night: a table that gains more
+// than 5,000 rows a day, as rate_limits does with ordinary traffic,
+// grew without limit.) A table cut short says so with more: true and
+// carries on the next night.
 import { sql } from '../_lib/db.js';
 import { reportError } from '../_lib/monitoring.js';
 import { methodNotAllowed, ok, serverError, unauthorized } from '../_lib/json.js';
 import { cronAuthorized } from '../_lib/cronAuth.js';
 import { trackCron } from '../_lib/cronMetrics.js';
 
-const BATCH_LIMIT = 5000;
+export const BATCH_LIMIT = 5000;
+// The function may run 300s (api/cron/** in vercel.json). Stop starting
+// new batches well before that; the batch in flight still finishes.
+const BUDGET_MS = 200_000;
 
 async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'POST') {
@@ -51,6 +57,7 @@ async function handler(req, res) {
   try {
     const t0 = Date.now();
     const results = {};
+    const prune = (table, where) => pruneTable(table, where, { deadline: t0 + BUDGET_MS });
 
     results.webhookDedup = await prune('webhook_event_dedup',
       `processed_at < NOW() - INTERVAL '90 days'`);
@@ -140,27 +147,40 @@ async function handler(req, res) {
 // PK - webhook_event_dedup uses a composite PK. Plain LIMIT in the
 // DELETE itself is non-standard in Postgres; the safe portable
 // pattern is to delete by primary key matches selected via CTE.
-async function prune(tableName, whereClause) {
+//
+// Repeats until a batch comes back short (nothing old is left) or the
+// deadline passes. Every table gets at least one batch, however late in
+// the run its turn comes, so a slow table earlier in the list can never
+// shut the later ones out altogether.
+export async function pruneTable(tableName, whereClause, { deadline = Infinity, batchLimit = BATCH_LIMIT, maxBatches = 2000 } = {}) {
+  let deleted = 0;
+  let batches = 0;
   try {
-    // CTE picks the doomed rows by full PK (works for composite PKs
-    // since we use SELECT *), DELETE joins on it. Each table's PK is
-    // narrow enough that this stays fast.
+    // CTE picks the doomed rows by ctid (works for composite PKs),
+    // DELETE joins on it.
     const text = `
       WITH doomed AS (
         SELECT ctid FROM ${tableName}
          WHERE ${whereClause}
-         LIMIT ${BATCH_LIMIT}
+         LIMIT ${batchLimit}
       )
       DELETE FROM ${tableName} WHERE ctid IN (SELECT ctid FROM doomed)
     `;
-    const r = await sql.query(text);
-    return { deleted: r.rowCount ?? 0, table: tableName };
+    for (;;) {
+      // eslint-disable-next-line no-await-in-loop
+      const r = await sql.query(text);
+      const n = r.rowCount ?? 0;
+      deleted += n;
+      batches += 1;
+      if (n < batchLimit) return { deleted, table: tableName, batches };
+      if (Date.now() >= deadline || batches >= maxBatches) return { deleted, table: tableName, batches, more: true };
+    }
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error(`[db-prune] ${tableName}: ${err.message}`);
     try { reportError(err, { extra: { table: tableName, whereClause } }); }
     catch { /* ignore */ }
-    return { error: err.message, table: tableName };
+    return { error: err.message, table: tableName, deleted, batches };
   }
 }
 
