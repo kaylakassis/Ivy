@@ -20,7 +20,7 @@ import { sql } from '../_lib/db.js';
 import { cronAuthorized } from '../_lib/cronAuth.js';
 import { trackCron } from '../_lib/cronMetrics.js';
 import { ok, serverError, unauthorized } from '../_lib/json.js';
-import { SIGNATURE_FAILURE } from '../_lib/webhookFailures.js';
+import { SIGNATURE_FAILURE, CARD_NOT_HIDDEN } from '../_lib/webhookFailures.js';
 import {
   OPS_ALERT_CRON, loadCronSchedules, describeInterval, reconcileAlerts,
   sendOpsAlertEmail, opsAlertRecipient,
@@ -172,9 +172,23 @@ export async function checkWebhookFailures() {
     SELECT source, event_type, COALESCE(NULLIF(message, ''), '(no message)') AS message
       FROM webhook_failures WHERE created_at > NOW() - INTERVAL '60 minutes'`;
   if (rows.length === 0) return [];
-  const sig = rows.filter((r) => r.event_type === SIGNATURE_FAILURE);
-  const other = rows.filter((r) => r.event_type !== SIGNATURE_FAILURE);
   const out = [];
+  // A saved card Stripe could not be told to keep off its payment pages.
+  // Nothing retries that on its own, so one is enough to say so; it is not
+  // a failed delivery and does not count toward the totals below.
+  const unhidden = rows.filter((r) => r.event_type === CARD_NOT_HIDDEN);
+  if (unhidden.length > 0) {
+    out.push({
+      key: 'card_not_hidden', severity: 'warning',
+      title: `Saved cards still offered on payment pages: ${unhidden.length} in the last hour`,
+      detail: `A card was saved, but Stripe could not be told to keep it off its payment pages (by source: ${countBy(unhidden, 'source')}). The card works as normal. Until it is fixed, a checkout opened for that client could offer it.`,
+      where: 'Run "node scripts/hide-saved-cards-from-checkout.mjs" (it only reports), then again with --apply',
+    });
+  }
+  const deliveries = rows.filter((r) => r.event_type !== CARD_NOT_HIDDEN);
+  if (deliveries.length === 0) return out;
+  const sig = deliveries.filter((r) => r.event_type === SIGNATURE_FAILURE);
+  const other = deliveries.filter((r) => r.event_type !== SIGNATURE_FAILURE);
   if (sig.length >= WEBHOOK_SIGNATURE_MIN) {
     out.push({
       key: 'webhook_signature', severity: 'critical',
@@ -185,7 +199,7 @@ export async function checkWebhookFailures() {
   }
   // Signature rejections that did not reach a burst still count toward
   // the general failure total.
-  const general = sig.length >= WEBHOOK_SIGNATURE_MIN ? other : rows;
+  const general = sig.length >= WEBHOOK_SIGNATURE_MIN ? other : deliveries;
   if (general.length >= WEBHOOK_FAILURE_MIN) {
     const top = mostCommon(general.map((r) => r.message));
     out.push({

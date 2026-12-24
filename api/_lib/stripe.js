@@ -302,7 +302,18 @@ export async function createCheckoutSession({
     // tax_behavior must be set per-line when automatic_tax is on.
     body['line_items[0][price_data][tax_behavior]'] = taxBehavior || 'exclusive';
     // Collect buyer's address so Stripe can look up the right rate.
-    body['customer_update[address]'] = 'auto';
+    // Stripe only accepts customer_update alongside an existing customer
+    // (it refuses the whole session otherwise); a payer without one gives
+    // their address through billing_address_collection below.
+    if (customerId) {
+      body['customer_update[address]'] = 'auto';
+      // Tax ID collection (below) needs this too for an existing customer:
+      // without it Stripe refuses the whole session ("Tax ID collection
+      // requires updating business name on the customer"), so a returning
+      // client of a business with Stripe Tax on could not pay by card at
+      // all. Confirmed against a test-mode account.
+      body['customer_update[name]'] = 'auto';
+    }
     body['billing_address_collection'] = 'required';
     body['tax_id_collection[enabled]'] = 'true';
   }
@@ -591,6 +602,61 @@ export async function createSetupCheckoutSession({
     },
   });
   return { id: session.id, url: session.url };
+}
+
+// A card saved through Checkout in setup mode comes back marked
+// allow_redisplay=always (checked in test mode), and "always" is the one
+// value Checkout offers back on a later payment page: "Pay with .... 4242",
+// one click, to whoever opened a session that has the customer attached.
+// Who gets a customer attached is decided in api/_lib/checkoutIdentity.js;
+// this is the second lock on the same door. Saved cards are charged
+// off-session from our own buttons, which works the same on a "limited"
+// card, so every card we save is turned to "limited" and never appears on
+// a Checkout page, whoever the page was opened for.
+//
+// Never throws (saving the card must not fail over this). Returns true when
+// the card is limited afterwards, false when Stripe could not be told.
+// `paymentMethod` may be the object already fetched, to skip a call that is
+// not needed.
+export async function hideCardFromCheckout({ secretKey, stripeAccount, paymentMethodId, paymentMethod = null }) {
+  const id = paymentMethodId || paymentMethod?.id;
+  if (!id) return false;
+  if (paymentMethod && paymentMethod.allow_redisplay === 'limited') return true;
+  try {
+    const pm = await stripeFetch(`/payment_methods/${encodeURIComponent(id)}`, {
+      method: 'POST', secretKey, stripeAccount, body: { allow_redisplay: 'limited' },
+    });
+    return pm?.allow_redisplay === 'limited';
+  } catch (err) {
+    console.warn('[stripe] could not limit redisplay of a saved card:', err.message);
+    return false;
+  }
+}
+
+// ALL of a customer's saved cards. Stripe returns at most 100 at a time, so
+// this follows has_more until there are none left; stopping at the first
+// page would leave a long-standing customer's older cards unlooked-at while
+// the sweep reported everything done. The page cap is only a guard against
+// an answer that never ends.
+const CARD_PAGE_SIZE = 100;
+const CARD_MAX_PAGES = 50;
+export async function listCustomerCards({ secretKey, stripeAccount, customerId }) {
+  if (!customerId) throw new Error('customerId is required');
+  const base = `/customers/${encodeURIComponent(customerId)}/payment_methods?type=card&limit=${CARD_PAGE_SIZE}`;
+  const cards = [];
+  let after = null;
+  for (let page = 0; page < CARD_MAX_PAGES; page += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const list = await stripeFetch(after ? `${base}&starting_after=${encodeURIComponent(after)}` : base, { secretKey, stripeAccount });
+    const data = Array.isArray(list?.data) ? list.data : [];
+    cards.push(...data);
+    const last = data[data.length - 1]?.id;
+    if (!list?.has_more || !last || last === after) return cards;
+    after = last;
+  }
+  const err = new Error(`More than ${CARD_PAGE_SIZE * CARD_MAX_PAGES} saved cards on one customer; not all were read.`);
+  err.code = 'too_many_cards';
+  throw err;
 }
 
 export async function fetchPaymentIntent({ secretKey, stripeAccount, paymentIntentId }) {

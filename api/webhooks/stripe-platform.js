@@ -22,7 +22,7 @@ import { resolveMergedClientId } from '../_lib/clientResolve.js';
 import { readRawBody } from '../_lib/body.js';
 import {
   verifyWebhookSignature, platformWebhookSecret, platformStripeSecret,
-  fetchAccountSummary, fetchPaymentMethod, setDefaultPaymentMethod,
+  fetchAccountSummary, fetchPaymentMethod, setDefaultPaymentMethod, hideCardFromCheckout,
 } from '../_lib/stripe.js';
 import { applySubscriptionState } from '../_lib/memberships.js';
 import { applyProgramSubscription, revokeProgramPurchaseForRefund } from '../_lib/programs.js';
@@ -35,7 +35,7 @@ import { markProcessed, releaseProcessed } from '../_lib/webhookDedup.js';
 import { fetchWithTimeout } from '../_lib/fetchTimeout.js';
 import { methodNotAllowed, ok, serverError } from '../_lib/json.js';
 import { applyStripeAccountStatus, recordRiskEvent } from '../_lib/riskHold.js';
-import { recordWebhookFailure, SIGNATURE_FAILURE } from '../_lib/webhookFailures.js';
+import { recordWebhookFailure, SIGNATURE_FAILURE, CARD_NOT_HIDDEN } from '../_lib/webhookFailures.js';
 
 export const config = { api: { bodyParser: false } };
 
@@ -259,6 +259,13 @@ export default async function handler(req, res) {
               updated_at = NOW()
             WHERE id = ${clientId} AND workspace_id = ${workspaceId}
           `;
+          // The card is on file. Saved in setup mode = offered again on
+          // payment pages unless told otherwise, and this card is only
+          // charged from our own buttons. A card Stripe could not be told
+          // about is written down for the operator, never left silent.
+          if (!await hideCardFromCheckout({ secretKey: platformKey, stripeAccount: acctId, paymentMethodId, paymentMethod: pm })) {
+            await recordWebhookFailure({ source: 'stripe-platform', eventType: CARD_NOT_HIDDEN, message: `${acctId} ${paymentMethodId}: saved card is still offered on payment pages` });
+          }
           if (typeof session.customer === 'string') {
             try {
               await setDefaultPaymentMethod({

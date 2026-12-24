@@ -1,6 +1,6 @@
 // Programs: shared helpers for the owner API, the client portal and checkout.
 import { sql } from './db.js';
-import { withResolvedClientId, resolveMergedClientId } from './clientResolve.js';
+import { withResolvedClientId, resolveMergedClientId, rememberStripeCustomerIfNone } from './clientResolve.js';
 import { myClientIds, ids } from './clientPortal.js';
 import { mapSubStatus } from './memberships.js';
 import { notifyClientSubscriptionPastDue } from './clientSubscriptionNotify.js';
@@ -244,6 +244,22 @@ export async function applyProgramSubscription({ workspaceId, sub }) {
     stripeSubscriptionId: sub.id, status, currentPeriodEnd: cpe, cancelAtPeriodEnd: !!sub.cancel_at_period_end,
     cohortId, commerce: coupon ? { couponId: coupon.id, discountCents: 0 } : null, trial: { trialing, trialEndsAt },
   });
+  // A first-time buyer keeps the customer this checkout created; a client
+  // who already has one (a saved card, automatic payments) is left alone.
+  // Bookkeeping only: if this write fails, the subscriber still has their
+  // access, and the trial, coupon and "new member" steps below must still
+  // run. (An error here used to abort them; on the provider's retry the
+  // enrollment was already active, so the owner was never told.) The next
+  // subscription event stores the customer.
+  try {
+    await rememberStripeCustomerIfNone({
+      workspaceId, clientId: c.id,
+      customerId: typeof sub.customer === 'string' ? sub.customer : sub.customer?.id || null,
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('[programs] could not remember the Stripe customer:', err.message);
+  }
   const who = (await sql`SELECT name, email FROM clients WHERE id = ${c.id}`).rows[0];
   if (trialing && who?.email) {
     // One free trial per person per program (checked at checkout).

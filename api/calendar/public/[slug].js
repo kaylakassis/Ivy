@@ -12,6 +12,7 @@
 //          then come from their client record; no deposit, no gift card).
 
 import { sql, warmupDbOnce } from '../../_lib/db.js';
+import { findClientByEmail } from '../../_lib/clientResolve.js';
 import { readBody } from '../../_lib/body.js';
 import { enforce, getClientIp } from '../../_lib/rate-limit.js';
 import { publicReviewerName } from '../../_lib/reviews.js';
@@ -669,10 +670,10 @@ async function createBooking(req, res) {
     // for SMS consent - never silently flip to TRUE; only stamp the
     // timestamp if the form explicitly opted in.
     let clientId = pkgRow ? pkgRow.client_id : null;
-    const existing = pkgRow ? { rows: [] } : await sql`
-      SELECT id, phone, sms_consent_at FROM clients
-      WHERE workspace_id = ${workspaceId} AND email = ${clientEmail} LIMIT 1
-    `;
+    // Capitals do not matter: a client the owner typed in as
+    // Jane@Example.com is the same person booking as jane@example.com.
+    const known = pkgRow ? null : await findClientByEmail(workspaceId, clientEmail);
+    const existing = { rows: known ? [known] : [] };
     if (pkgRow) {
       // Signed-in package holder: their record already exists; never
       // create a lead or fire new-client flows.

@@ -8,10 +8,10 @@
 // over the exact raw bytes; any re-encoding (e.g. JSON parse + stringify)
 // would break verification.
 import { sql } from '../../_lib/db.js';
-import { resolveMergedClientId } from '../../_lib/clientResolve.js';
+import { resolveMergedClientId, findClientByEmail } from '../../_lib/clientResolve.js';
 import { readRawBody } from '../../_lib/body.js';
 import { decrypt } from '../../_lib/secrets.js';
-import { verifyWebhookSignature, fetchPaymentMethod, setDefaultPaymentMethod } from '../../_lib/stripe.js';
+import { verifyWebhookSignature, fetchPaymentMethod, setDefaultPaymentMethod, hideCardFromCheckout } from '../../_lib/stripe.js';
 import { loadStripeCreds } from '../../_lib/stripeCreds.js';
 import { applySubscriptionState } from '../../_lib/memberships.js';
 import { applyProgramSubscription, revokeProgramPurchaseForRefund } from '../../_lib/programs.js';
@@ -23,7 +23,7 @@ import { markProcessed, releaseProcessed } from '../../_lib/webhookDedup.js';
 import { applyStripeChargeRefundToInvoice } from '../../_lib/invoiceRefundSync.js';
 import { fetchWithTimeout } from '../../_lib/fetchTimeout.js';
 import { methodNotAllowed, ok, serverError } from '../../_lib/json.js';
-import { recordWebhookFailure, SIGNATURE_FAILURE } from '../../_lib/webhookFailures.js';
+import { recordWebhookFailure, SIGNATURE_FAILURE, CARD_NOT_HIDDEN } from '../../_lib/webhookFailures.js';
 
 export const config = { api: { bodyParser: false } };
 
@@ -275,6 +275,18 @@ export default async function handler(req, res) {
             updated_at = NOW()
           WHERE id = ${clientId} AND workspace_id = ${workspaceId}
         `;
+        // The card is on file. Saved in setup mode = offered again on
+        // payment pages unless told otherwise, and this card is only charged
+        // from our own buttons. A card Stripe could not be told about is
+        // written down for the operator, never left silent.
+        const hidden = await hideCardFromCheckout({
+          secretKey: workspaceCreds.secretKey,
+          stripeAccount: workspaceCreds.stripeAccount,
+          paymentMethodId, paymentMethod: pm,
+        });
+        if (!hidden) {
+          await recordWebhookFailure({ source: 'stripe', eventType: CARD_NOT_HIDDEN, message: `${workspaceId} ${paymentMethodId}: saved card is still offered on payment pages` });
+        }
         // Make this the customer's default so off-session charges (no-show
         // fees, tips) don't have to specify the PM each time.
         if (typeof session.customer === 'string') {
@@ -333,13 +345,9 @@ export default async function handler(req, res) {
 
       let clientId = clientIdMeta;
       if (!clientId && session.customer_details?.email) {
-        const cl = await sql`
-          SELECT id FROM clients
-           WHERE workspace_id = ${workspaceId}
-             AND email = ${String(session.customer_details.email).toLowerCase()}
-           LIMIT 1
-        `;
-        if (cl.rows.length > 0) clientId = cl.rows[0].id;
+        // Capitals do not matter (findClientByEmail).
+        const known = await findClientByEmail(workspaceId, session.customer_details.email);
+        if (known) clientId = known.id;
         else {
           // First-time buyer with no clients-row yet - provision one
           // as a 'lead' so the membership has somewhere to attach.

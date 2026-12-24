@@ -147,8 +147,10 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       // Tolerate partial schema: a missing `clients` table or column
       // returns an empty list instead of 500ing the whole Clients tab.
-      // Email lookup is exact-match - used by AddBookingModal to find
-      // the matching client without making the owner pick from a list.
+      // Email lookup is a whole-address match - used by AddBookingModal to
+      // find the matching client without making the owner pick from a list.
+      // Capitals do not matter, and the record chosen is the one every
+      // checkout and booking would choose (see findClientByEmail).
       try {
         // Helper mode without the clients permission (i.e. schedule
         // only): a minimal projection (id, name, email, phone) and, when
@@ -163,13 +165,15 @@ export default async function handler(req, res) {
           const r = scopeIds
             ? await sql`
                 SELECT * FROM clients
-                WHERE workspace_id = ${workspaceId} AND email = ${email}
+                WHERE workspace_id = ${workspaceId} AND LOWER(email) = ${email}
                   AND id = ANY(${scopeIds}::uuid[])
+                ORDER BY (email = ${email}) DESC, created_at ASC, id ASC
                 LIMIT 1
               `
             : await sql`
                 SELECT * FROM clients
-                WHERE workspace_id = ${workspaceId} AND email = ${email}
+                WHERE workspace_id = ${workspaceId} AND LOWER(email) = ${email}
+                ORDER BY (email = ${email}) DESC, created_at ASC, id ASC
                 LIMIT 1
               `;
           return ok(res, { clients: r.rows.map(project) });

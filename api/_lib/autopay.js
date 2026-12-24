@@ -38,7 +38,7 @@ import { loadStripeCreds } from './stripeCreds.js';
 import { previewNewBusinessPayment } from './newBusinessLimits.js';
 import {
   chargeOffSession, fetchCheckoutSession, fetchPaymentMethod, stripeFetch,
-  setDefaultPaymentMethod, findOrCreateCustomer, createSetupCheckoutSession,
+  setDefaultPaymentMethod, findOrCreateCustomer, createSetupCheckoutSession, hideCardFromCheckout,
 } from './stripe.js';
 import { fulfillInvoicePaymentIntent, markInvoiceProcessing } from './checkoutFulfillment.js';
 import { notifyOwnerSafe, notifyClientSafe } from './push.js';
@@ -552,6 +552,11 @@ export async function syncSetupSession({ myIds, agreementId, sessionId }) {
       updated_at = NOW()
     WHERE id = ${a.client_id} AND workspace_id = ${a.workspace_id}
   `;
+  // The card is on file. Stripe marks a card saved this way as one to offer
+  // again on payment pages; this one is only ever charged from here, so it
+  // is taken off them. (The payment webhook for this same setup does it
+  // too, and records it for the operator if Stripe cannot be told.)
+  await hideCardFromCheckout({ secretKey: creds.secretKey, stripeAccount: creds.stripeAccount, paymentMethodId: pmId, paymentMethod: pm });
   if (customer) {
     try {
       await setDefaultPaymentMethod({ secretKey: creds.secretKey, stripeAccount: creds.stripeAccount, customerId: customer, paymentMethodId: pmId });
