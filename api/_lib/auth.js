@@ -190,7 +190,7 @@ export function readSession(req) {
 // True when the request was made by the native iOS/Android Capacitor
 // shell, which sets X-Client-Platform on every fetch. Used by login /
 // signup / OAuth-callback endpoints to also include the raw JWT in the
-// response body so the client can stash it in iOS Keychain - the cookie
+// response body so the client can keep it on the device - the cookie
 // they'd otherwise rely on doesn't cross the WebView↔API origin gap.
 export function isNativeClient(req) {
   const v = req.headers['x-client-platform'] || req.headers['X-Client-Platform'];

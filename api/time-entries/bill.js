@@ -20,6 +20,7 @@ import { requireSameOrigin } from '../_lib/security.js';
 import { retiredWrite } from '../_lib/retired.js';
 import { nextInvoiceNumber, serializeInvoice } from '../_lib/finance.js';
 import { badRequest, created, methodNotAllowed, serverError } from '../_lib/json.js';
+import { workspaceToday, addDaysISO } from '../_lib/businessDay.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
@@ -99,9 +100,9 @@ export default async function handler(req, res) {
 
     const num = await nextInvoiceNumber(workspaceId);
     const number = `INV-${num}`;
-    const issueDate = new Date().toISOString().slice(0, 10);
-    const due = new Date(); due.setDate(due.getDate() + 14);
-    const dueDate = due.toISOString().slice(0, 10);
+    // Today where the business is, not the server's UTC date.
+    const issueDate = await workspaceToday(workspaceId);
+    const dueDate = addDaysISO(issueDate, 14);
 
     const ins = await sql`
       INSERT INTO invoices (

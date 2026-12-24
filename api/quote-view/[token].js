@@ -9,6 +9,7 @@
 // token is invalidated so the link can't be re-used.
 import { sql } from '../_lib/db.js';
 import { readBody } from '../_lib/body.js';
+import { workspaceToday, addDaysISO } from '../_lib/businessDay.js';
 import { enforce, getClientIp } from '../_lib/rate-limit.js';
 import { nextInvoiceNumber } from '../_lib/finance.js';
 import { serializeQuotePublic, isIncluded } from '../_lib/quotes.js';
@@ -135,9 +136,9 @@ export default async function handler(req, res) {
       `;
       if (claim.rowCount === 0) return badRequest(res, 'This estimate is no longer active.');
 
-      const issueDate = new Date().toISOString().slice(0, 10);
-      const due = new Date(); due.setDate(due.getDate() + 14);
-      const dueDate = due.toISOString().slice(0, 10);
+      // Today where the business is, not the server's UTC date.
+      const issueDate = await workspaceToday(row.workspace_id);
+      const dueDate = addDaysISO(issueDate, 14);
 
       // Clamp a fixed discount to the SELECTED subtotal. The proposal discount
       // was sized for the full option list; if the client deselected options,

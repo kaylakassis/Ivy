@@ -8,6 +8,7 @@ import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { serializeQuote, cleanQuoteItems, nextQuoteNumber, VALID_STATUS } from '../_lib/quotes.js';
 import { badRequest, created, methodNotAllowed, ok, serverError } from '../_lib/json.js';
+import { workspaceToday } from '../_lib/businessDay.js';
 
 export default async function handler(req, res) {
   if (!requireSameOrigin(req, res)) return;
@@ -55,7 +56,8 @@ export default async function handler(req, res) {
       if (!Number.isFinite(discount) || discount < 0)
         return badRequest(res, 'discount must be a non-negative number');
 
-      const issueDate = body.issueDate || new Date().toISOString().slice(0, 10);
+      // No date sent: today where the business is, not the server's UTC date.
+      const issueDate = body.issueDate || await workspaceToday(workspaceId);
       const expiryDate = body.expiryDate || null;
       if (issueDate && !/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) return badRequest(res, 'issueDate must be YYYY-MM-DD');
       if (expiryDate && !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) return badRequest(res, 'expiryDate must be YYYY-MM-DD');

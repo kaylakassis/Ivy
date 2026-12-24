@@ -42,6 +42,23 @@ export function requireSameOrigin(req, res) {
   const origin  = originHost(req.headers.origin);
   const referer = originHost(req.headers.referer);
 
+  // An Origin header that is there but names no site ("null", or anything
+  // else that is not a web address) is not the same as no Origin header.
+  // Browsers send "null" from places that have no origin of their own: a
+  // sandboxed frame, a data: page, a form posted from one. A hostile page
+  // can put its form in such a frame and tell the browser to send no
+  // Referer, and the request used to arrive looking like it had neither
+  // header and was let through, which is how a visitor could be signed in
+  // to somebody else's account without knowing. It passes only when the
+  // Referer shows the request came from one of our own pages (our page
+  // shown inside a sandboxed frame on a customer's site).
+  const rawOrigin = String(req.headers.origin || '').trim();
+  if (rawOrigin && !origin) {
+    if (referer && referer === host) return true;
+    res.status(403).json({ error: 'Forbidden: cross-site request blocked' });
+    return false;
+  }
+
   // If neither header is present, fall back to the SameSite cookie defense.
   if (!origin && !referer) return true;
 

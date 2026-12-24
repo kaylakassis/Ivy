@@ -17,7 +17,7 @@
 //     to the wrong place. We prepend VITE_API_BASE_URL
 //     (e.g. https://joinivy.ai) on native.
 //   • Cross-origin XHR drops the SameSite=Lax session cookie. We attach
-//     `Authorization: Bearer <jwt>` (token stored in iOS Keychain via
+//     `Authorization: Bearer <jwt>` (token kept on the device, see
 //     src/lib/nativeAuth.js) and `X-Client-Platform: ios` so the server
 //     knows to look at the header instead of the cookie.
 import { isNative, getPlatform } from './platform.js';

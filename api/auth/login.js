@@ -5,7 +5,7 @@ import { verifyPassword, signSession, setSessionCookie, validEmail, isNativeClie
 import { beginMfaStep, hasTwoStep } from '../_lib/mfaEmail.js';
 import { emailIsSuperAdmin } from '../_lib/admin.js';
 import { readBody } from '../_lib/body.js';
-import { countRecent, recordAttempt, clearRateLimit, isAdminBypass, getClientIp } from '../_lib/rate-limit.js';
+import { countRecent, recordAttempt, reserveAttempt, releaseAttempt, clearRateLimit, isAdminBypass, getClientIp, loginFailKeys } from '../_lib/rate-limit.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { requireGate } from '../_lib/earlyAccess.js';
 import { recordAudit } from '../_lib/audit.js';
@@ -84,26 +84,43 @@ export default async function handler(req, res) {
     // accounts. A per-email counter across ALL IPs is kept as a soft
     // measure only: past 10 failures/hour the request is slowed by two
     // seconds, never locked.
-    const emailIpFailKey = `login:fail:${emailKey}:${ip}`;
-    const emailFailKey = `login:fail:${emailKey}`;
-    const ipFailKey = `login:ipfail:${ip}`;
+    //
+    // The three counters have three different prefixes. An email may
+    // contain ":" and the pair key used to be the email key plus ":" and an
+    // IP, so signing in as "owner@x.com:203.0.113.7" five times wrote the
+    // very key that locks owner@x.com at 203.0.113.7.
+    const { pairKey: emailIpFailKey, emailKey: emailFailKey, ipKey: ipFailKey } = loginFailKeys(emailKey, ip);
     const bypass = await isAdminBypass(req);
-    let pairFails = { count: 0, oldestAt: null };
+    // This attempt takes its place in the pair and IP windows BEFORE the
+    // password is looked at (reserveAttempt), and gives it back if the
+    // password turns out right. Checking first and recording after let a
+    // burst of parallel guesses all through: every one of them read the
+    // count before any had recorded a failure.
+    let pairHold = null;
+    let ipHold = null;
+    let pairFailsBefore = 0;
     if (!bypass) {
-      pairFails = await countRecent(emailIpFailKey, LOCK_WINDOW_SECONDS);
-      if (pairFails.count >= LOCK_MAX_FAILURES) return lockedOut(res, pairFails.oldestAt);
-      const ipFails = await countRecent(ipFailKey, LOCK_WINDOW_SECONDS);
-      if (ipFails.count >= IP_MAX_FAILURES) return lockedOut(res, ipFails.oldestAt);
+      pairHold = await reserveAttempt(emailIpFailKey, LOCK_WINDOW_SECONDS);
+      if (pairHold.count > LOCK_MAX_FAILURES) {
+        await releaseAttempt(emailIpFailKey, pairHold);
+        return lockedOut(res, pairHold.oldestAt);
+      }
+      ipHold = await reserveAttempt(ipFailKey, LOCK_WINDOW_SECONDS);
+      if (ipHold.count > IP_MAX_FAILURES) {
+        await releaseAttempt(ipFailKey, ipHold);
+        await releaseAttempt(emailIpFailKey, pairHold);
+        return lockedOut(res, ipHold.oldestAt);
+      }
+      pairFailsBefore = pairHold.count - 1;
       const emailFails = await countRecent(emailFailKey, LOCK_WINDOW_SECONDS);
       if (emailFails.count >= EMAIL_SOFT_FAILURES) await sleep(SOFT_DELAY_MS);
     }
-    // One wrong attempt: record it, then tell them how many remain.
+    // One wrong attempt: its place in the pair and IP windows stays (that
+    // is the record of the failure); tell them how many remain.
     const miss = async () => {
       if (bypass) return unauthorized(res, 'Invalid email or password');
-      await recordAttempt(emailIpFailKey);
       await recordAttempt(emailFailKey);
-      await recordAttempt(ipFailKey);
-      const left = Math.max(0, LOCK_MAX_FAILURES - (pairFails.count + 1));
+      const left = Math.max(0, LOCK_MAX_FAILURES - (pairFailsBefore + 1));
       if (left === 0) return lockedOut(res, Date.now());
       return res.status(401).json({
         error: `Invalid email or password. ${left} attempt${left === 1 ? '' : 's'} left before this account is locked for 60 minutes.`,
@@ -146,6 +163,8 @@ export default async function handler(req, res) {
     }
     await clearRateLimit(emailIpFailKey);
     await clearRateLimit(emailFailKey);
+    // A correct sign-in never counts against the network address either.
+    await releaseAttempt(ipFailKey, ipHold);
 
     // 2-step gate (every account type: owner, client portal, helper): if this
     // user has an authenticator app or email codes on, DON'T issue a session
@@ -182,7 +201,7 @@ export default async function handler(req, res) {
     };
     // Native shells (iOS/Android) can't read the HttpOnly cookie across
     // the WebView↔API origin gap. Return the raw JWT so they can stash
-    // it in Keychain and replay it as `Authorization: Bearer …`.
+    // it on the device and replay it as `Authorization: Bearer …`.
     if (isNativeClient(req)) payload.token = token;
     return ok(res, payload);
   } catch (err) {

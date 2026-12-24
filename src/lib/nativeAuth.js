@@ -4,8 +4,18 @@
 // etc.) and the browser sends it automatically. On native (Capacitor),
 // the WebView origin is `https://localhost` while the API lives at our
 // production domain - cross-origin XHR drops the SameSite=Lax cookie,
-// so we instead store the raw JWT in iOS Keychain via @capacitor/preferences
-// and attach it as `Authorization: Bearer <token>` on every request.
+// so we instead store the raw JWT with @capacitor/preferences and attach
+// it as `Authorization: Bearer <token>` on every request.
+//
+// WHERE THAT IS: @capacitor/preferences keeps values in the app's
+// preferences (UserDefaults on iOS, SharedPreferences on Android). That is
+// NOT the Keychain, whatever older comments said. The file sits inside the
+// app's own sandbox, so other apps cannot read it, but unlike a
+// device-only Keychain item it is copied into device backups, and a
+// 30-day sign-in token rides along. Moving it to the Keychain needs a
+// native secure-storage plugin in the iOS build (pods, a device test, and
+// a one-time move of the token for people already signed in), which is
+// not done yet.
 //
 // The token is returned by login/signup endpoints when the X-Client-Platform
 // header is set (so web responses keep the cookie-only shape).

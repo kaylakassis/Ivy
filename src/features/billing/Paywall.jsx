@@ -377,7 +377,7 @@ export default function Paywall({ ctx, onRefresh }) {
   const logout = async () => {
     setBusy('logout'); setErr(null); setNote(null);
     // Go through the auth provider's signOut, never a bare /auth/logout:
-    // it is what clears the native session token from the Keychain, the
+    // it is what clears the native session token from the device, the
     // on-device cache of /me and /dashboard, the remembered landing and
     // the RevenueCat identity. Posting to the endpoint directly logs the
     // browser out but leaves all of that behind for the next person who

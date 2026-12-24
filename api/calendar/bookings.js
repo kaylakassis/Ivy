@@ -17,6 +17,7 @@ import { fireClientCreatedWorkflows } from '../_lib/workflows.js';
 import { notifyNewBooking } from '../_lib/bookingNotify.js';
 import { sendClientInvite, inviteNewClientsEnabled } from '../_lib/clientNotify.js';
 import { keepAlive } from '../_lib/keepAlive.js';
+import { storablePhone, findClientByPhone } from '../_lib/clientPhone.js';
 import { notifyPackageExhausted } from '../_lib/packageNotify.js';
 import { syncOnBookingCreated } from '../_lib/googleSync.js';
 import {
@@ -55,7 +56,9 @@ export default async function handler(req, res) {
     // for solo service businesses - a manual booking must not force the
     // owner to invent a fake email. Confirmation email simply doesn't
     // send when there's no address (bookingNotify already guards).
-    const clientPhone = body.clientPhone ? String(body.clientPhone).trim().slice(0, 40) : null;
+    // Kept the way every other path keeps a phone number ("+15551234567"),
+    // so the same person typed two ways is one client (storablePhone).
+    const clientPhone = storablePhone(body.clientPhone);
     if (clientEmail && !validEmail(clientEmail)) return badRequest(res, 'That email doesn\'t look right');
     if (!clientEmail && !clientPhone && !clientId) {
       return badRequest(res, 'Add an email or phone number for the client');
@@ -97,9 +100,8 @@ export default async function handler(req, res) {
         if (known) existing = { rows: [known] };
       }
       if (existing.rows.length === 0 && clientPhone) {
-        existing = await sql`
-          SELECT id FROM clients WHERE workspace_id = ${workspaceId} AND phone = ${clientPhone} LIMIT 1
-        `;
+        const byPhone = await findClientByPhone(workspaceId, body.clientPhone);
+        if (byPhone) existing = { rows: [byPhone] };
       }
       if (existing.rows.length > 0) {
         resolvedClientId = existing.rows[0].id;

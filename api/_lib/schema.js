@@ -413,6 +413,18 @@ CREATE TABLE IF NOT EXISTS rate_limits (
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limits_key_time ON rate_limits(key, attempted_at DESC);
 
+-- cooldowns: "this may happen once, then not again until <until>". One row
+-- per key, claimed with INSERT .. ON CONFLICT (key) DO UPDATE .. WHERE the
+-- old claim has run out, which the database decides for one caller at a
+-- time: of any number of requests arriving together exactly one gets the
+-- claim (api/_lib/rate-limit.js claimCooldown). Used for the operator
+-- email blast, where "at most one" and "not zero" both matter.
+CREATE TABLE IF NOT EXISTS cooldowns (
+  key TEXT PRIMARY KEY,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  until TIMESTAMPTZ NOT NULL
+);
+
 -- Cached rollups for /api/admin/analytics. Without this, the admin
 -- dashboard fires 23 parallel COUNT(*) queries on every pageview —
 -- several of them full-table scans (users, workspaces, invoices, etc.).
@@ -470,6 +482,15 @@ CREATE INDEX IF NOT EXISTS idx_users_last_active ON users(last_active_at);
 -- FIRST tracked sign-in just seeds the baseline silently (no alert), so
 -- neither fresh signups nor the rollout itself cause an alert storm.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS known_login_fingerprints JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+-- The 30-second step of the last authenticator code accepted at sign-in.
+-- A code for that step or an earlier one is refused, so each code works
+-- once (api/auth/totp/challenge.js).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step BIGINT;
+-- Which authenticator the step above was used with (a short fingerprint of
+-- its secret). After someone moves to a new authenticator, the stored step
+-- belongs to the old one and must not block the new app's first code.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step_key TEXT;
 -- Welcome-email sequence tracker. Keys are 'day1' | 'day3' | 'day7' | 'day14',
 -- values are ISO timestamps. Stored as JSONB so we can add new beats later
 -- without another migration.
@@ -4003,6 +4024,23 @@ CREATE TABLE IF NOT EXISTS program_coupon_redemptions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_program_coupon_redemptions_ref ON program_coupon_redemptions(coupon_id, ref);
+-- A place held while a checkout is open (api/_lib/programHolds.js): one
+-- seat of a cohort with a seat limit (kind 'cohort', limit_id = the
+-- cohort) or one use of a code with a use limit (kind 'coupon', limit_id =
+-- the code). Counts as taken for everyone else until it runs out or the
+-- payment lands.
+CREATE TABLE IF NOT EXISTS program_checkout_holds (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  program_id UUID NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+  client_id UUID NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('cohort','coupon')),
+  limit_id UUID NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_program_checkout_holds_limit ON program_checkout_holds(kind, limit_id, expires_at);
+CREATE INDEX IF NOT EXISTS idx_program_checkout_holds_client ON program_checkout_holds(client_id);
 -- What the buyer used: the coupon, how much it took off, and whether a
 -- subscription is still in its free trial (a trial has paid nothing).
 ALTER TABLE program_enrollments ADD COLUMN IF NOT EXISTS coupon_id UUID REFERENCES program_coupons(id) ON DELETE SET NULL;

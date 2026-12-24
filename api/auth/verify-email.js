@@ -32,7 +32,7 @@ import { findValidToken, consumeToken, KIND_VERIFY } from '../_lib/tokens.js';
 import { invalidateUserCache, signSession, setSessionCookie, isNativeClient, readSession, verifyPassword } from '../_lib/auth.js';
 import { recordAudit } from '../_lib/audit.js';
 import { readSignupTicket } from '../_lib/signupTicket.js';
-import { clearRateLimit } from '../_lib/rate-limit.js';
+import { clearRateLimit, loginFailKeys } from '../_lib/rate-limit.js';
 import { sendEmail } from '../_lib/email.js';
 import { renderWelcome } from '../_lib/welcome-content.js';
 import { appUrl } from '../_lib/tokens.js';
@@ -157,8 +157,9 @@ export default async function handler(req, res) {
     // The account is now real. Any "wrong password" marks from trying to
     // sign in before the link was opened are forgiven.
     const emailKey = String(refreshed.rows[0].email || '').toLowerCase();
-    await clearRateLimit(`login:fail:${emailKey}`);
-    await clearRateLimit(`login:fail:${emailKey}:${ip}`);
+    const lockKeys = loginFailKeys(emailKey, ip);
+    await clearRateLimit(lockKeys.emailKey);
+    await clearRateLimit(lockKeys.pairKey);
     // The welcome email was held back until the address was confirmed.
     try {
       const w = renderWelcome({ name: String(user.name || '').trim().split(/\s+/)[0] || null, appUrl: appUrl(), variant: role });

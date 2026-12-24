@@ -14,6 +14,7 @@ import { requireSameOrigin } from '../_lib/security.js';
 import { serializeRecurring, advanceDate } from '../_lib/recurring.js';
 import { serializeInvoice, nextInvoiceNumber } from '../_lib/finance.js';
 import { badRequest, methodNotAllowed, ok, serverError } from '../_lib/json.js';
+import { workspaceToday, addDaysISO } from '../_lib/businessDay.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
@@ -58,8 +59,8 @@ export default async function handler(req, res) {
     // multiple cycles even if the schedule is overdue.
     const num = await nextInvoiceNumber(workspaceId);
     const number = `INV-${num}`;
-    const today = new Date().toISOString().slice(0, 10);
-    const dueDate = addDays(today, 14);
+    const today = await workspaceToday(workspaceId);   // the business's today, not UTC's
+    const dueDate = addDaysISO(today, 14);
 
     const ins = await sql`
       INSERT INTO invoices (
@@ -95,8 +96,3 @@ export default async function handler(req, res) {
   }
 }
 
-function addDays(dateStr, n) {
-  const d = new Date(dateStr + 'T00:00:00Z');
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-}

@@ -86,17 +86,34 @@ export function generateTotp(secretBuf, { period = 30 } = {}) {
 // drift=1 means we accept the previous, current, or next 30-second
 // window - total tolerance ~90 seconds for clock skew. drift=0 is
 // strict; drift=2 is loose.
-export function verifyTotp(secretBuf, code, { period = 30, drift = 1 } = {}) {
+export function verifyTotp(secretBuf, code, opts = {}) {
+  return matchTotpStep(secretBuf, code, opts) !== null;
+}
+
+// Which 30-second step the code belongs to, or null when it matches none
+// of the accepted ones. Sign-in stores the step of the last code it
+// accepted and refuses that step and any earlier one, so a code works
+// once: someone who sees a code being typed (or relays it through a fake
+// sign-in page) cannot use it again in the minute or so it stays valid.
+// A short fingerprint of an authenticator secret, kept beside the last
+// used step so the "each code works once" rule follows the authenticator:
+// a step used with the old app says nothing about a code from a new one.
+// One-way and cut short, so it cannot be turned back into the secret.
+export function totpSecretKey(secretBuf) {
+  return crypto.createHash('sha256').update(secretBuf).digest('hex').slice(0, 16);
+}
+
+export function matchTotpStep(secretBuf, code, { period = 30, drift = 1 } = {}) {
   const target = String(code || '').trim();
-  if (!/^\d{6}$/.test(target)) return false;
+  if (!/^\d{6}$/.test(target)) return null;
   const counter = Math.floor(Date.now() / 1000 / period);
   for (let w = -drift; w <= drift; w++) {
     // crypto.timingSafeEqual would be ideal here but the strings are
     // short fixed length and the surrounding bcrypt-style work makes
     // the timing leak immaterial in practice. Stays plain compare.
-    if (totpCodeAt(secretBuf, counter + w) === target) return true;
+    if (totpCodeAt(secretBuf, counter + w) === target) return counter + w;
   }
-  return false;
+  return null;
 }
 
 // Authenticator-app enrollment URI. label is what shows up under the

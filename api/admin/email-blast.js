@@ -35,6 +35,7 @@ import { requireSameOrigin } from '../_lib/security.js';
 import { requireSuperAdmin, getAdminActor } from '../_lib/admin.js';
 import { sendEmailToUser, emailShell, redactEmail } from '../_lib/email.js';
 import { recordAudit } from '../_lib/audit.js';
+import { claimCooldown } from '../_lib/rate-limit.js';
 import { badRequest, methodNotAllowed, ok, serverError } from '../_lib/json.js';
 
 const SEGMENTS = new Set([
@@ -46,7 +47,7 @@ const MAX_BLAST = 2000;
 // Cooldown between blasts to prevent fat-finger double-sends + protect
 // the shared Resend rate limit. Five minutes is enough to notice a
 // misfire ("oops, wrong segment") before a second send goes out.
-const BLAST_COOLDOWN_MS = 5 * 60 * 1000;
+const BLAST_COOLDOWN_SECONDS = 5 * 60;
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
@@ -67,42 +68,29 @@ export default async function handler(req, res) {
     if (!subject) return badRequest(res, 'Subject is required');
     if (!htmlIn)  return badRequest(res, 'Body is required');
 
-    // Cooldown: refuse a second blast from the same admin within
-    // BLAST_COOLDOWN_MS. Catches fat-finger double-sends + protects the
-    // shared Resend rate limit. The audit-events table already records
-    // every blast, so we just check the most recent one. dryRun
-    // is exempt so the admin can preview-then-send without waiting.
-    if (!dryRun) {
-      const actorPreview = await getAdminActor(req);
-      if (actorPreview?.id) {
-        try {
-          const recent = await sql`
-            SELECT created_at FROM audit_events
-            WHERE actor_user_id = ${actorPreview.id}
-              AND action = 'email_blast'
-              AND created_at >= NOW() - (${Math.ceil(BLAST_COOLDOWN_MS / 1000)} || ' seconds')::interval
-            ORDER BY created_at DESC
-            LIMIT 1
-          `;
-          if (recent.rows[0]) {
-            const sinceMs = Date.now() - new Date(recent.rows[0].created_at).getTime();
-            const waitS = Math.max(1, Math.ceil((BLAST_COOLDOWN_MS - sinceMs) / 1000));
-            return badRequest(res, `Cooldown - wait ${waitS}s before sending another blast (you sent one ${Math.floor(sinceMs / 1000)}s ago).`);
-          }
-        } catch (e) {
-          // audit_events absent on older deploys - skip the cooldown
-          // check rather than fail-closed. Logged for visibility.
-          console.warn('[email-blast] cooldown check skipped:', e.message);
-        }
-      }
-    }
-
     const recipients = await loadSegment(segment, { marketingOnly: purpose === 'marketing' });
     if (recipients.length > MAX_BLAST) {
       return badRequest(res, `Segment has ${recipients.length} recipients - over the per-blast cap of ${MAX_BLAST}.`);
     }
     if (dryRun) {
       return ok(res, { dryRun: true, recipients: recipients.length, purpose });
+    }
+
+    // Cooldown: one blast per operator every five minutes, so a double
+    // click (or the same form sent from two tabs, or a retry after a slow
+    // response) cannot email everyone twice. The claim is made HERE,
+    // before the first email goes out. It used to be read from the audit
+    // record of the last blast, which is written only after the whole run
+    // has finished: a second request arriving while the first was still
+    // sending (a run takes up to a minute) found no record and sent the
+    // lot again. A dry run sends nothing and is not limited, and neither
+    // is a segment with nobody in it.
+    const actor = await getAdminActor(req);
+    if (recipients.length > 0) {
+      const claim = await claimCooldown(`email-blast:${actor?.id || 'operator'}`, BLAST_COOLDOWN_SECONDS);
+      if (!claim.claimed) {
+        return badRequest(res, `Cooldown - wait ${claim.waitSeconds}s before sending another blast (you sent one ${claim.sinceSeconds}s ago).`);
+      }
     }
 
     const html = emailShell({
@@ -145,7 +133,6 @@ export default async function handler(req, res) {
       }
     }
 
-    const actor = await getAdminActor(req);
     await recordAudit(req, {
       actor, action: 'email_blast',
       meta: { segment, purpose, subject, recipients: recipients.length, sent, skipped, failed },

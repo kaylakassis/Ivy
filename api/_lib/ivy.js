@@ -21,6 +21,7 @@ import { listGoalsWithProgress } from './goals.js';
 import { readStreak } from './streak.js';
 import { listMemories } from './ivyMemory.js';
 import { reportError } from './monitoring.js';
+import { costWeightedTokens } from './ivyPricing.js';
 
 // Single shared client. Reads ANTHROPIC_API_KEY from env automatically.
 let _client = null;
@@ -150,6 +151,21 @@ const TOOL_LOOP_CAP = 8;
 // free; input is where that cost lands.
 const DAILY_REQUEST_CAP = 80;
 const DAILY_TOKEN_CAP = 400_000;
+// A SECOND daily token limit, for what the one above cannot see. The model
+// reports text it has cached separately from input_tokens (as cache writes
+// and cache reads), and nearly everything Ivy sends is cached: her
+// instructions, the conversation so far and, with it, any attachment. So
+// the limit above in practice counted replies and little else, and the
+// 3.5 MB attachment it was widened to catch still rode for free, turn after
+// turn. This one counts everything, cached text at what it costs next to a
+// plain input token (api/_lib/ivyPricing.js). It is set well above an
+// ordinary full day (80 messages come to roughly a million), so it changes
+// nothing for normal use and stops a day of very large attachments.
+// IVY_DAILY_COST_TOKEN_CAP retunes it without a deploy; 0 turns it off.
+function dailyCostTokenCap() {
+  const v = Number(process.env.IVY_DAILY_COST_TOKEN_CAP ?? 2_000_000);
+  return Number.isFinite(v) && v > 0 ? v : 0;
+}
 
 // Per-workspace MONTHLY allowance of Ivy messages. This is the number that
 // sets the floor on margin: at roughly $0.03-0.06 a message, 100 a month
@@ -171,10 +187,16 @@ function monthResetsAt() {
 // level, so a scripted signup wave hits the ceiling before the bill does. The
 // token cap is combined input + output. Set 0 (or blank) to disable a check.
 // Read per-call so ops can retune without a redeploy.
+// costToken is the platform-wide twin of the per-workspace cached-text limit
+// (see dailyCostTokenCap): everything counted, cached text at its cost
+// weight. The token cap above keeps its meaning and its number; this is an
+// extra ceiling under its own name (IVY_GLOBAL_DAILY_COST_TOKEN_CAP), set
+// high enough that ordinary traffic reaches the other two first.
 function globalIvyCaps() {
   return {
     token:   Number(process.env.IVY_GLOBAL_DAILY_TOKEN_CAP   ?? 5_000_000),
     request: Number(process.env.IVY_GLOBAL_DAILY_REQUEST_CAP ?? 50_000),
+    costToken: Number(process.env.IVY_GLOBAL_DAILY_COST_TOKEN_CAP ?? 60_000_000),
   };
 }
 
@@ -182,24 +204,31 @@ function globalIvyCaps() {
 // per instance so the check adds ~one aggregate query/min, not one per message
 // (the SUM scans today's ivy_usage — indexed by day). A stale-by-≤60s value is
 // fine for a cost guardrail: worst case we overshoot by a minute of traffic.
-let _globalUsageCache = { at: 0, requests: 0, inputTokens: 0, outputTokens: 0, tokens: 0 };
+let _globalUsageCache = { at: 0, requests: 0, inputTokens: 0, outputTokens: 0, tokens: 0, costTokens: 0 };
 async function globalDailyIvyUsage() {
   const now = Date.now();
   if (now - _globalUsageCache.at < 60_000) return _globalUsageCache;
   try {
+    // One row per model: cached text is weighted by that model's prices.
     const { rows } = await sql`
-      SELECT COALESCE(SUM(request_count), 0)::bigint AS requests,
+      SELECT model,
+             COALESCE(SUM(request_count), 0)::bigint AS requests,
              COALESCE(SUM(input_tokens), 0)::bigint  AS input_tokens,
-             COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens
-        FROM ivy_usage WHERE day = CURRENT_DATE`;
-    const inputTokens = Number(rows[0]?.input_tokens || 0);
-    const outputTokens = Number(rows[0]?.output_tokens || 0);
+             COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
+             COALESCE(SUM(cache_read_tokens), 0)::bigint     AS cache_read_tokens,
+             COALESCE(SUM(cache_creation_tokens), 0)::bigint AS cache_creation_tokens
+        FROM ivy_usage WHERE day = CURRENT_DATE
+       GROUP BY model`;
+    const sum = (k) => rows.reduce((n, r) => n + Number(r[k] || 0), 0);
+    const inputTokens = sum('input_tokens');
+    const outputTokens = sum('output_tokens');
     _globalUsageCache = {
       at: now,
-      requests: Number(rows[0]?.requests || 0),
+      requests: sum('requests'),
       inputTokens,
       outputTokens,
       tokens: inputTokens + outputTokens,
+      costTokens: costWeightedTokens(rows),
     };
   } catch { /* keep the last value; a read error must never block Ivy */ }
   return _globalUsageCache;
@@ -212,8 +241,9 @@ export async function globalIvyCeiling() {
   const caps = globalIvyCaps();
   const set = (k) => process.env[k] != null && String(process.env[k]).trim() !== '';
   return {
-    tokenCap: caps.token, requestCap: caps.request,
+    tokenCap: caps.token, requestCap: caps.request, costTokenCap: caps.costToken,
     tokenCapSet: set('IVY_GLOBAL_DAILY_TOKEN_CAP'), requestCapSet: set('IVY_GLOBAL_DAILY_REQUEST_CAP'),
+    costTokenCapSet: set('IVY_GLOBAL_DAILY_COST_TOKEN_CAP'),
     usage: await globalDailyIvyUsage(),
   };
 }
@@ -226,7 +256,8 @@ export async function globalIvyCapStatus() {
   const g = await globalDailyIvyUsage();
   const tokenCapped   = caps.token   > 0 && g.tokens       >= caps.token;
   const requestCapped = caps.request > 0 && g.requests     >= caps.request;
-  return { capped: tokenCapped || requestCapped, tokenCapped, requestCapped, ...g };
+  const costTokenCapped = caps.costToken > 0 && g.costTokens >= caps.costToken;
+  return { capped: tokenCapped || requestCapped || costTokenCapped, tokenCapped, requestCapped, costTokenCapped, ...g };
 }
 
 export function serializeSession(row, lastPreview) {
@@ -610,6 +641,16 @@ export async function generateReply(text, ctx, history = [], workspaceId = null,
         usage,
       };
     }
+    // Everything counted, cached text (attachments, long conversations)
+    // included: see dailyCostTokenCap.
+    if (usage.costTokenCap > 0 && usage.costTokens >= usage.costTokenCap) {
+      return {
+        text: sanitizeIvyReply(capExceededMessage('cost-tokens', usage)),
+        mode: 'mock',
+        error: 'daily-token-cap',
+        usage,
+      };
+    }
   }
 
   // The turn's record of what the tools did (see ledgerEntry in ivyTools.js)
@@ -754,7 +795,9 @@ function allowanceUsedMessage(usage) {
 function capExceededMessage(kind, usage) {
   const reason = kind === 'requests'
     ? `you've hit today's chat limit (${DAILY_REQUEST_CAP} messages)`
-    : `you've used today's AI quota (${DAILY_TOKEN_CAP.toLocaleString()} tokens, counting what Ivy reads and writes)`;
+    : kind === 'cost-tokens'
+      ? "you've used today's AI quota (Ivy has read a lot today, and long attachments and long conversations count the most)"
+      : `you've used today's AI quota (${DAILY_TOKEN_CAP.toLocaleString()} tokens, counting what Ivy reads and writes)`;
   return `Just a heads up - ${reason}. Ivy will be back to full power tomorrow. In the meantime here's a quick take based on your numbers:\n\n${kind === 'requests' ? 'Pace yourself for the rest of the day; come back fresh tomorrow with the most important question on your mind.' : 'Your snapshot is in the right rail - pick the biggest red flag and act on it before tomorrow.'}`;
 }
 
@@ -781,26 +824,35 @@ export async function monthlyAllowanceStatus(workspaceId) {
 
 export async function getDailyUsage(workspaceId) {
   const [{ rows }, month] = await Promise.all([
+    // One row per model: cached text is weighted by that model's prices.
     sql`
     SELECT
+      model,
       COALESCE(SUM(request_count), 0)::int   AS requests,
       COALESCE(SUM(input_tokens), 0)::bigint  AS input_tokens,
-      COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens
+      COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
+      COALESCE(SUM(cache_read_tokens), 0)::bigint     AS cache_read_tokens,
+      COALESCE(SUM(cache_creation_tokens), 0)::bigint AS cache_creation_tokens
     FROM ivy_usage
     WHERE workspace_id = ${workspaceId}
       AND day = CURRENT_DATE
+    GROUP BY model
   `,
     getMonthlyUsage(workspaceId),
   ]);
-  const r = rows[0] || {};
-  const inputTokens = Number(r.input_tokens || 0);
-  const outputTokens = Number(r.output_tokens || 0);
+  const sum = (k) => rows.reduce((n, r) => n + Number(r[k] || 0), 0);
+  const inputTokens = sum('input_tokens');
+  const outputTokens = sum('output_tokens');
   return {
-    requests: Number(r.requests || 0),
+    requests: sum('requests'),
     inputTokens,
     outputTokens,
     // Combined (input + output) is what the daily cap is checked against.
     tokens: inputTokens + outputTokens,
+    // Everything, cached text included at its cost weight: what the second
+    // daily limit is checked against (see dailyCostTokenCap).
+    costTokens: costWeightedTokens(rows),
+    costTokenCap: dailyCostTokenCap(),
     tokenCap: DAILY_TOKEN_CAP,
     requestCap: DAILY_REQUEST_CAP,
     // Kept for older clients that read the output-only field name.

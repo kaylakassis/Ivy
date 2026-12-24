@@ -6,6 +6,7 @@ import { mapSubStatus } from './memberships.js';
 import { notifyClientSubscriptionPastDue } from './clientSubscriptionNotify.js';
 import { notifyPurchaseRefunded, clientContact } from './purchaseRefundNotify.js';
 import { notifyOwnerSafe } from './push.js';
+import { releaseProgramHolds, keepProgramHolds } from './programHolds.js';
 
 export const BILLING = new Set(['one_time', 'month', 'year']);
 
@@ -270,6 +271,15 @@ export async function applyProgramSubscription({ workspaceId, sub }) {
   if (coupon) {
     await sql`INSERT INTO program_coupon_redemptions (workspace_id, coupon_id, program_id, client_id, ref)
               VALUES (${workspaceId}, ${coupon.id}, ${p.id}, ${c.id}, ${sub.id}) ON CONFLICT (coupon_id, ref) DO NOTHING`;
+  }
+  // The place held while this buyer was in the checkout. The subscription
+  // now speaks for itself (a member counts, and so does the code's use), so
+  // the hold goes; while the first payment is still being confirmed it
+  // stays. After the writes above on purpose.
+  if (cohortId || coupon) {
+    const holds = { workspaceId, metadata: sub.metadata, clientIds: [c.id] };
+    await (sub.status === 'incomplete' ? keepProgramHolds({ ...holds, pending: 'subscription' }) : releaseProgramHolds(holds))
+      .catch((e) => console.warn('[programs] hold update failed:', e?.message));
   }
   // A fresh (or returning) subscriber: tell the owner once per enrollment.
   if (status === 'active' && (r.previousStatus == null || r.previousStatus === 'cancelled') && r.id) {

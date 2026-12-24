@@ -454,7 +454,10 @@ export default async function handler(req, res) {
       const limit = (cap, isSet, name) => (cap > 0
         ? `${n(cap)} (${isSet ? `set in Vercel as ${name}` : `the built-in default; add ${name} in Vercel to change it`})`
         : `off (${name} is set to 0)`);
-      const todayPct = Math.max(share(c.usage.tokens, c.tokenCap), share(c.usage.requests, c.requestCap));
+      // The third ceiling counts everything, cached text (the reused
+      // instructions, conversations, attachments) at its cost weight.
+      const costPct = share(c.usage.costTokens, c.costTokenCap);
+      const todayPct = Math.max(share(c.usage.tokens, c.tokenCap), share(c.usage.requests, c.requestCap), costPct);
       const p = peak.rows[0];
       const peakPct = p ? Math.max(share(p.tokens, c.tokenCap), share(p.msgs, c.requestCap)) : 0;
       const detail = [
@@ -462,7 +465,8 @@ export default async function handler(req, res) {
         p ? `Busiest day in the last 30: ${n(p.msgs)} messages (${peakPct}%).` : null,
         room != null ? `At the recent average of ${n(Math.round(perMsg))} counted tokens a message, the ceiling allows about ${n(Math.min(room, c.requestCap > 0 ? c.requestCap : room))} messages a day across all businesses.` : null,
         `Token limit: ${limit(c.tokenCap, c.tokenCapSet, 'IVY_GLOBAL_DAILY_TOKEN_CAP')}. Message limit: ${limit(c.requestCap, c.requestCapSet, 'IVY_GLOBAL_DAILY_REQUEST_CAP')}.`,
-        'When it is reached, Ivy stops answering for everyone until midnight UTC.',
+        `Limit with reused text counted at its cost: ${limit(c.costTokenCap, c.costTokenCapSet, 'IVY_GLOBAL_DAILY_COST_TOKEN_CAP')}, today at ${n(c.usage.costTokens)} (${costPct}%).`,
+        'When any of them is reached, Ivy stops answering for everyone until midnight UTC.',
       ].filter(Boolean).join(' ');
       checks.push(check('ai_ceiling', 'Ivy daily ceiling', Math.max(todayPct, peakPct) >= 70 ? 'warn' : 'ok', detail));
     } catch (e) {

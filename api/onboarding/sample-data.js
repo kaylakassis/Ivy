@@ -13,6 +13,7 @@ import { sql } from '../_lib/db.js';
 import { requireUser, ensureWorkspace } from '../_lib/auth.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { methodNotAllowed, ok, serverError } from '../_lib/json.js';
+import { workspaceToday } from '../_lib/businessDay.js';
 
 const DEMO_EMAIL = 'john.doe@example.com';
 
@@ -59,9 +60,9 @@ export default async function handler(req, res) {
       // A draft invoice so Finance isn't empty. Draft = not counted as revenue.
       const number = `SAMPLE-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
       await sql`
-        INSERT INTO invoices (workspace_id, number, client_id, client_name, client_email, items, status, notes)
+        INSERT INTO invoices (workspace_id, number, client_id, client_name, client_email, issue_date, items, status, notes)
         VALUES (
-          ${workspaceId}, ${number}, ${clientId}, 'John Doe', ${DEMO_EMAIL},
+          ${workspaceId}, ${number}, ${clientId}, 'John Doe', ${DEMO_EMAIL}, ${await workspaceToday(workspaceId)},
           ${JSON.stringify([{ description: 'Sample service', quantity: 1, rate: 100 }])}::jsonb,
           'draft', '[Sample] Example invoice'
         )
