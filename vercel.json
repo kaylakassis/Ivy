@@ -41,6 +41,10 @@
       "schedule": "0 8 * * *"
     },
     {
+      "path": "/api/cron/autopay-sweep",
+      "schedule": "40 * * * *"
+    },
+    {
       "path": "/api/cron/invoice-overdue",
       "schedule": "30 9 * * *"
     },

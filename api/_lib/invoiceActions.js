@@ -12,6 +12,7 @@ import { fetchOwnedInvoice, serializeInvoice } from './finance.js';
 import { restoreStock } from './products.js';
 import { restoreGiftCardCreditForInvoice } from './giftCards.js';
 import { recordWorkspaceAudit } from './audit.js';
+import { settleOrCloseOpenCheckout } from './invoicePayments.js';
 import { invoiceActions } from '../../src/lib/invoiceRules.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,6 +39,21 @@ export async function voidInvoiceCore({ workspaceId, id, actor = null, req = nul
   const inv = await load(workspaceId, id);
   const rule = invoiceActions(inv).void;
   if (!rule.ok) throw refused(rule.why);
+
+  // A card payment page the client opened earlier stays payable at the
+  // payment provider until it is closed, whatever this invoice says. Left
+  // open, the client could finish paying AFTER the void: the payment would
+  // land on an invoice that says nothing is owed, with its gift card credit
+  // and stock already put back. So close it first. If that page was in
+  // fact paid a moment ago (the confirmation has not reached us yet), the
+  // invoice is settled now and must not be voided.
+  const open = await settleOrCloseOpenCheckout(inv);
+  if (open === 'paid') {
+    throw refused('This invoice was paid a moment ago, so it was not voided. Refresh to see the payment. To give the money back, refund it.');
+  }
+  if (open === 'processing') {
+    throw refused('A bank payment for this invoice is on its way, so it was not voided. It will show as paid when the payment clears.');
+  }
 
   // POS sales decrement stock at pay-link issuance, so voiding an unpaid
   // sale puts the units back. Balanced pairs ('restocked' vs

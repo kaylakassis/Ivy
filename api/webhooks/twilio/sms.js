@@ -16,7 +16,7 @@ import { verifyTwilioSignature } from '../../_lib/twilio.js';
 import { recordWebhookFailure, SIGNATURE_FAILURE } from '../../_lib/webhookFailures.js';
 import { normalizePhone } from '../../_lib/sms.js';
 import { notifyOwnerSafe } from '../../_lib/push.js';
-import { markProcessed, releaseProcessed } from '../../_lib/webhookDedup.js';
+import { markProcessed, releaseProcessed, withEventClaims } from '../../_lib/webhookDedup.js';
 
 export const config = { api: { bodyParser: false } };
 
@@ -31,7 +31,10 @@ function twiml(res, body = '') {
   res.end(`<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`);
 }
 
-export default async function handler(req, res) {
+// Wrapped so the event claim is stamped complete only once this returns
+// (api/_lib/webhookDedup.js).
+export default withEventClaims(handler);
+async function handler(req, res) {
   if (req.method !== 'POST') { res.statusCode = 405; return res.end('Method Not Allowed'); }
   // Tracked across the try so the catch can release the dedup claim and let
   // Twilio's retry re-process the message instead of getting silently

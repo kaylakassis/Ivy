@@ -224,9 +224,34 @@ function ProviderRow({
   const [connecting, setConnecting] = useState(false);
   const disconnect = async () => {
     if (!(await confirmAction({ title: `Disconnect ${label}?`, confirmLabel: 'Disconnect', danger: true }))) return;
-    setDisconnecting(true);
-    try { await api.post(disconnectPath); await onChanged(); }
-    finally { setDisconnecting(false); }
+    setDisconnecting(true); onError?.(null);
+    try {
+      try {
+        await api.post(disconnectPath);
+      } catch (e) {
+        // Clients are still being billed through this account (memberships,
+        // program subscriptions, automatic invoice payments). The server
+        // changed nothing; say what would end and ask before going ahead.
+        if (e.details?.code !== 'live_billing') throw e;
+        const live = e.details.live || {};
+        const lines = [
+          live.memberships ? `${live.memberships} ${live.memberships === 1 ? 'membership' : 'memberships'}` : null,
+          live.programs ? `${live.programs} ${live.programs === 1 ? 'program subscription' : 'program subscriptions'}` : null,
+          live.autopay ? `${live.autopay} ${live.autopay === 1 ? 'automatic invoice payment' : 'automatic invoice payments'}` : null,
+        ].filter(Boolean).join(', ');
+        const goAhead = await confirmAction({
+          title: 'Clients are still being billed',
+          body: `Still running through ${label}: ${lines}. Disconnecting will cancel these now. Your clients will not be charged again, each of them will be emailed to say it has ended, and they would need to sign up again if you reconnect later.`,
+          confirmLabel: 'Cancel them and disconnect',
+          danger: true,
+        });
+        if (!goAhead) return;
+        await api.post(disconnectPath, { endLiveBilling: true });
+      }
+      await onChanged();
+    } catch (e) {
+      onError?.(e.message || `Could not disconnect ${label}. Please try again.`);
+    } finally { setDisconnecting(false); }
   };
   const connected = !!provider?.connected;
 

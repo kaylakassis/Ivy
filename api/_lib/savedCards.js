@@ -17,6 +17,7 @@ import {
   findOrCreateCustomer, fetchPaymentIntent, fetchPaymentMethod,
   setDefaultPaymentMethod, chargeOffSession, hideCardFromCheckout, listCustomerCards,
 } from './stripe.js';
+import { LIMIT_CODE } from './newBusinessLimits.js';
 
 // Display fragments only - never Stripe ids.
 export function describeSavedCard(row) {
@@ -116,10 +117,46 @@ export async function storeCardFromPaymentIntent({ creds, workspaceId, clientId,
 //   { outcome: 'declined', message }          - card refused; caller offers
 //                                               another way to pay
 // Never throws for Stripe-side outcomes; only for programmer errors.
+//
+// The idempotency key. The payment provider keeps the first answer to a
+// key for 24 hours and replays it for every repeat. The key used to be
+// the invoice and the amount only, which made two things go wrong after a
+// refusal: trying the same card again that day (say, after topping up the
+// account) replayed the old refusal without asking the bank, and trying a
+// REPLACED card was rejected outright because the request no longer
+// matched the one the key was first used with.
+//
+// The key is now invoice + amount + card + how many times this invoice's
+// saved card has been refused. A double tap or a retry after a timeout
+// still carries the same key (the counter only moves on a definite
+// refusal), so it still cannot charge twice.
+export function savedCardChargeKey({ invoiceId, amountCents, paymentMethodId, attempt }) {
+  return `inv-saved-${invoiceId}-${amountCents}-${paymentMethodId}-a${Number(attempt) || 0}`;
+}
+
+// Did the provider give a definite "no", or do we not know what happened?
+// No answer, provider trouble, rate limiting, or the same key still in
+// flight all mean money may or may not have moved: the next try must
+// carry the SAME key so it finds out instead of charging again.
+function chargeResultUnknown(err) {
+  if (err?.code === LIMIT_CODE) return false;
+  return !err?.status || err.status >= 500 || err.status === 429 || err.stripeCode === 'idempotency_key_in_use';
+}
+
 export async function chargeInvoiceWithSavedCard({ creds, inv, client, amountCents, currency }) {
   if (!client?.stripe_customer_id || !client?.payment_method_id) {
     return { outcome: 'declined', message: 'No saved card on file for this business.' };
   }
+  // Read fresh, not from the caller's copy of the invoice: a refusal a
+  // moment ago in another tab must count.
+  const counted = await sql`SELECT saved_card_attempts FROM invoices WHERE id = ${inv.id} AND workspace_id = ${inv.workspace_id}`;
+  const attempt = Number(counted.rows[0]?.saved_card_attempts) || 0;
+  // A definite refusal uses this key up. Conditional on the count we read,
+  // so two taps that both got the same refusal move it once.
+  const keyUsedUp = () => sql`
+    UPDATE invoices SET saved_card_attempts = saved_card_attempts + 1
+     WHERE id = ${inv.id} AND workspace_id = ${inv.workspace_id} AND saved_card_attempts = ${attempt}`
+    .catch((e) => console.error('[saved-card] could not count the refusal:', e.message));
   try {
     const pi = await chargeOffSession({
       secretKey: creds.secretKey, stripeAccount: creds.stripeAccount,
@@ -131,23 +168,33 @@ export async function chargeInvoiceWithSavedCard({ creds, inv, client, amountCen
         invoice_id: inv.id, invoice_number: inv.number, workspace_id: inv.workspace_id,
         client_id: client.id, source: 'saved_card',
       },
-      // One charge per invoice + amount: a double tap or a function retry
-      // returns Stripe's original PaymentIntent instead of charging twice.
-      idempotencyKey: `inv-saved-${inv.id}-${amountCents}`,
+      // A double tap or a function retry returns Stripe's original
+      // PaymentIntent instead of charging twice (see savedCardChargeKey).
+      idempotencyKey: savedCardChargeKey({ invoiceId: inv.id, amountCents, paymentMethodId: client.payment_method_id, attempt }),
     });
     if (pi.status === 'succeeded') return { outcome: 'succeeded', paymentIntent: pi };
     if (pi.status === 'requires_action' || pi.status === 'requires_confirmation' || pi.status === 'requires_payment_method') {
       return { outcome: 'requires_action', paymentIntent: pi };
     }
     if (pi.status === 'processing') return { outcome: 'succeeded', paymentIntent: pi, processing: true };
+    await keyUsedUp();
     return { outcome: 'declined', message: 'The saved card could not be charged.' };
   } catch (err) {
+    // The new-business limit refuses before anything is sent: no key was
+    // used, nothing to count.
+    if (err?.code === LIMIT_CODE) return { outcome: 'declined', message: err.message };
+    // We do not know whether money moved. Keep the key as it is, so the
+    // next tap asks about THIS charge instead of making a second one.
+    if (chargeResultUnknown(err)) {
+      return { outcome: 'declined', unknown: true, message: 'We could not confirm that payment. Please try again in a moment.' };
+    }
     // Stripe answers 402 with code authentication_required when the bank
     // insists on 3DS for an off-session charge; everything else is a
     // decline the client has to resolve with a different card.
     if (err.stripeCode === 'authentication_required' || /authentication/i.test(err.message || '')) {
       return { outcome: 'requires_action' };
     }
+    await keyUsedUp();
     return { outcome: 'declined', message: err.message || 'The saved card was declined.' };
   }
 }

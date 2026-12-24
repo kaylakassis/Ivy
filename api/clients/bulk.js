@@ -19,6 +19,7 @@ import { ensureActiveWorkspace } from '../_lib/workspaceGate.js';
 import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { recordWorkspaceAudit } from '../_lib/audit.js';
+import { clientsStillBilling, stillBillingMessage } from '../_lib/clientLiveBilling.js';
 import { badRequest, methodNotAllowed, ok, serverError } from '../_lib/json.js';
 
 const VALID_ACTIONS = new Set(['archive', 'delete', 'set-stage']);
@@ -76,6 +77,20 @@ export default async function handler(req, res) {
       // historical financial rows keep the data they need (client
       // name copied at creation). Workspace-scoped WHERE so a
       // crafted id list can't reach across tenants.
+      //
+      // A client with a membership or program subscription that is still
+      // billing is refused, exactly as the single delete refuses them
+      // (api/clients/[id].js): the cascade would remove the row while the
+      // payment provider kept charging the person. The whole request is
+      // refused, so a selection is never half deleted.
+      const live = await clientsStillBilling(workspaceId, ids);
+      if (live.length > 0) {
+        return res.status(400).json({
+          error: stillBillingMessage(live, ids.length),
+          code: 'clients_still_billing',
+          blocked: live.map((b) => b.clientId),
+        });
+      }
       const r = await sql.query(
         `DELETE FROM clients WHERE workspace_id = $1 AND id = ANY($2::uuid[])`,
         [workspaceId, ids],

@@ -514,13 +514,17 @@ export async function fetchSubscription({ secretKey, stripeAccount, subscription
 // POSITIVE credit amount; Stripe stores credits as a NEGATIVE balance
 // transaction, so we send -amountCents. Used by the referral program
 // (api/_lib/referrals.js) to reward "refer one, get one" months.
-export async function applyCustomerCredit({ secretKey, customerId, amountCents, currency = 'usd', description }) {
+// idempotencyKey: pass one whenever the same credit could be asked for
+// twice (a retry after a timeout). With the same key the payment provider
+// returns the first result and does not credit again.
+export async function applyCustomerCredit({ secretKey, customerId, amountCents, currency = 'usd', description, idempotencyKey }) {
   if (!customerId) throw new Error('customerId is required');
   const cents = Math.round(Number(amountCents));
   if (!Number.isFinite(cents) || cents <= 0) throw new Error('amountCents must be a positive number');
   return stripeFetch(`/customers/${encodeURIComponent(customerId)}/balance_transactions`, {
     method: 'POST',
     secretKey,
+    idempotencyKey,
     body: {
       amount: -cents,            // negative = credit toward future invoices
       currency,

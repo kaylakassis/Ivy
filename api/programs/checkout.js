@@ -25,7 +25,7 @@ import { buyerIsSignedInAs } from '../_lib/checkoutIdentity.js';
 import { appUrl } from '../_lib/tokens.js';
 import { fetchFinanceSettings } from '../_lib/finance.js';
 import { isUuid } from '../_lib/programs.js';
-import { findValidCoupon, ensureStripeCoupon, trialEligible, pickCohort, bundleFor, INVALID_CODE } from '../_lib/programCommerce.js';
+import { findValidCoupon, ensureStripeCoupon, couponDiscountCents, couponLabel, trialEligible, pickCohort, bundleFor, INVALID_CODE } from '../_lib/programCommerce.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
 import { loadWorkspaceAccess, archivedForbidden } from '../_lib/businessAccess.js';
 import { answeredLimitRefusal } from '../_lib/newBusinessLimits.js';
@@ -108,7 +108,22 @@ export default async function handler(req, res) {
       'metadata[purpose]': 'program',
     };
     if (cohort) bodyParams['metadata[cohort_id]'] = cohort.id;
-    if (coupon) {
+    // A code is for the PROGRAM. The payment provider can only apply a
+    // coupon to a whole checkout, so with an add-on package in the same
+    // checkout it also discounted the package: a 100% code on a $49
+    // program made a $600 package free. When the add-on is in the cart the
+    // code is therefore taken off the program's own line here and no
+    // coupon is sent; the amount goes along in metadata so the sale still
+    // records the code and what it took off. (Add-ons are one-time
+    // purchases only, so a subscription always uses the provider's coupon.)
+    const codeOnProgramLineOnly = !!coupon && !!addOn && !recurring;
+    if (coupon && codeOnProgramLineOnly) {
+      const off = couponDiscountCents(coupon, p.price_cents);
+      bodyParams['line_items[0][price_data][unit_amount]'] = Number(p.price_cents) - off;
+      bodyParams['line_items[0][price_data][product_data][description]'] = `${couponLabel(coupon)} with code ${coupon.code}`;
+      bodyParams['metadata[coupon_id]'] = coupon.id;
+      bodyParams['metadata[coupon_discount_cents]'] = off;
+    } else if (coupon) {
       bodyParams['discounts[0][coupon]'] = await ensureStripeCoupon({ coupon, creds });
       bodyParams['metadata[coupon_id]'] = coupon.id;
     }

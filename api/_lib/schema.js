@@ -2773,6 +2773,16 @@ CREATE TABLE IF NOT EXISTS webhook_event_dedup (
   processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (provider, event_id)
 );
+-- When the handler finished with the event. A claim (the row) is written
+-- before the work; this is stamped after it (api/_lib/webhookDedup.js). A
+-- claim that never completed can be taken over by a later delivery, so a
+-- function stopped part way no longer loses the event.
+--
+-- DEFAULT NOW() is deliberate: adding the column stamps every row that
+-- already existed as complete (they were all handled under the old rule),
+-- once, at the moment the column is added. New claims write NULL
+-- explicitly.
+ALTER TABLE webhook_event_dedup ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ DEFAULT NOW();
 -- Retention sweep filters by processed_at < NOW() - 90 days.
 CREATE INDEX IF NOT EXISTS idx_webhook_event_dedup_processed
   ON webhook_event_dedup(processed_at);
@@ -4601,6 +4611,12 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_agreement_id UUID REFERENC
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_status TEXT;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_attempts INT NOT NULL DEFAULT 0;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_last_attempt_at TIMESTAMPTZ;
+-- How many times the client's saved card has been REFUSED on this invoice
+-- from the pay page ("pay with my saved card"). Part of that charge's
+-- idempotency key (api/_lib/savedCards.js): the payment provider replays
+-- its first answer for a repeated key for 24 hours, so without a counter a
+-- refusal was replayed on every later try that day.
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS saved_card_attempts INT NOT NULL DEFAULT 0;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_retry_at TIMESTAMPTZ;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_failed_at TIMESTAMPTZ;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_failure_code TEXT;

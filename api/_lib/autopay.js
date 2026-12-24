@@ -401,6 +401,26 @@ export async function endForRemovedCard({ workspaceId, clientId }) {
   return ended.length;
 }
 
+// The business disconnected its payment account. Every active approval was
+// for a card saved on that account, so none can be charged again: end
+// them, and tell those clients (they would otherwise expect to be
+// charged). A request the client has not answered yet has no card behind
+// it and is left alone; it can still be approved once payments are
+// connected again. Returns how many were ended.
+export async function endForDisconnectedAccount(workspaceId) {
+  if (!workspaceId) return 0;
+  const { rows } = await sql`
+    UPDATE autopay_agreements SET status = 'ended', ended_at = NOW(), ended_by = 'owner',
+           ended_reason = 'payments_disconnected', updated_at = NOW()
+     WHERE workspace_id = ${workspaceId} AND status = 'active'
+     RETURNING *`;
+  for (const a of rows.filter((x) => x.client_id)) {
+    // eslint-disable-next-line no-await-in-loop
+    await tellClientAutopayEnded(a, 'owner');
+  }
+  return rows.length;
+}
+
 // Daily housekeeping: approvals whose client or series was deleted can
 // never be used again; mark them ended so every screen agrees.
 export async function endOrphanedAgreements() {

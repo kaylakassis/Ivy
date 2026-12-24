@@ -64,3 +64,59 @@ export async function notifyClientSubscriptionPastDue({ workspaceId, clientId, k
     return { sent: false };
   }
 }
+
+// The business disconnected its payment account, which ends every
+// membership and program subscription billed through it. The client did
+// not ask for this, so they are told plainly: what ended, that it ended
+// today, and that their card will not be charged for it again.
+export function renderClientSubscriptionEnded({ business, firstName, kind, label, branding }) {
+  // A business that never set its name still has to read naturally.
+  const bizStart = escapeHtml(business || 'Your provider');
+  const bizMid = escapeHtml(business || 'your provider');
+  const isProgram = kind === 'program';
+  const what = label
+    ? (isProgram ? `your subscription to <strong>${escapeHtml(label)}</strong>` : `your <strong>${escapeHtml(label)}</strong> membership`)
+    : (isProgram ? 'your program subscription' : 'your membership');
+  const html = emailShell({
+    heading: isProgram ? 'Your program subscription has ended' : 'Your membership has ended',
+    branding,
+    body: `<p>Hi ${escapeHtml(firstName || 'there')},</p>
+      <p>${bizStart} has stopped taking payments through the account that billed ${what}, so it ended today.</p>
+      <p>Your card will not be charged for it again. You do not need to do anything.</p>
+      <p>If you have questions, or would like to carry on with ${bizMid}, reply to this email.</p>`,
+    footer: `Questions? Reply to this email to reach ${bizMid}.`,
+  });
+  const withBiz = business ? ` with ${business}` : '';
+  const subject = isProgram
+    ? `Your subscription to ${label || 'a program'}${withBiz} has ended`
+    : `Your ${label ? `${label} ` : ''}membership${withBiz} has ended`;
+  return { subject, html };
+}
+
+// kind: 'membership' | 'program'. label: tier or program title. Sent as a
+// receipt-class email: it is a notice about the client's own billing, so
+// it is not one they can have muted. Best-effort: never throws.
+export async function notifyClientSubscriptionEnded({ workspaceId, clientId, kind, label }) {
+  try {
+    if (!workspaceId || !clientId) return { sent: false };
+    const client = (await sql`
+      SELECT id, name, email FROM clients WHERE id = ${clientId} AND workspace_id = ${workspaceId}
+    `).rows[0];
+    if (!client?.email) return { sent: false };
+    const branding = await fetchBranding(workspaceId);
+    const rendered = renderClientSubscriptionEnded({
+      business: branding.businessName,
+      firstName: (client.name || '').split(/\s+/)[0],
+      kind, label, branding,
+    });
+    const r = await sendEmailToClient({
+      clientId: client.id, type: 'receipts', to: client.email,
+      subject: rendered.subject, html: rendered.html, replyTo: branding.replyTo,
+    });
+    return { sent: !!r?.sent };
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[clientSubscriptionNotify] ended notice failed:', err.message);
+    return { sent: false };
+  }
+}
