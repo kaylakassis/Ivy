@@ -35,7 +35,7 @@ function anthropic() {
   return _client;
 }
 
-// The model is resolved live (see ivyModel.js): the newest Opus the account
+// The model is resolved live (see ivyModel.js): the newest Sonnet the account
 // can see, unless pinned by the IVY_MODEL env var. currentIvyModel() is
 // what the UI shows.
 let currentModel = IVY_DEFAULT_MODEL;
