@@ -3713,6 +3713,60 @@ function PushTestCard() {
   );
 }
 
+// "Do server errors actually reach the crash reporter?" One click sends a
+// labelled test error through the same sender a real fault uses
+// (/api/admin/error-test) and shows how the service answered.
+function ErrorTestCard() {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const [err, setErr] = useState(null);
+
+  const send = async () => {
+    setBusy(true); setErr(null); setResult(null);
+    try {
+      setResult(await api.post('/admin/error-test', {}));
+    } catch (e) {
+      setErr(e.message || 'Could not send the test error');
+    } finally { setBusy(false); }
+  };
+
+  const told = {
+    sent: 'The crash reporter accepted it. Look for it there within a minute or two.',
+    off: 'Nothing was sent: SENTRY_DSN is missing or is not a valid address on this deploy. Set it in Vercel and redeploy.',
+    paused: 'Not sent: the crash reporter said it is receiving too many reports and asked us to wait. Try again later.',
+    refused: 'The crash reporter answered with an error. The DSN is probably for a deleted or different project.',
+    failed: 'The crash reporter did not answer. Check that SENTRY_DSN points at the right address.',
+  };
+
+  return (
+    <div className="card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div>
+        <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>Test error reporting</h3>
+        <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--muted)', lineHeight: 1.5, maxWidth: 600 }}>
+          Sends one test error, named IvyTestError, to the crash reporter the same way a real server
+          fault is sent. Nothing breaks and no customer sees anything.
+        </p>
+      </div>
+      <div>
+        <button className="btn btn-outline" onClick={send} disabled={busy} style={{ padding: '8px 14px', fontSize: 13 }}>
+          {busy ? 'Sending…' : 'Send a test error'}
+        </button>
+      </div>
+      {err && <div role="alert" style={{ fontSize: 13, color: 'var(--danger)' }}>{err}</div>}
+      {result && (
+        <div role="status" style={{ fontSize: 13, lineHeight: 1.6, color: result.outcome === 'sent' ? 'var(--fg-2)' : 'var(--danger)' }}>
+          <div>{told[result.outcome] || 'The test finished with an answer this page does not recognise.'}</div>
+          {result.eventId && result.outcome === 'sent' && (
+            <div style={{ marginTop: 4, color: 'var(--muted)' }}>
+              Search for this id: <code style={{ userSelect: 'all' }}>{result.eventId}</code> (environment: {result.environment})
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Production-readiness probe. Polls /api/admin/prod-readiness and
 // renders each env-var/feature check color-coded so the operator can
 // see at a glance what's still missing before flipping the public DNS.
@@ -3791,6 +3845,8 @@ function ReadinessTab() {
           </div>
         ))}
       </div>
+
+      <ErrorTestCard/>
 
       <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
         <strong>BLOCKER</strong> = launch is unsafe until fixed.

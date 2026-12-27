@@ -217,26 +217,35 @@ function retryAfterMs(res) {
   return Math.min(seconds, 60 * 60) * 1000;
 }
 
-// Resolves to 'sent', 'off' (no usable DSN), 'paused', 'refused' (the
-// service answered with an error) or 'failed' (no answer). Never rejects.
-export async function sendCrashReport(err, scope = {}, { dsn = process.env.SENTRY_DSN, fetchImpl = globalThis.fetch } = {}) {
+// Resolves to { outcome, eventId, status }. outcome is 'sent', 'off' (no
+// usable DSN), 'paused', 'refused' (the service answered with an error) or
+// 'failed' (no answer). eventId is the id the service will file the report
+// under, when one was built. Never rejects.
+export async function sendCrashReportDetailed(err, scope = {}, { dsn = process.env.SENTRY_DSN, fetchImpl = globalThis.fetch } = {}) {
+  let eventId = null;
   try {
     const target = parseDsn(dsn);
-    if (!target || typeof fetchImpl !== 'function') return 'off';
-    if (Date.now() < pausedUntil) return 'paused';
-    const body = buildEnvelope(buildEvent(err, scope));
+    if (!target || typeof fetchImpl !== 'function') return { outcome: 'off', eventId, status: null };
+    if (Date.now() < pausedUntil) return { outcome: 'paused', eventId, status: null };
+    const event = buildEvent(err, scope);
+    eventId = event.event_id;
     const res = await fetchImpl(target.endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-sentry-envelope' },
-      body,
+      body: buildEnvelope(event),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
     if (res.status === 429) {
       pausedUntil = Date.now() + retryAfterMs(res);
-      return 'paused';
+      return { outcome: 'paused', eventId, status: 429 };
     }
-    return res.ok ? 'sent' : 'refused';
+    return { outcome: res.ok ? 'sent' : 'refused', eventId, status: res.status };
   } catch {
-    return 'failed';
+    return { outcome: 'failed', eventId, status: null };
   }
+}
+
+// The same, for callers that only want to know how it went.
+export async function sendCrashReport(err, scope = {}, options = {}) {
+  return (await sendCrashReportDetailed(err, scope, options)).outcome;
 }
