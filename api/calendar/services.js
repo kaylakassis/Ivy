@@ -330,7 +330,6 @@ export default async function handler(req, res) {
     // Delete services not in the incoming list.
     for (const id of existingIds) {
       if (!incomingIds.has(id)) {
-        // eslint-disable-next-line no-await-in-loop
         await sql`DELETE FROM services WHERE id = ${id} AND workspace_id = ${workspaceId}`;
       }
     }
@@ -339,7 +338,6 @@ export default async function handler(req, res) {
     const out = [];
     for (const s of cleaned) {
       if (s.id && existingIds.has(s.id)) {
-        // eslint-disable-next-line no-await-in-loop
         const u = await sql`
           UPDATE services SET
             name = ${s.name},
@@ -373,7 +371,6 @@ export default async function handler(req, res) {
         `;
         out.push(serializeService(u.rows[0], { reminderDefaultMinutes: bizMinutes, owner: true }));
       } else {
-        // eslint-disable-next-line no-await-in-loop
         const i = await sql`
           INSERT INTO services (
             workspace_id, name, duration_minutes, price, display_order,

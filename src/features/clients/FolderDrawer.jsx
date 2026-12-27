@@ -38,7 +38,7 @@ export default function FolderDrawer({ folder, clients, onClose: onCloseNow, onU
   const load = () => api.get(`/projects/${encodeURIComponent(folder.id)}`)
     .then((r) => setLinked(r.linked || { bookings: [], invoices: [], quotes: [], documents: [] }))
     .catch(() => setLinked({ bookings: [], invoices: [], quotes: [], documents: [] }));
-  useEffect(() => { setLinked(null); load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [folder.id]);
+  useEffect(() => { setLinked(null); load(); }, [folder.id]);
 
   useEffect(() => { setName(folder.name); }, [folder.name]);
   useEffect(() => { setDescr(folder.description || ''); }, [folder.description]);

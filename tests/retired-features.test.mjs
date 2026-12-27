@@ -80,7 +80,6 @@ async function main() {
     ['stopping a timer', timeStop, { method: 'POST' }],
     ['billing time to an invoice', timeBill, { method: 'POST', body: { entryIds: [te] } }],
   ]) {
-    // eslint-disable-next-line no-await-in-loop
     r = await call(handler, { userId: u.id, ...opts });
     assert(r.statusCode === 410 && r.body.code === 'feature-retired' && /no longer part of Ivy/.test(r.body.error) && /is safe/.test(r.body.error), `${label}: refused with a plain sentence that says the data is safe`);
   }

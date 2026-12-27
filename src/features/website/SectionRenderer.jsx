@@ -1489,7 +1489,6 @@ function Shop({ data, handle }) {
   const checkout = async () => {
     const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim());
     if (!customerName.trim() || !validEmail) {
-      // eslint-disable-next-line no-alert
       showNotice('Name and a valid email are required.');
       return;
     }
@@ -1510,7 +1509,6 @@ function Shop({ data, handle }) {
       try { sessionStorage.removeItem(cartKey); } catch { /* ignore */ }
       window.location.assign(j.url);
     } catch (e) {
-      // eslint-disable-next-line no-alert
       showNotice({ title: 'Checkout did not start', body: e.message || 'Please try again.' });
     } finally { setBusy(false); }
   };

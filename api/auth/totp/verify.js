@@ -66,7 +66,6 @@ export default async function handler(req, res) {
       if (!encrypted) return false;
       try { return verifyTotp(base32Decode(decrypt(encrypted)), code, { drift: 1 }); }
       catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[totp/verify] decrypt failed for user', user.id, e.message);
         return false;
       }

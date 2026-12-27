@@ -96,7 +96,6 @@ async function handler(req, res) {
         await del(orphansToDelete);
         deleted = orphansToDelete.length;
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.error('[blob-prune] del() failed:', err.message);
         try { reportError(err); } catch { /* ignore */ }
       }
@@ -120,7 +119,6 @@ async function handler(req, res) {
 async function drainSource(queryFn, cursorField, onRow, batch = COLLECT_BATCH) {
   let cursor = null;
   for (let page = 0; page < MAX_COLLECT_PAGES; page++) {
-    // eslint-disable-next-line no-await-in-loop
     const { rows } = await queryFn(cursor);
     if (rows.length === 0) return true;
     for (const r of rows) onRow(r);
@@ -415,14 +413,12 @@ export async function collectReferencedPathnames() {
     ));
 
     if (drained.some((d) => d === false)) {
-      // eslint-disable-next-line no-console
       console.error('[blob-prune] a ref source exceeded MAX_COLLECT_PAGES - aborting to avoid false deletes');
       return null;
     }
 
     return refs;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[blob-prune] reference collection failed:', err.message);
     try { reportError(err); } catch { /* ignore */ }
     return null;

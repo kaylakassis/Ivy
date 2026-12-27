@@ -101,7 +101,6 @@ export default async function handler(req, res) {
       if (!h.ok && !pickedOne) {
         // No start date was picked: the next one that has room.
         for (const next of (await openCohorts(p)).filter((c) => c.id !== cohort.id)) {
-          // eslint-disable-next-line no-await-in-loop
           h = next.capacity == null ? { ok: true, id: null }
             : await holdPlace({ ...place, kind: 'cohort', limitId: next.id, limit: next.capacity, taken: () => cohortMembers(next.id) });
           if (h.ok) { cohort = next; break; }

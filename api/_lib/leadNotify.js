@@ -142,7 +142,6 @@ export async function notifyLeadInstantReply({ workspaceId, toEmail, leadName })
     if (!r.sent) return { sent: false, reason: r.reason };
     return { sent: true };
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[notifyLeadInstantReply] failed:', err.message);
     reportError(err, { extra: { workspaceId } });
     return { sent: false, reason: err.message };

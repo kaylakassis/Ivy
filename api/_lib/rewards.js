@@ -386,7 +386,6 @@ export async function issueReward({
           }),
         });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.warn('[rewards] reward email failed:', e.message);
       }
     }

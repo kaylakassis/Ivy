@@ -102,7 +102,6 @@ export async function voidInvoiceCore({ workspaceId, id, actor = null, req = nul
   }
   if (willRestock) {
     for (const it of stockItems) {
-      // eslint-disable-next-line no-await-in-loop
       await restoreStock({ workspaceId, productId: it.productId, qty: it.quantity });
     }
   }

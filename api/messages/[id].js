@@ -9,7 +9,7 @@ import { ensureActiveWorkspace } from '../_lib/workspaceGate.js';
 import { helperClientScope } from '../_lib/helpers.js';
 import { readBody } from '../_lib/body.js';
 import { fetchOwnedThread, serializeThread, serializeMessage } from '../_lib/messages.js';
-import { badRequest, created, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
+import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
 import { withIdempotency } from '../_lib/idempotency.js';
 import { requireSameOrigin } from "../_lib/security.js";
 import { notifyClientSafe } from '../_lib/push.js';
@@ -187,7 +187,6 @@ export default async function handler(req, res) {
             }),
           });
         } catch (mailErr) {
-          // eslint-disable-next-line no-console
           console.error('[messages] reply email failed:', mailErr.message);
         }
       }

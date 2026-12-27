@@ -87,7 +87,6 @@ async function run() {
   const b = ip(2);
   const statuses = [];
   for (let i = 0; i < ADDRESS_LOOKUPS_PER_MINUTE; i++) {
-    // eslint-disable-next-line no-await-in-loop
     statuses.push((await ask(`guess-${i}-${S}`, { from: b })).status);
   }
   assert(statuses.every((s) => s === 200), `the first ${ADDRESS_LOOKUPS_PER_MINUTE} are answered`);
@@ -106,7 +105,6 @@ async function run() {
   assert(r.status === 200 && r.data.found === true, 'another visitor is not affected');
   const c = ip(4);
   for (let i = 0; i < ADDRESS_LOOKUPS_PER_MINUTE + 10; i++) {
-    // eslint-disable-next-line no-await-in-loop
     await ask(i % 2 ? 'dashboard' : '../../etc/passwd', { from: c });
   }
   r = await ask(liveName, { from: c });

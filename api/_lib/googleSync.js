@@ -39,7 +39,6 @@ async function freshAccessToken(workspaceId, encrypted) {
   let accessToken;
   try { accessToken = await refreshAccessToken(refreshToken); }
   catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[google-sync] refresh token failed:', err.message);
     // A revoked/expired refresh token (invalid_grant) is PERMANENT — clear it
     // so the connection flips to disconnected (status derives from the token
@@ -124,7 +123,6 @@ export async function syncOnBookingCreated({ workspaceId, bookingId }) {
       WHERE id = ${bookingId} AND workspace_id = ${workspaceId}
     `;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[google-sync] create failed for booking', bookingId, err.message);
   }
 }
@@ -172,7 +170,6 @@ export async function syncOnBookingUpdated({ workspaceId, bookingId }) {
       `;
     }
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[google-sync] update failed for booking', bookingId, err.message);
   }
 }
@@ -350,7 +347,6 @@ export async function syncOnBookingDeleted({ workspaceId, googleEventId }) {
       eventId: googleEventId,
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[google-sync] delete failed:', err.message);
   }
 }

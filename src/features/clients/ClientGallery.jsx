@@ -53,11 +53,9 @@ export default function ClientGallery({ client, onSave }) {
           // resizes + strips EXIF so the actual upload is far smaller.
           throw new Error(`${rawFile.name || 'File'} is over 16 MB`);
         }
-        // eslint-disable-next-line no-await-in-loop
         const file = await processImageForUpload(rawFile);
         const ext = (file.name?.split('.').pop() || 'jpg').toLowerCase().slice(0, 5);
         const path = `clients/gallery-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-        // eslint-disable-next-line no-await-in-loop
         const blob = await upload(path, file, {
           access: 'public',
           handleUploadUrl: '/api/clients/photo-token',

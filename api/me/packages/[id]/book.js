@@ -207,7 +207,6 @@ export default async function handler(req, res) {
       if (maxAdvanceDays > 0 && slotMs > now + (maxAdvanceDays + 1) * 86_400_000) {
         return badRequest(res, `${s.date} ${fmtMin(s.startMin)}: further out than this business allows.`);
       }
-      // eslint-disable-next-line no-await-in-loop
       const conflict = await hasConflict({
         workspaceId: cp.workspace_id,
         dateISO: s.date, start: s.startMin, end: s.endMin,
@@ -283,13 +282,11 @@ export default async function handler(req, res) {
            WHERE id = ${cpId}
         `;
       } catch (rollbackErr) {
-        // eslint-disable-next-line no-console
         console.error('[packages/book] rollback failed:', rollbackErr.message);
       }
     };
     try {
       for (const s of slots) {
-        // eslint-disable-next-line no-await-in-loop
         const r = await sql`
           INSERT INTO bookings (
             workspace_id, service_id, client_id, client_name, client_email,
@@ -319,13 +316,11 @@ export default async function handler(req, res) {
     // request: all or nothing, and every session goes back.
     for (let i = 0; i < insertedIds.length; i++) {
       const s = slots[i];
-      // eslint-disable-next-line no-await-in-loop
       const lost = await losesBookingRace({
         workspaceId: cp.workspace_id, dateISO: s.date, start: s.startMin, end: s.endMin,
         serviceId, capacity, travelBufferMin: travelBuffer, bufferMin: bufferMinutes,
         bookingId: insertedIds[i],
       }).catch((e) => {
-        // eslint-disable-next-line no-console
         console.error('[packages/book] race recheck failed; keeping booking:', e.message);
         return false;
       });
@@ -339,7 +334,6 @@ export default async function handler(req, res) {
     // deposit; the fee terms are the service's).
     if (policyCheck.required) {
       for (const b of inserted) {
-        // eslint-disable-next-line no-await-in-loop
         await recordAcceptance({
           workspaceId: cp.workspace_id, clientId: cp.client_id, bookingId: b.id,
           policy: policyCheck.policy,

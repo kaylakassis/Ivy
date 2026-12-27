@@ -61,7 +61,6 @@ ${urls}
     res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=86400');
     return res.end(xml);
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[sitemap] error:', err);
     res.statusCode = 500;
     return res.end('error');

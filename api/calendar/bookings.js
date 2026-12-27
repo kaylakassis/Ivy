@@ -157,7 +157,6 @@ export default async function handler(req, res) {
       } catch (e) {
         // staff_members table not yet created (partial schema) - drop
         // the assignment quietly so the booking still saves.
-        // eslint-disable-next-line no-console
         console.error('[bookings] staff_members lookup failed; ignoring staffId:', e.message);
       }
     }
@@ -224,7 +223,6 @@ export default async function handler(req, res) {
       insert = await doInsert();
     } catch (e) {
       if (/staff_id.*does not exist|column .* does not exist/i.test(e.message || '')) {
-        // eslint-disable-next-line no-console
         console.error('[bookings] staff_id missing; self-healing column and retrying.');
         try { await sql`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS staff_id UUID`; } catch {}
         try {
@@ -264,7 +262,6 @@ export default async function handler(req, res) {
       }).catch((e) => {
         // If the recheck itself errors, don't undo a real booking over a
         // transient blip - log and keep it (pre-check already passed).
-        // eslint-disable-next-line no-console
         console.error('[bookings] race recheck failed; keeping booking:', e.message);
         return false;
       });

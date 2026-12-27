@@ -170,7 +170,6 @@ export async function autopayForSeries(workspaceId, series) {
       [workspaceId, ids],
     ));
   } catch (e) {
-    // eslint-disable-next-line no-console
     console.error('[autopay] series lookup failed:', e.message);
   }
   for (const s of list) {
@@ -193,7 +192,6 @@ export async function withAutopay(workspaceId, rows, serialize) {
   try {
     [map, availability] = await Promise.all([autopayForSeries(workspaceId, rows), autopayAvailability(workspaceId)]);
   } catch (e) {
-    // eslint-disable-next-line no-console
     console.error('[autopay] summary failed:', e.message);
   }
   return rows.map((r) => ({
@@ -336,7 +334,6 @@ export async function endAgreements({ workspaceId, seriesId = null, clientId = n
 export async function ownerTurnOff({ workspaceId, seriesId }) {
   const ended = await endAgreements({ workspaceId, seriesId, by: 'owner', reason: 'owner_turned_off' });
   for (const a of ended.filter((x) => x.authorized_at && x.client_id)) {
-    // eslint-disable-next-line no-await-in-loop
     await tellClientAutopayEnded(a, 'owner');
   }
   return ended.length;
@@ -347,7 +344,6 @@ export async function ownerTurnOff({ workspaceId, seriesId }) {
 export async function stopForSeries({ workspaceId, seriesId, reason }) {
   const ended = await endAgreements({ workspaceId, seriesId, by: 'system', reason });
   for (const a of ended.filter((x) => x.authorized_at && x.client_id)) {
-    // eslint-disable-next-line no-await-in-loop
     await tellClientAutopayEnded(a, 'series');
   }
   return ended.length;
@@ -369,7 +365,6 @@ async function tellClientAutopayEnded(a, why) {
       replyTo: branding.replyTo,
     });
   } catch (e) {
-    // eslint-disable-next-line no-console
     console.warn('[autopay] ended email failed:', e.message);
   }
 }
@@ -415,7 +410,6 @@ export async function endForDisconnectedAccount(workspaceId) {
      WHERE workspace_id = ${workspaceId} AND status = 'active'
      RETURNING *`;
   for (const a of rows.filter((x) => x.client_id)) {
-    // eslint-disable-next-line no-await-in-loop
     await tellClientAutopayEnded(a, 'owner');
   }
   return rows.length;
@@ -679,7 +673,7 @@ export async function clientTurnOff({ myIds, agreementId }) {
   if (a.status === 'ended') return { ended: false };
   const ended = await endAgreements({ workspaceId: a.workspace_id, agreementId: a.id, by: 'client', reason: a.status === 'active' ? 'client_turned_off' : 'client_declined' });
   for (const x of ended) {
-    const cl = (await sql`SELECT name FROM clients WHERE id = ${x.client_id} AND workspace_id = ${x.workspace_id}`).rows[0]; // eslint-disable-line no-await-in-loop
+    const cl = (await sql`SELECT name FROM clients WHERE id = ${x.client_id} AND workspace_id = ${x.workspace_id}`).rows[0];
     if (x.authorized_at) notifyOwnerAutopayEnded(x, cl?.name, 'client');
     else {
       notifyOwnerSafe({
@@ -953,7 +947,6 @@ async function recordFailure({ inv, ag, attempt, code, retryable, paymentIntentI
     try {
       emailed = await sendFailureEmail({ inv: row, card, willRetry, retryAt: row.autopay_retry_at, attempt });
     } catch (e) {
-      // eslint-disable-next-line no-console
       console.error('[autopay] failure email failed:', e.message);
     }
   }
@@ -1042,11 +1035,9 @@ export async function runAutopaySweep({ deadline = Date.now() + 60000, limit = 1
   for (const r of due.rows) {
     if (Date.now() >= deadline) break;
     try {
-      // eslint-disable-next-line no-await-in-loop
       const out = await chargeInvoiceAutopay({ workspaceId: r.workspace_id, invoiceId: r.id, retry: true });
       if (out.outcome === 'skipped' || out.outcome === 'no_consent' || out.outcome === 'waiting') {
         // The approval is gone or no longer fits: no retry, say so once.
-        // eslint-disable-next-line no-await-in-loop
         await sql`
           UPDATE invoices SET autopay_status = 'failed', autopay_retry_at = NULL, updated_at = NOW(),
                  activity = activity || ${appendActivity('Automatic retry cancelled: autopay is no longer approved for this card.')}::jsonb
@@ -1056,7 +1047,6 @@ export async function runAutopaySweep({ deadline = Date.now() + 60000, limit = 1
         stats.retried += 1;
       }
     } catch (e) {
-      // eslint-disable-next-line no-console
       console.error('[autopay] retry failed:', e.message);
     }
   }
@@ -1071,11 +1061,9 @@ export async function runAutopaySweep({ deadline = Date.now() + 60000, limit = 1
   for (const r of stuck.rows) {
     if (Date.now() >= deadline) break;
     try {
-      // eslint-disable-next-line no-await-in-loop
       const out = await recoverCharge(r);
       if (out === 'gave_up') stats.gaveUp += 1; else if (out) stats.recovered += 1;
     } catch (e) {
-      // eslint-disable-next-line no-console
       console.error('[autopay] recovery failed:', e.message);
     }
   }

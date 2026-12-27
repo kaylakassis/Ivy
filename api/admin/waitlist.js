@@ -94,10 +94,8 @@ async function writeCsv(res, { q, statusFilter }) {
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
   let offset = 0;
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     const pageParams = [...params, CSV_PAGE, offset];
-    // eslint-disable-next-line no-await-in-loop
     const { rows } = await sql.query(
       `SELECT email, name, first_name, last_name, phone, contact_consent, invited_at, source, status, created_at, notified_at, converted_at
          FROM waitlist_signups

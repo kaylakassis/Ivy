@@ -284,7 +284,6 @@ async function run() {
     const moPicks = [];
     for (const [, handler, ids] of flows) {
       sessions.length = 0;
-      // eslint-disable-next-line no-await-in-loop
       await call(handler, mkReq({ body: { ...ids, name: 'Mo', email: mA.toLowerCase() } }));
       moPicks.push(lastSessionClient());
     }

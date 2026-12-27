@@ -81,7 +81,6 @@ async function handler(req, res) {
         // window, or a complimentary grant. Lapsed, suspended, cancelled
         // and purged workspaces never match. isWorkspaceActive is then
         // applied to each row as the single source of truth.
-        // eslint-disable-next-line no-await-in-loop
         const { rows } = await sql.query(
           `SELECT w.id, w.owner_id, w.subscription_status, w.trial_ends_at,
                   w.subscription_period_end, w.comp_until, w.weekly_recap_last_sent_at
@@ -119,7 +118,6 @@ async function handler(req, res) {
             // another run already took. Stamping also happens for a row
             // the active check rejects below, so it cannot be re-pulled
             // every batch. A send that fails hands the claim back.
-            // eslint-disable-next-line no-await-in-loop
             const claim = await sql.query(
               `UPDATE workspaces SET weekly_recap_last_sent_at = NOW()
                 WHERE id = $1
@@ -131,7 +129,6 @@ async function handler(req, res) {
             if (claim.rows.length === 0) continue;
             claimed = true;
             if (!isWorkspaceActive(r)) { inactive++; continue; }
-            // eslint-disable-next-line no-await-in-loop
             const result = await notifyWeeklyRecap({ workspaceId: r.id, from, to });
             if (result?.ok === false) throw new Error(`weekly recap email failed: ${result.reason || 'send error'}`);
             if (result?.sent) sent++;
@@ -143,7 +140,6 @@ async function handler(req, res) {
               // pick the row up again (failedIds), so a mail outage cannot
               // spin the loop on the same workspaces.
               failedIds.add(r.id);
-              // eslint-disable-next-line no-await-in-loop
               await sql`UPDATE workspaces SET weekly_recap_last_sent_at = ${r.weekly_recap_last_sent_at || null} WHERE id = ${r.id}`.catch(() => {});
             }
             console.warn('[owner-weekly-recap] failed for workspace', r.id, err.message);

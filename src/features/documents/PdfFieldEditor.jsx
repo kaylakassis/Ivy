@@ -162,7 +162,6 @@ export default function PdfFieldEditor({
       const h = clamp(f.h + dyPx / o.rect.height, MIN_H, 1 - f.y);
       update(o.id, { w, h });
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [update]);
 
   const onPointerUp = useCallback((e) => {

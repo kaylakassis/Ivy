@@ -164,7 +164,6 @@ export async function ensureActiveWorkspace(user, req, res, opts = {}) {
     // owners don't see the wrong CTA, but we also don't accidentally
     // grant access during an outage.
     if (platformComped) return workspaceId;
-    // eslint-disable-next-line no-console
     console.error('[workspaceGate] read failed; denying (fail-closed):', err.message);
     return deny(res, {
       error: 'gate-unavailable',
@@ -284,7 +283,6 @@ export async function workspaceStanding(workspaceId) {
     `;
     row = rows[0];
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[workspaceGate] standing read failed; treating as cannot change:', err.message);
     return { onHold: false, canChange: false, reason: 'unverified' };
   }

@@ -59,7 +59,6 @@ async function run() {
 
     console.log('\n[4] the fingerprint list is capped at 20');
     for (let i = 0; i < 25; i++) {
-      // eslint-disable-next-line no-await-in-loop
       await maybeNotifyNewSignIn({ userId, ip: '10.0.0.1', userAgent: `UA-variant-${i}` });
     }
     list = await fps();

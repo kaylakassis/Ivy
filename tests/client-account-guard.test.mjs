@@ -90,7 +90,6 @@ async function main() {
   let clientMe = await call(meHandler, { userId: client.id });
   assert(clientMe.statusCode === 200 && !clientMe.body.subscription, 'a client account has no plan to buy: nothing for a paywall to show');
   for (const [name, handler] of [['bookings', clientBookings], ['packages', clientPackages], ['profile', clientProfile]]) {
-    // eslint-disable-next-line no-await-in-loop
     const res = await call(handler, { userId: client.id });
     assert(res.statusCode === 200, `client ${name}: open, no payment asked (got ${res.statusCode})`);
   }
@@ -103,7 +102,6 @@ async function main() {
 
   console.log('\n[3] it cannot be turned into a business by touching the business screens');
   for (const [name, handler] of [['dashboard', dashboardHandler], ['clients list', clientsHandler]]) {
-    // eslint-disable-next-line no-await-in-loop
     const res = await call(handler, { userId: client.id });
     assert(res.statusCode === 403 && res.body?.error === 'client-only', `${name}: refused as a client account (got ${res.statusCode} ${res.body?.error})`);
   }

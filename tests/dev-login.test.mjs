@@ -167,7 +167,6 @@ async function run() {
     const codes = [];
     for (let i = 0; i < 11; i++) {
       const rr = mockRes();
-      // eslint-disable-next-line no-await-in-loop
       await devLogin({ method: 'GET', headers: { 'x-forwarded-for': ip }, query: { token: 'guess-' + i + '-xxxxxxxxxxxxxxxx' } }, rr);
       codes.push(rr.statusCode);
     }

@@ -173,7 +173,6 @@ export async function listGoalsWithProgress(workspaceId, { limit = 3 } = {}) {
         current = Number(r.current_manual || 0);
       } else {
         if (!cache.has(r.type)) {
-          // eslint-disable-next-line no-await-in-loop
           cache.set(r.type, await computeGoalCurrent(workspaceId, r.type));
         }
         current = cache.get(r.type);

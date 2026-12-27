@@ -82,7 +82,6 @@ export async function myClientIds(user) {
       logoUrl:      r.brand_logo_url || null,
     }));
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[clientPortal] myClientIds failed (returning empty):', err.message);
     return [];
   }
@@ -144,7 +143,6 @@ export async function invalidateOwnerWorkspaceByWorkspaceId(workspaceId) {
     // Cache invalidation is best-effort — a missed bust just means a
     // ≤30s lag for the next /api/me read. Log + swallow so a transient
     // DB blip never breaks the webhook handler that called us.
-    // eslint-disable-next-line no-console
     console.warn('[clientPortal] invalidateOwnerWorkspaceByWorkspaceId lookup failed:', err.message);
     return null;
   }
@@ -179,7 +177,6 @@ async function ownsWorkspaceFromDb(userId) {
       hasBillingRecord: !!r.stripe_customer_id,
     };
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[clientPortal] ownsWorkspace full query failed; falling back:', err.message);
     try {
       const { rows } = await sql`SELECT id, onboarded_at, created_at FROM workspaces WHERE owner_id = ${userId} ORDER BY created_at ASC, id ASC LIMIT 1`;
@@ -194,7 +191,6 @@ async function ownsWorkspaceFromDb(userId) {
         subscription: { status: 'inactive', isActive: false, inTrial: false, trialEndsAt: null, periodEndsAt: null, daysRemaining: null },
       };
     } catch (err2) {
-      // eslint-disable-next-line no-console
       console.error('[clientPortal] ownsWorkspace fallback also failed:', err2.message);
       return null;
     }

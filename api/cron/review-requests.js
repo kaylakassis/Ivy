@@ -251,7 +251,6 @@ async function handler(req, res) {
         if (sendRes?.sent) sent++;
       } catch (err) {
         if (claimed) await release(r.id);
-        // eslint-disable-next-line no-console
         console.error('[cron/review-requests] failed for booking', r.id, err.message);
         failed++;
         try { reportError(err, { extra: { bookingId: r.id } }); } catch { /* ignore */ }

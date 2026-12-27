@@ -336,7 +336,6 @@ function OnboardingWizard() {
       api.patch('/onboarding/state', {
         currentStep, completedSteps, skippedSteps,
       }).catch((e) => {
-        // eslint-disable-next-line no-console
         console.error('[onboarding] auto-save failed (non-blocking):', e);
       });
     }, 400);
@@ -394,12 +393,11 @@ function OnboardingWizard() {
     try {
       try {
         await api.patch('/onboarding/state', body);
-      } catch (firstErr) {
+      } catch {
         await new Promise((r) => setTimeout(r, 600));
         await api.patch('/onboarding/state', body);
       }
     } catch (e) {
-      // eslint-disable-next-line no-console
       console.error('[onboarding] flushAndAdvance: save failed (advanced anyway):', e);
       setErr("Heads up: your progress couldn't be saved server-side, but you can keep going. If this persists please email hello@joinivy.ai.");
     } finally {
@@ -414,7 +412,6 @@ function OnboardingWizard() {
   const pickSwitchFrom = (id) => {
     setSwitchFrom(id);
     api.patch('/onboarding/state', { switchFrom: id }).catch((e) => {
-      // eslint-disable-next-line no-console
       console.error('[onboarding] switchFrom save failed (non-blocking):', e);
     });
   };
@@ -477,7 +474,6 @@ function OnboardingWizard() {
     api.patch('/onboarding/state', {
       currentStep, completedSteps, skippedSteps,
     }).catch((e) => {
-      // eslint-disable-next-line no-console
       console.error('[onboarding] save-state on exit failed (non-blocking):', e);
     });
     // Mark workspace onboarded so the dashboard gate doesn't bounce.
@@ -486,7 +482,6 @@ function OnboardingWizard() {
     try {
       await api.post('/onboarding/complete');
     } catch (e) {
-      // eslint-disable-next-line no-console
       console.error('[onboarding] complete failed on Save & exit:', e);
     }
     try {
@@ -514,7 +509,6 @@ function OnboardingWizard() {
       completedSteps: Array.from(new Set([...completedSteps, currentStep, 'done'])),
       skippedSteps,
     }).catch((e) => {
-      // eslint-disable-next-line no-console
       console.error('[onboarding] state save on finish failed (non-blocking):', e);
     });
     try {

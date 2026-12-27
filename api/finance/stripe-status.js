@@ -83,7 +83,6 @@ async function handlePost(req, res) {
       // different mode (test vs live key). Surface so the UI can show
       // "your saved acct id doesn't match the current Stripe key -
       // disconnect + reconnect."
-      // eslint-disable-next-line no-console
       console.warn('[stripe-status refresh] Stripe rejected:', err.message);
     }
     const status = await readStatus(workspaceId);

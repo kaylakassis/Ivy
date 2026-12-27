@@ -689,7 +689,6 @@ export async function generateReply(text, ctx, history = [], workspaceId = null,
       await recordUsage(workspaceId, { usage: turn.usage, model }).catch(() => {});
     }
     const facts = failureFacts(err);
-    // eslint-disable-next-line no-console
     console.error('[ivy] live reply failed:', facts.status, facts.name, facts.apiType, facts.message);
     // Loud, not silent: the owner sees that Ivy could not answer (never a
     // canned answer dressed up as a real one), the mode chip shows the same
@@ -1400,12 +1399,9 @@ async function callModel(client, params, { deadlineAt, label = 'reply', relay = 
       try {
         const opts = { timeout: Math.min(30_000, remaining) };
         const response = relay
-          // eslint-disable-next-line no-await-in-loop
           ? await streamModel(client, { ...params, model }, { ...opts, relay, deadlineAt })
-          // eslint-disable-next-line no-await-in-loop
           : await client.messages.create({ ...params, model }, opts);
         if (m > 0 || attempt > 0) {
-          // eslint-disable-next-line no-console
           console.warn(`[ivy] ${label}: recovered on ${model} after ${attempt} retr${attempt === 1 ? 'y' : 'ies'}${m > 0 ? ' (fallback model)' : ''}`);
         }
         return { response, model };
@@ -1414,7 +1410,6 @@ async function callModel(client, params, { deadlineAt, label = 'reply', relay = 
         if (err?.ivyMidStream || !isTransientProviderError(err)) throw err;
         const wait = 600 * (attempt + 1);
         if (deadlineAt - Date.now() < wait + 4000) break;
-        // eslint-disable-next-line no-await-in-loop
         await new Promise((r) => setTimeout(r, wait));
       }
     }
@@ -1490,7 +1485,6 @@ async function claudeReply(client, model, text, ctx, history, attachment, worksp
   for (let i = 0; i < TOOL_LOOP_CAP; i++) {
     const remaining = HARD_DEADLINE_MS - (Date.now() - startedAt);
     if (remaining < 4000) break; // not enough budget for another round-trip
-    // eslint-disable-next-line no-await-in-loop
     ({ response, model } = await callModel(client, {
       model,
       max_tokens: maxTokens,
@@ -1532,7 +1526,6 @@ async function claudeReply(client, model, text, ctx, history, attachment, worksp
     for (const tu of toolUses) {
       let result;
       try {
-        // eslint-disable-next-line no-await-in-loop
         result = await executeIvyTool(tu.name, tu.input || {}, { workspaceId, userId, sessionId });
       } catch (toolErr) {
         // The dispatcher guards handler errors, but anything thrown around

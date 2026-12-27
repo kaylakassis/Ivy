@@ -56,7 +56,6 @@ async function handler(req, res) {
     const runStart = new Date();
     await withDeadline(async (deadline) => {
       while (Date.now() < deadline) {
-        // eslint-disable-next-line no-await-in-loop
         const { rows } = await sql`
           SELECT workspace_id FROM calendar_settings
           WHERE google_refresh_token_encrypted IS NOT NULL
@@ -68,13 +67,11 @@ async function handler(req, res) {
         `;
         if (rows.length === 0) { emptied = true; break; }
         for (const r of rows) {
-          // eslint-disable-next-line no-await-in-loop
           const out = await pullBusyTimes({ workspaceId: r.workspace_id });
           if (!out.ok) {
             // Stamp progress on failure too - otherwise a workspace with
             // a permanently-bad token sorts first forever and starves
             // the healthy tail behind it.
-            // eslint-disable-next-line no-await-in-loop
             await sql`
               UPDATE calendar_settings SET
                 google_inbound_last_error = ${out.reason},

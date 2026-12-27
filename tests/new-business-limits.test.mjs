@@ -146,7 +146,6 @@ async function run() {
   assert((await previewNewBusinessPayment({ workspaceId: fresh.wid, amountCents: 2000 })).limited === true, 'a new, unverified business is limited');
   assert((await previewNewBusinessPayment({ stripeAccount: fresh.acctId, amountCents: 2000 })).limited === true, '...found by its Stripe account too');
   for (const [b, why] of [[verified, 'a verified business'], [legacy, 'a business from before this rule that Stripe has not been asked about'], [noStripe, 'a business with no Stripe account']]) {
-    // eslint-disable-next-line no-await-in-loop
     const v = await previewNewBusinessPayment({ workspaceId: b.wid, amountCents: 9999900 });
     assert(v.ok === true && v.limited === false, `${why} is not limited`);
   }
@@ -169,7 +168,7 @@ async function run() {
   // Card testing: small identical charges.
   const tester = await mkBiz('tester');
   let ok = 0;
-  for (let i = 0; i < 10; i++) { /* eslint-disable-next-line no-await-in-loop */ if ((await refused(() => checkout(tester.acctId, 2000))) === null) ok++; }
+  for (let i = 0; i < 10; i++) { if ((await refused(() => checkout(tester.acctId, 2000))) === null) ok++; }
   e = await refused(() => checkout(tester.acctId, 2000));
   assert(ok === 10 && e && e.reason === 'count', 'ten $20 payments in a day go through; the eleventh is refused');
   assert((await events(tester.wid, 'limited_payment')).length === 10 && (await events(tester.wid, 'limit_blocked')).length === 1, 'every attempt is counted once');

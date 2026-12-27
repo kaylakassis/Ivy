@@ -13,7 +13,7 @@ import { encrypt } from '../../_lib/secrets.js';
 import { exchangeCode, fetchUserEmail, createIvyCalendar, isGoogleConfigured } from '../../_lib/google.js';
 import { appUrl } from '../../_lib/tokens.js';
 import { CALENDAR_SYNC_ENABLED } from '../../_lib/calendarSync.js';
-import { methodNotAllowed, serverError } from '../../_lib/json.js';
+import { methodNotAllowed } from '../../_lib/json.js';
 
 function parseCookies(req) {
   const raw = req.headers?.cookie || '';
@@ -110,7 +110,6 @@ export default async function handler(req, res) {
     } catch (err) {
       // If we can't create the dedicated calendar, fall back to the
       // user's primary so events still flow somewhere visible.
-      // eslint-disable-next-line no-console
       console.warn('[google] could not create Ivy calendar:', err.message);
       calendarId = 'primary';
     }
@@ -131,7 +130,6 @@ export default async function handler(req, res) {
 
     return bounce(res, { google: 'connected' }, purpose);
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[google] callback failed:', err);
     return bounce(res, { google: 'error' }, purpose);
   }

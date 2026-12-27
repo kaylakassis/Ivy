@@ -406,7 +406,6 @@ export default async function handler(req, res) {
             }
           }
         } catch (seedErr) {
-          // eslint-disable-next-line no-console
           console.warn('[signup] booking-handle seed failed:', seedErr.message);
         }
       }
@@ -444,13 +443,11 @@ export default async function handler(req, res) {
           `;
         }
       } catch (refErr) {
-        // eslint-disable-next-line no-console
         console.warn('[signup] affiliate attribution failed:', refErr.message);
       }
       try {
         await recordReferralSignup({ referredUserId: user.id, rawCode: refCode });
       } catch (refErr) {
-        // eslint-disable-next-line no-console
         console.warn('[signup] referral attribution failed:', refErr.message);
       }
     }

@@ -25,7 +25,6 @@ export function metricsRequests(ids, loaded, per = METRICS_PER_REQUEST) {
 export async function loadMissingMetrics({ ids, loaded, get, onMetrics, isLive = () => true }) {
   let made = 0;
   for (const chunk of metricsRequests(ids, loaded)) {
-    // eslint-disable-next-line no-await-in-loop
     const r = await get('/clients/metrics?ids=' + chunk.join(','));
     made += 1;
     if (!isLive()) return made;

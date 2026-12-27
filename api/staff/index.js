@@ -61,7 +61,6 @@ export default async function handler(req, res) {
           helperSeats: seats,
         });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[staff GET] failed (returning empty):', e.message);
         return ok(res, { staff: [], helperSeats: { attached: 0, pending: 0, used: 0, seats: HELPER_SEATS } });
       }

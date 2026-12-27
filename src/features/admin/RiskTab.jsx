@@ -130,7 +130,7 @@ function FindBusiness({ act, labels, version }) {
     }
   };
   // After an action (hold, lift, looks fine) refresh what is shown.
-  useEffect(() => { if (results && q.trim().length >= 3) search(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [version]);
+  useEffect(() => { if (results && q.trim().length >= 3) search(); }, [version]);
   return (
     <div className="card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div>

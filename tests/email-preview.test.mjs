@@ -124,7 +124,6 @@ async function run() {
     // mean a registry miss or a renderer bug — that's the regression.
     for (const t of PREVIEW_CATALOGUE) {
       const r2 = mockRes();
-      // eslint-disable-next-line no-await-in-loop
       await previewHandler(reqWithCookie({ body: { template: t.id, to: 'sink@example.com' } }), r2);
       const status = r2.statusCode;
       assert(status !== 400, `${t.id} did not 400 (render OK; status=${status})`);

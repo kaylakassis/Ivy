@@ -73,7 +73,6 @@ async function handler(req, res) {
         `;
         fired += 1;
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[cron/scheduled-publish] site', row.id, 'failed:', e.message);
         failed += 1;
       }

@@ -61,7 +61,6 @@ export async function ensureSuperAdminPromotion(user) {
     await sql`UPDATE users SET user_type = 'super_admin' WHERE id = ${user.id} AND user_type IS DISTINCT FROM 'super_admin' AND email_verified_at IS NOT NULL AND deleted_at IS NULL`;
     user.user_type = 'super_admin';
   } catch (e) {
-    // eslint-disable-next-line no-console
     console.warn('[admin] super-admin promotion failed (non-blocking):', e.message);
   }
 }
@@ -103,7 +102,6 @@ export async function requireSuperAdmin(req, res) {
   // never the allowlist or the probing user's address (a log leak would
   // otherwise disclose operator emails). The user id is enough to
   // investigate.
-  // eslint-disable-next-line no-console
   console.warn('[admin] super-admin check failed for user', user.id, '- user_type =', user.user_type);
   res.status(403).json({ error: 'Super-admin only' });
   return false;

@@ -254,7 +254,6 @@ async function main() {
   assert(mailsTo(A.email).length === 0, 'same client same day: still one owner email');
   assert((await bell(A.id)).length === bellBefore + 2, 'one-click: push for the new category');
   for (const t of ['bookings', 'documents', 'messages', 'programs', 'invoices']) {
-    // eslint-disable-next-line no-await-in-loop
     r = await sendEmailToClient({ clientId: cleo, type: t, to: cl, subject: t, html });
     assert(r.sent === false, `after "all": ${t} muted`);
   }
@@ -364,9 +363,7 @@ async function main() {
   await notifyDormantOwner({ workspaceId: B.ws });
   let nudge = null;
   for (let i = 0; i < 20 && !nudge; i++) {
-    // eslint-disable-next-line no-await-in-loop
     nudge = (await sql`SELECT type FROM notifications WHERE user_id = ${B.id} AND tag = 'owner-reengage'`).rows[0];
-    // eslint-disable-next-line no-await-in-loop
     if (!nudge) await wait(50);
   }
   assert(nudge?.type === 'engagement', `re-engagement push is typed 'engagement' (${nudge?.type})`);

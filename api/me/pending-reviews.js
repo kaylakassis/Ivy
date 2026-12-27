@@ -41,7 +41,6 @@ export default async function handler(req, res) {
        LIMIT 50`,
       [myIds],
     )); } catch (e) {
-      // eslint-disable-next-line no-console
       console.error('[me/pending-reviews] failed (returning empty):', e.message);
       return ok(res, { bookings: [] });
     }

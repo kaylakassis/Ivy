@@ -47,7 +47,6 @@ async function handler(req, res) {
 
     await withDeadline(async (deadline) => {
       while (Date.now() < deadline) {
-        // eslint-disable-next-line no-await-in-loop
         const { rows } = await sql.query(
           `SELECT
              i.*,
@@ -74,7 +73,6 @@ async function handler(req, res) {
           let claimed = false;
           try {
             if (reminderOwed(r) <= 0) {
-              // eslint-disable-next-line no-await-in-loop
               await sql`UPDATE invoices SET due_soon_reminder_sent_at = NOW() WHERE id = ${r.id}`;
               continue;
             }
@@ -85,7 +83,6 @@ async function handler(req, res) {
             // Claim: the same UPDATE stamps the reminder, gated on it not
             // being sent yet, so when two runs overlap (a cron event
             // delivered twice, or a manual run) only one emails the client.
-            // eslint-disable-next-line no-await-in-loop
             const minted = await sql`
               UPDATE invoices SET view_token_hash = ${hash}, due_soon_reminder_sent_at = NOW()
                WHERE id = ${r.id} AND status = 'sent' AND payment_processing_at IS NULL
@@ -94,7 +91,6 @@ async function handler(req, res) {
             if (minted.rows.length === 0) continue;
             claimed = true;
             const viewUrl = `${appUrl()}/invoice/${encodeURIComponent(raw)}`;
-            // eslint-disable-next-line no-await-in-loop
             await notifyInvoiceDueSoon({
               workspaceId: r.workspace_id,
               invoiceId: r.id,
@@ -102,7 +98,6 @@ async function handler(req, res) {
               viewUrl,
             });
             if (r.client_id) {
-              // eslint-disable-next-line no-await-in-loop
               await notifyClientSafe({
                 clientId: r.client_id,
                 type: 'payments',
@@ -118,7 +113,6 @@ async function handler(req, res) {
           } catch (err) {
             // A failure after the claim hands the row back for a later run.
             if (claimed) {
-              // eslint-disable-next-line no-await-in-loop
               await sql`UPDATE invoices SET due_soon_reminder_sent_at = NULL WHERE id = ${r.id}`.catch(() => {});
             }
             console.warn('[invoice-due-soon] failed for invoice', r.id, err.message);

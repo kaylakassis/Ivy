@@ -38,7 +38,6 @@ export async function mirrorToSheet(row) {
     });
     return { ok: r.ok, status: r.status };
   } catch (e) {
-    // eslint-disable-next-line no-console
     console.warn('[waitlist] sheet mirror failed:', e.message);
     return { ok: false, error: e.message };
   } finally {

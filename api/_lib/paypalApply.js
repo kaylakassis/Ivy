@@ -66,7 +66,6 @@ export async function applyPaymentToInvoice({ workspaceId, parsed }) {
 
   if (inv.status === 'paid' && inv.stripe_payment_intent === parsed.paymentId) return 'already-applied';
   if (inv.status === 'paid') {
-    // eslint-disable-next-line no-console
     console.warn('[paypal] invoice', invoiceId, 'already paid by a different capture id - ignoring');
     return 'already-paid';
   }
@@ -183,7 +182,6 @@ export async function applyRefundToInvoice({ workspaceId, parsed }) {
     amountCents: parsed.amountCents, reason: parsed.reason || null, label: 'PayPal',
   });
   if (out.result === 'not-found') {
-    // eslint-disable-next-line no-console
     console.warn('[paypal] no invoice matches capture', parsed.paymentId, '- ignoring refund');
     return 'invoice-not-found';
   }

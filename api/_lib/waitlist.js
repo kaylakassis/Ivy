@@ -464,21 +464,17 @@ export async function sweepWaitlistOffers({ limit = 200 } = {}) {
      LIMIT ${Math.max(1, Math.min(1000, limit))}`;
   let expired = 0, reoffered = 0;
   for (const o of rows) {
-    // eslint-disable-next-line no-await-in-loop
     const flip = await sql`
       UPDATE waitlist_offers SET status = 'expired'
        WHERE id = ${o.id} AND status IN ('open', 'claiming') AND expires_at < NOW()
        RETURNING id`;
     if (flip.rows.length === 0) continue;
     expired += 1;
-    // eslint-disable-next-line no-await-in-loop
     await sql`UPDATE waitlist_entries SET status = 'waiting', updated_at = NOW()
                WHERE id = ${o.entry_id} AND workspace_id = ${o.workspace_id} AND status = 'offered'`;
     try {
-      // eslint-disable-next-line no-await-in-loop
       const settings = await fetchCalendarSettings(o.workspace_id);
       if (!waitlistSettings(settings).enabled) continue;
-      // eslint-disable-next-line no-await-in-loop
       const next = await offerNextForSlot({
         workspaceId: o.workspace_id, serviceId: o.service_id, dateISO: o.date, startMin: o.start_min, endMin: o.end_min,
         sourceBookingId: o.source_booking_id, excludeEntryIds: [o.entry_id], settingsRow: settings,

@@ -16,7 +16,7 @@ import { ColorPicker } from './EventDrawer.jsx';
 import EmptyNote from '../../components/EmptyNote.jsx';
 import VisibilityPicker from '../../components/VisibilityPicker.jsx';
 import { api } from '../../lib/api.js';
-import { WEEKDAYS_SHORT, minToHM, hmToMin } from './utils.js';
+import { WEEKDAYS_SHORT, hmToMin } from './utils.js';
 import { uploadFile as upload } from '../../lib/blobUpload.js';
 import { useReminderSettings, describeSchedule } from '../../lib/reminders.js';
 

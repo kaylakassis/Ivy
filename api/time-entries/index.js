@@ -37,7 +37,6 @@ export default async function handler(req, res) {
         } catch { /* finance_settings missing - fall back to 0 */ }
         return ok(res, { entries, defaultHourlyRate });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[time-entries GET] failed (returning empty):', e.message);
         return ok(res, { entries: [], defaultHourlyRate: 0 });
       }

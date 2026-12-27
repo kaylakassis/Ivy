@@ -10,7 +10,7 @@ import { readBody } from '../../_lib/body.js';
 import { requireSameOrigin } from '../../_lib/security.js';
 import { myClientIds, ids } from '../../_lib/clientPortal.js';
 import { serializeThread, serializeMessage } from '../../_lib/messages.js';
-import { badRequest, created, methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
+import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
 import { notifyOwnerSafe, notifyHelpersForClientSafe } from '../../_lib/push.js';
 import { sendEmailToUser, emailShell } from '../../_lib/email.js';
 import { fetchBranding } from '../../_lib/branding.js';
@@ -225,7 +225,6 @@ export default async function handler(req, res) {
           });
         }
       } catch (mailErr) {
-        // eslint-disable-next-line no-console
         console.error('[me/threads] owner email failed:', mailErr.message);
       }
       return { status: 201, body: { message: serializeMessage(inserted.rows[0]) } };

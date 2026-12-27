@@ -151,7 +151,6 @@ async function helperMembershipsFromDb(userId) {
     }));
   } catch (err) {
     // Partial schema (cold install) - no helpers rather than a 500 on /api/me.
-    // eslint-disable-next-line no-console
     console.error('[helpers] membership lookup failed (returning empty):', err.message);
     return [];
   }
@@ -318,7 +317,6 @@ export async function pendingInvitesByStaff(workspaceId) {
     `;
     for (const r of rows) out.set(r.staff_member_id, { expiresAt: r.expires_at, createdAt: r.created_at });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[helpers] pending invite lookup failed:', err.message);
   }
   return out;
@@ -380,14 +378,12 @@ const INVITE_LOCK_WAIT_MS = 120;
 
 async function acquireInviteLock(workspaceId) {
   for (let i = 0; i < INVITE_LOCK_TRIES; i++) {
-    // eslint-disable-next-line no-await-in-loop
     const r = await sql`
       UPDATE workspaces SET helper_invite_lock_until = NOW() + INTERVAL '10 seconds'
        WHERE id = ${workspaceId}
          AND (helper_invite_lock_until IS NULL OR helper_invite_lock_until < NOW())
        RETURNING id`;
     if (r.rows.length > 0) return true;
-    // eslint-disable-next-line no-await-in-loop
     await new Promise((resolve) => setTimeout(resolve, INVITE_LOCK_WAIT_MS + Math.floor(Math.random() * 60)));
   }
   return false;

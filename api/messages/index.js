@@ -73,7 +73,6 @@ export default async function handler(req, res) {
           nextOffset: hasMore ? offset + limit : null,
         });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[messages GET] failed (returning empty):', e.message);
         return ok(res, { threads: [] });
       }

@@ -129,7 +129,6 @@ export async function watchRead(req, user, { viewingAs = false } = {}) {
     e.meta = { userId: user.id, kind: 'reads' };
     return await count(subject, e, now, { perMinute: active.readsSlowPerMinute });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[activity] watch skipped:', err.message);
     return { limited: false };
   }
@@ -155,7 +154,6 @@ export async function watchVisit(req, business) {
     e.meta = { userId: null, kind: 'visits', ip };
     return await count(subject, e, now, { perMinute: active.visitsSlowPerMinute });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[activity] visit watch skipped:', err.message);
     return { limited: false };
   }
@@ -198,7 +196,6 @@ async function count(subject, e, now, { perMinute }) {
   e.pending += 1;
   if (!e.flushing && (e.pending >= FLUSH_AFTER || now - e.lastFlush >= FLUSH_MS)) {
     const p = flush(subject, e).catch((err) => {
-      // eslint-disable-next-line no-console
       console.warn('[activity] count not saved:', err.message);
     }).finally(() => { settling.delete(p); });
     settling.add(p);

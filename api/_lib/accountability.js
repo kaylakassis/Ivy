@@ -352,7 +352,6 @@ const NOT_DEMO = `(c.source IS DISTINCT FROM 'demo')`;
 // blanks the whole list.
 async function safe(p) {
   try { return await p; } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[accountability] signal failed:', err.message);
     return null;
   }

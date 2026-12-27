@@ -3,7 +3,6 @@
 // minute in the background. Native only; mounted once at the App root.
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Icons } from './Icons.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { isNative } from '../lib/platform.js';
 import { biometricUnlock, biometryInfo, isLockEnabled } from '../lib/biometric.js';

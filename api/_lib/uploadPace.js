@@ -40,7 +40,6 @@ export async function uploadsLimited(req, res, user, { large = false } = {}) {
   }
   if (await isAdminBypass(req)) return false;
   for (const limit of limits) {
-    // eslint-disable-next-line no-await-in-loop
     const r = await rateLimit(limit);
     if (!r.allowed) {
       res.setHeader('Retry-After', String(r.retryAfterSeconds));

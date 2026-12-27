@@ -72,7 +72,6 @@ async function mkBooking(ws, client, minsFromNow = 62) {
 async function tick(bookingId) {
   let cursor = null;
   for (let i = 0; i < 200; i++) {
-    // eslint-disable-next-line no-await-in-loop
     const { rows } = await fetchDueBookings(cursor);
     if (rows.length === 0) return null;
     const r = rows.find((x) => x.id === bookingId);

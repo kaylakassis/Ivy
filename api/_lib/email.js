@@ -83,7 +83,6 @@ function warnIfSandbox() {
   // custom domain is ready.
   if (_warnedSandbox) return;
   if (!process.env.EMAIL_FROM || fromDomain() === 'resend.dev') {
-    // eslint-disable-next-line no-console
     console.warn('[email] EMAIL_FROM not set (or resend.dev). Resend will only deliver to your own verified Resend-account address. Set EMAIL_FROM to a verified custom-domain sender for full delivery.');
     _warnedSandbox = true;
   }
@@ -106,7 +105,6 @@ export async function sendEmail({ to, subject, html, text, replyTo, headers, att
   // the belt-and-braces guarantee that no path can email a deleted
   // account, present or future.
   if (/\+deleted-[0-9a-f][0-9a-f-]*@/i.test(String(to || ''))) {
-    // eslint-disable-next-line no-console
     console.warn('[email] refusing send to deleted-account address');
     return { ok: false, skipped: 'deleted-account-address' };
   }
@@ -541,7 +539,6 @@ async function gateByQuota(workspaceId, type) {
   if (type && CRITICAL_EMAIL_TYPES.has(type)) return { ok: true };
   const q = await tryConsumeQuota(workspaceId, 'email', DEFAULT_EMAIL_CAP_PER_DAY);
   if (!q.ok) {
-    // eslint-disable-next-line no-console
     console.warn(`[email] workspace ${workspaceId} hit daily cap (${q.count}/${q.cap})`);
   }
   return q;
@@ -606,7 +603,6 @@ export async function sendEmailToUser({ userId, type, to, subject, html, text, r
     // timeout). Without this line, a Resend outage silently swallows
     // every transactional email and operators only find out via user
     // complaints. Caller can still inspect { ok: false } if they care.
-    // eslint-disable-next-line no-console
     console.error('[email/sendEmailToUser] send failed:', err.message, '(to', redactEmail(to), 'subject', JSON.stringify(subject).slice(0, 80) + ')');
     return { ok: false, sent: false, reason: err.message };
   }
@@ -642,7 +638,6 @@ export async function sendEmailToClient({ clientId, workspaceId: workspaceHint, 
     // Same rationale as sendEmailToUser above - log loud on failure so
     // a Resend outage doesn't silently lose every invoice receipt /
     // booking confirmation / etc.
-    // eslint-disable-next-line no-console
     console.error('[email/sendEmailToClient] send failed:', err.message, '(to', redactEmail(to), 'subject', JSON.stringify(subject).slice(0, 80) + ')');
     return { ok: false, sent: false, reason: err.message };
   }

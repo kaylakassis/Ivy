@@ -44,7 +44,6 @@ export function initMonitoring() {
     _ready = true;
   } catch (err) {
     // Don't let a Sentry init failure mask the app entirely.
-    // eslint-disable-next-line no-console
     console.warn('[monitoring] Sentry init failed:', err.message);
   }
 }
@@ -52,7 +51,6 @@ export function initMonitoring() {
 export function captureException(err, ctx) {
   // Always log to console first - useful in dev, also a backstop if
   // Sentry is wedged or hasn't initialized yet.
-  // eslint-disable-next-line no-console
   console.error('[monitoring]', err, ctx || '');
   if (!_ready) return;
   try {
@@ -78,7 +76,6 @@ export class ErrorBoundary extends React.Component {
     return { error };
   }
   componentDidCatch(error, info) {
-    // eslint-disable-next-line no-console
     console.error('[monitoring] component error', error, info);
     if (_ready) {
       try {

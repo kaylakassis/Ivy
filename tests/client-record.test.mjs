@@ -333,7 +333,7 @@ async function run() {
   const newFields = newFieldsFor(parsed.headers, mapping);
   assert(newFields.length === 1 && newFields[0].label === 'Goals', 'Goals becomes a new custom field');
   m = calls.length;
-  r = await call(importHandler, { userId: C.userId, body: { quiet: true, sendInvites: false, newFields, rows: rows.map(({ sourceIndex, ...x }) => x) } }); // eslint-disable-line no-unused-vars
+  r = await call(importHandler, { userId: C.userId, body: { quiet: true, sendInvites: false, newFields, rows: rows.map(({ sourceIndex, ...x }) => x) } });
   assert(r.statusCode === 200, `fixture import answers 200 (${r.statusCode} ${r.body?.error || ''})`);
   const sm = r.body.summary;
   assert(sm.created === 297 && sm.skipped === 2 && sm.invalid === 0, `297 added, 2 repeated emails skipped (${JSON.stringify(sm)})`);

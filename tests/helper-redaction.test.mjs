@@ -177,7 +177,6 @@ async function run() {
   const C = await mkOwner('racer');
   const rows = [];
   for (let i = 0; i < 4; i++) {
-    // eslint-disable-next-line no-await-in-loop
     rows.push((await sql`INSERT INTO staff_members (workspace_id, name, email, active, owner_managed)
       VALUES (${C.workspaceId}, ${`Racer ${i}`}, ${em(`racer${i}`)}, TRUE, TRUE) RETURNING *`).rows[0]);
   }

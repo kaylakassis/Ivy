@@ -6,7 +6,6 @@ import EmptyNote from '../../components/EmptyNote.jsx';
 import SuccessToast from '../../components/SuccessToast.jsx';
 import { fireConfetti } from '../../lib/celebrate.js';
 import { useGoals } from './state.js';
-import { api } from '../../lib/api.js';
 import { confirmAction } from '../../lib/confirm.js';
 import { localISODate } from '../../lib/dateOnly.js';
 

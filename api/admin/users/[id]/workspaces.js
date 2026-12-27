@@ -36,7 +36,6 @@ async function listFor(userId) {
   const tables = await workspaceTables();
   const out = [];
   for (const [i, w] of rows.entries()) {
-    // eslint-disable-next-line no-await-in-loop
     const counts = await countsFor(w.id, tables);
     const dataRows = dataRowsOf(counts);
     out.push({

@@ -630,7 +630,6 @@ export async function runClientAutomations({ shardFilter = '', deadline = Infini
       try {
         clients = kind === 'birthday' ? await dueBirthdayClients(ws, { limit: perWorkspaceCap }) : await dueQuietClients(ws, { limit: perWorkspaceCap });
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.error(`[client-automations] ${kind} candidates failed for`, ws.workspace_id, err.message);
         counts.failed++;
         continue;
@@ -657,7 +656,6 @@ export async function runClientAutomations({ shardFilter = '', deadline = Infini
         } catch (err) {
           await releaseClaim(claim);
           counts.failed++;
-          // eslint-disable-next-line no-console
           console.error(`[client-automations] ${kind} send failed for`, c.client_id, err.message);
         }
       }

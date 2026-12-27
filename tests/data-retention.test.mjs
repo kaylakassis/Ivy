@@ -134,9 +134,7 @@ async function main() {
   console.log('\n[6b] sponsored / beta / super-admin owners are never on the clock');
   const exempt = [];
   for (const type of ['sponsored', 'beta', 'super_admin']) {
-    // eslint-disable-next-line no-await-in-loop
     const w = await ws(`ex-${type}`, { subscription_status: 'trialing', trial_ends_at: d(-3), trial_started_at: d(-17) });
-    // eslint-disable-next-line no-await-in-loop
     await sql`UPDATE users SET user_type = ${type} WHERE id = ${w.ownerId}`;
     exempt.push({ ...w, type });
   }
@@ -144,7 +142,6 @@ async function main() {
   await sql`UPDATE users SET user_type = 'sponsored' WHERE id = ${exPaid.ownerId}`;
   await scheduleDeletions();
   for (const w of exempt) {
-    // eslint-disable-next-line no-await-in-loop
     assert(!(await row(w.id)).data_deletion_at, `${w.type} owner's lapsed trial: not scheduled`);
   }
   assert(!(await row(exPaid.id)).data_deletion_at, "sponsored owner's lapsed paid workspace: not scheduled");

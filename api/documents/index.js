@@ -66,7 +66,6 @@ export default async function handler(req, res) {
           documents: rows.map((r) => serializeDoc(r, signersByDoc.get(r.id) || [])),
         });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[documents GET] failed (returning empty):', e.message);
         return ok(res, { documents: [] });
       }

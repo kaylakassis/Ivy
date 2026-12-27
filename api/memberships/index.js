@@ -31,7 +31,6 @@ export default async function handler(req, res) {
         `;
         return ok(res, { memberships: r.rows.map(serializeMembership) });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[memberships GET] failed (returning empty):', e.message);
         return ok(res, { memberships: [] });
       }

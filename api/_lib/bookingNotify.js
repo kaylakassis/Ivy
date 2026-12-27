@@ -10,7 +10,7 @@
 // succeeds even if email or thread inserts fail - those errors get
 // reported to Sentry but don't surface to the caller.
 import { sql } from './db.js';
-import { sendEmail, sendEmailToClient, sendEmailToUser, emailShell } from './email.js';
+import { sendEmailToClient, sendEmailToUser, emailShell } from './email.js';
 import { buildInviteIcs, calendarLinksFor, renderAddToCalendar } from './calendarLinks.js';
 import { sendClientSms, bookingSmsTarget } from './sms.js';
 import { celebrateFirstBooking, celebrateBookingMilestones } from './milestones.js';
@@ -262,14 +262,12 @@ async function notifyNewBookingImpl({ workspaceId, bookingId, source = 'public',
     await Promise.allSettled(tasks).then((results) => {
       for (const r of results) {
         if (r.status === 'rejected') {
-          // eslint-disable-next-line no-console
           console.error('[notifyNewBooking] subtask failed:', r.reason?.message || r.reason);
           reportError(r.reason, { extra: { bookingId, workspaceId, source } });
         }
       }
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[notifyNewBooking] failed:', err.message);
     reportError(err, { extra: { bookingId, workspaceId, source } });
     // Swallow - the caller already returned 201 to the user.
@@ -869,7 +867,6 @@ export function notifyHelperAssigned({ workspaceId, bookingId }) {
         },
       });
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.error('[notifyHelperAssigned] failed:', err.message);
     }
   })());

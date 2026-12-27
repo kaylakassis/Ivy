@@ -87,7 +87,7 @@ async function run() {
   r = await blast(admin, { ...msg('x'), subject: '' });
   let empty = null;
   for (const seg of ['beta', 'sponsored', 'client-only', 'business-trial']) {
-    if ((await loadSegment(seg, { marketingOnly: true })).length === 0) { empty = seg; break; }   // eslint-disable-line no-await-in-loop
+    if ((await loadSegment(seg, { marketingOnly: true })).length === 0) { empty = seg; break; }
   }
   if (empty) {
     r = await blast(admin, { segment: empty, subject: `Nobody ${S}`, html: '<p>x</p>' });

@@ -33,7 +33,6 @@ const background = [];
 globalThis[Symbol.for('@vercel/request-context')] = { get: () => ({ waitUntil: (p) => { background.push(p); } }) };
 async function drainKeepAlive() {
   while (background.length) {
-    // eslint-disable-next-line no-await-in-loop
     await background.shift();
   }
 }
@@ -84,7 +83,6 @@ async function dueRows(ids) {
   const found = [];
   let cursor = null;
   for (let i = 0; i < 200; i++) {
-    // eslint-disable-next-line no-await-in-loop
     const { rows } = await fetchDueBookings(cursor);
     if (rows.length === 0) break;
     for (const r of rows) if (want.has(r.id)) found.push(r);
@@ -130,7 +128,6 @@ async function run() {
   assert(rows.length === 3, `the job picks up all three bookings (${rows.length})`);
   texts.length = 0; mails.length = 0;
   for (const r of rows) {
-    // eslint-disable-next-line no-await-in-loop
     await remindBooking(r);
   }
   assert(textsTo(STRANGER).length === 0, 'the stranger\'s number is never texted');

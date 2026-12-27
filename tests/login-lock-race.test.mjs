@@ -64,8 +64,8 @@ async function run() {
   assert(r.statusCode === 200, `the owner, at that IP, with the right password, still gets in (${r.statusCode}${r.body?.error ? ': ' + r.body.error : ''})`);
   // The other shapes of the same trick.
   for (const typed of [`${owner}|${ownerIp}`, `${ownerIp}|${owner}`, `pair:${ownerIp}:${owner}`, `${ownerIp}:${owner}`]) {
-    for (let i = 0; i < 6; i++) await signIn(strangerIp, typed, 'x');   // eslint-disable-line no-await-in-loop
-    await sql`DELETE FROM rate_limits WHERE key = ${`login:ipfail:${strangerIp}`}`;   // eslint-disable-line no-await-in-loop
+    for (let i = 0; i < 6; i++) await signIn(strangerIp, typed, 'x');
+    await sql`DELETE FROM rate_limits WHERE key = ${`login:ipfail:${strangerIp}`}`;
   }
   r = await signIn(ownerIp, owner, PW);
   assert(r.statusCode === 200, `nor with the address and email joined any other way (${r.statusCode})`);
@@ -95,7 +95,7 @@ async function run() {
   // One machine, many accounts at once.
   const sprayIp = ipIn(85);
   const targets = [];
-  for (let i = 0; i < 40; i++) targets.push(await mkUser(`spray${i}`));   // eslint-disable-line no-await-in-loop
+  for (let i = 0; i < 40; i++) targets.push(await mkUser(`spray${i}`));
   const spray = await Promise.all(targets.map((e) => signIn(sprayIp, e, 'Password123!')));
   t = tally(spray);
   assert((t[401] || 0) <= 20 && (t[401] || 0) + (t[429] || 0) === 40, `one machine trying a common password on 40 accounts at once: at most 20 are tried (${JSON.stringify(t)})`);

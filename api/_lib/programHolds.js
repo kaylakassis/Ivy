@@ -61,11 +61,8 @@ export async function holdPlace({ kind, limitId, limit, taken, workspaceId, prog
   const max = Number(limit);
   let full = false;
   for (let attempt = 0; attempt < 3; attempt++) {
-    // eslint-disable-next-line no-await-in-loop
     if (attempt) await sleep(60 + Math.random() * 340);
-    // eslint-disable-next-line no-await-in-loop
     await sql`DELETE FROM program_checkout_holds WHERE kind = ${kind} AND limit_id = ${limitId} AND expires_at <= NOW()`;
-    // eslint-disable-next-line no-await-in-loop
     const mine = (await sql`
       INSERT INTO program_checkout_holds (workspace_id, program_id, client_id, kind, limit_id, expires_at)
       VALUES (${workspaceId}, ${programId}, ${clientId}, ${kind}, ${limitId},
@@ -73,19 +70,15 @@ export async function holdPlace({ kind, limitId, limit, taken, workspaceId, prog
       RETURNING id`).rows[0];
     let used; let others;
     try {
-      // eslint-disable-next-line no-await-in-loop
       others = await heldByOthers(kind, limitId, clientId);
-      // eslint-disable-next-line no-await-in-loop
       used = await taken();
     } catch (e) {
       // Could not count: do not leave a hold behind for a checkout that
       // will not open.
-      // eslint-disable-next-line no-await-in-loop
       await dropHolds([mine.id]).catch(() => {});
       throw e;
     }
     if (used + others + 1 <= max) return { ok: true, id: mine.id };
-    // eslint-disable-next-line no-await-in-loop
     await dropHolds([mine.id]);
     full = used >= max;
     if (full) break;

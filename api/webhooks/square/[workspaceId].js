@@ -41,7 +41,6 @@ async function handler(req, res) {
     // mismatch → every Square payment webhook silently rejected).
     const canonicalHost = process.env.APP_URL?.replace(/\/$/, '');
     if (!canonicalHost) {
-      // eslint-disable-next-line no-console
       console.error('[square webhook] APP_URL is not set - Square HMAC will not match the registered notification URL. Set APP_URL to your canonical host.');
     }
     const notificationUrl = `${canonicalHost || appUrl()}/api/webhooks/square/${workspaceId}`;

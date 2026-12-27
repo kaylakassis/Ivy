@@ -396,13 +396,10 @@ async function run() {
 
   console.log('\n[13] key numbers: rebooking rate');
   for (let i = 0; i < 5; i++) {
-    // eslint-disable-next-line no-await-in-loop
     const c = await mkClient(K, `Reb ${i}`, { ageDays: 100 });
-    // eslint-disable-next-line no-await-in-loop
     await sql`INSERT INTO bookings (workspace_id, client_id, client_name, client_email, date, start_min, end_min)
       VALUES (${K.ws}, ${c}, 'R', 'r@example.com', CURRENT_DATE - 60, 600, 660)`;
     if (i < 3) {
-      // eslint-disable-next-line no-await-in-loop
       await sql`INSERT INTO bookings (workspace_id, client_id, client_name, client_email, date, start_min, end_min)
         VALUES (${K.ws}, ${c}, 'R', 'r@example.com', CURRENT_DATE + 3, 600, 660)`;
     }

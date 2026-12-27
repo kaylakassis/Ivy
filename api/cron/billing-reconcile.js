@@ -100,7 +100,6 @@ async function handler(req, res) {
         // file, least recently checked first. Deleted owners' workspaces
         // are synced too - flipping a dead account's stale 'active' to
         // 'cancelled' is correct and harmless.
-        // eslint-disable-next-line no-await-in-loop
         const { rows } = await sql`
           SELECT id, stripe_subscription_id FROM workspaces
           WHERE stripe_subscription_id IS NOT NULL
@@ -115,27 +114,22 @@ async function handler(req, res) {
           if (seen.has(w.id)) continue;
           seen.add(w.id);
           try {
-            // eslint-disable-next-line no-await-in-loop
             const sub = await fetchSubscription({ secretKey, subscriptionId: w.stripe_subscription_id });
-            // eslint-disable-next-line no-await-in-loop
             const outcome = await applyWorkspaceSubState({ workspaceId: w.id, sub });
             if (outcome === 'applied') applied++; else unchanged++;
             // Second live plan on the same customer? Raise it (never
             // cancels from here). Best-effort: never stalls the sweep.
-            // eslint-disable-next-line no-await-in-loop
             duplicates += await flagOtherLiveSubscriptions({ workspaceId: w.id, trackedSub: sub, secretKey })
               .catch((e) => { console.warn('[billing-reconcile] duplicate check', w.id, e.message); return 0; });
           } catch (err) {
             // Unknown/foreign subscription id, transient Stripe error -
             // log and move on; one bad row must not stall the sweep.
             errors++;
-            // eslint-disable-next-line no-console
             console.warn('[billing-reconcile]', w.id, err.message);
           }
           // Stamped whether or not the check worked: a workspace whose
           // subscription can never be read must not sit at the front of
           // the queue and hold everyone else back.
-          // eslint-disable-next-line no-await-in-loop
           await sql`UPDATE workspaces SET billing_reconciled_at = NOW() WHERE id = ${w.id}`.catch(() => {});
           scanned++;
           if (Date.now() >= deadline) break;

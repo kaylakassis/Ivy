@@ -160,7 +160,7 @@ export function BookingPolicyStatus({ bookingId, hasEmail = true }) {
   const [note, setNote] = useState(null);
   const load = () => api.get(`/cancellation-policy/acceptances?bookingId=${encodeURIComponent(bookingId)}`)
     .then(setData).catch(() => setData(null));
-  useEffect(() => { if (bookingId) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [bookingId]);
+  useEffect(() => { if (bookingId) load(); }, [bookingId]);
   if (!bookingId || !data) return null;
   const items = data.acceptances || [];
   if (items.length === 0 && !data.settings?.requireAcceptance) return null;

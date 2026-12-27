@@ -63,7 +63,6 @@ async function main() {
   for (const f of files) {
     let loaded = false, skipped = false, msg = '';
     try {
-      // eslint-disable-next-line no-await-in-loop
       const m = await import(new URL(f, dir));
       loaded = typeof m.default === 'function';
     } catch (e) {

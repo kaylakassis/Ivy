@@ -65,14 +65,12 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const out = [];
       for (const m of memberships) {
-        // eslint-disable-next-line no-await-in-loop
         const prefs = await effectiveClientEmailPrefs(m.clientId);
         out.push({
           clientId: m.clientId,
           workspaceId: m.workspaceId,
           businessName: m.businessName,
           prefs,
-          // eslint-disable-next-line no-await-in-loop
           reminders: await remindersOn(m.clientId),
         });
       }

@@ -8,7 +8,6 @@
 // the Paywall can swap into "trial active" view without re-fetching.
 import { sql } from '../_lib/db.js';
 import { requireUser, ensureWorkspace } from '../_lib/auth.js';
-import { invalidateOwnerWorkspace } from '../_lib/clientPortal.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { hasUsedTrial } from '../_lib/billingGuard.js';
 import { badRequest, methodNotAllowed, ok, serverError } from '../_lib/json.js';

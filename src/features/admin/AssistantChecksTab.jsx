@@ -46,7 +46,7 @@ export default function AssistantChecksTab() {
   const load = (runId) => api.get(`/admin/ivy-eval${runId ? `?run=${runId}` : ''}`)
     .then((r) => { setData(r); setRun(r.run); setRuns(r.runs || []); setGrader((g) => g || r.defaultGrader); })
     .catch((e) => setErr(e.message || 'Could not load'));
-  useEffect(() => { load(); return () => { stop.current = true; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); return () => { stop.current = true; }; }, []);
 
   const start = async (kind) => {
     setConfirm(null); setErr(null); setBusy(true); stop.current = false;

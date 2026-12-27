@@ -162,7 +162,6 @@ export async function skipMissedRecurringPeriods(ownerUserId) {
     for (let i = 0; i < 2000 && next < r.today; i++) next = advanceDate(next, r.cadence);
     if (next === old) continue;
     const ended = !!(r.end_date && toDateString(r.end_date) < next);
-    // eslint-disable-next-line no-await-in-loop
     const upd = await sql`
       UPDATE recurring_invoices SET
         next_run_at = ${next}::date,

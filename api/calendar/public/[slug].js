@@ -800,7 +800,6 @@ async function createBooking(req, res) {
       capacity: serviceCapacity, travelBufferMin: travelBuffer, bufferMin: bufferMinutes,
       bookingId: newBookingRow.id, createdAt: newBookingRow.created_at,
     }).catch((e) => {
-      // eslint-disable-next-line no-console
       console.error('[public booking] race recheck failed; keeping booking:', e.message);
       return false;
     })) {
@@ -836,7 +835,7 @@ async function createBooking(req, res) {
           appliedToId: newBookingRow.id,
           clientId,
         });
-      } catch (err) {
+      } catch {
         // Roll back the booking entirely. Best-effort - if the DELETE
         // also fails the row will be picked up by /api/cron/db-prune
         // eventually, but the slot stays held until then.
@@ -906,7 +905,6 @@ async function createBooking(req, res) {
           WHERE id = ${b.id}
         `;
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn(`[deposit] checkout session failed (provider connected?):`, err.message);
       }
     }

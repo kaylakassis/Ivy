@@ -179,7 +179,6 @@ async function patchUser(u, req, res) {
         meta: {},
       });
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('[admin/users/:id] reset-link email failed:', err.message);
       return badRequest(res, `Could not send email: ${err.message}`);
     }
@@ -217,7 +216,6 @@ async function patchUser(u, req, res) {
         meta: {},
       });
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('[admin/users/:id] verification-link email failed:', err.message);
       return badRequest(res, `Could not send email: ${err.message}`);
     }
@@ -239,7 +237,6 @@ async function patchUser(u, req, res) {
         meta: { variant },
       });
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('[admin/users/:id] welcome resend failed:', err.message);
       return badRequest(res, `Could not send email: ${err.message}`);
     }
@@ -276,13 +273,11 @@ async function deleteUser(u, req, res) {
         WHERE owner_id = ${u.id} AND stripe_subscription_id IS NOT NULL
       `;
       for (const w of subs.rows) {
-        // eslint-disable-next-line no-await-in-loop
         await cancelSubscription({ secretKey, subscriptionId: w.stripe_subscription_id, atPeriodEnd: false })
           .catch((e) => console.error('[admin/users/:id] sub cancel failed:', e.message));
       }
     }
   } catch (e) {
-    // eslint-disable-next-line no-console
     console.error('[admin/users/:id] subscription cleanup failed:', e.message);
   }
 
@@ -301,7 +296,6 @@ async function deleteUser(u, req, res) {
     });
     return noContent(res);
   } catch (hardErr) {
-    // eslint-disable-next-line no-console
     console.warn('[admin/users/:id] hard delete blocked, soft-deleting:', hardErr.message);
   }
 

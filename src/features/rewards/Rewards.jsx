@@ -1,5 +1,5 @@
 // Rewards: landing pitch (before launch) + program manager (after).
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Icons } from '../../components/Icons.jsx';
 import EmptyNote from '../../components/EmptyNote.jsx';
 import { useRewards } from './state.js';

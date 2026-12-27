@@ -67,17 +67,14 @@ export default async function handler(req, res) {
           WHERE owner_id = ${user.id} AND stripe_subscription_id IS NOT NULL
         `;
         for (const w of subRows.rows) {
-          // eslint-disable-next-line no-await-in-loop
           await cancelSubscription({
             secretKey, subscriptionId: w.stripe_subscription_id, atPeriodEnd: false,
           }).catch((e) => {
-            // eslint-disable-next-line no-console
             console.error('[account/delete] subscription cancel failed:', w.stripe_subscription_id, e.message);
           });
         }
       }
     } catch (subErr) {
-      // eslint-disable-next-line no-console
       console.error('[account/delete] subscription cleanup failed:', subErr.message);
     }
 
@@ -156,7 +153,6 @@ export default async function handler(req, res) {
           const raw = await createToken({ userId: user.id, kind: KIND_RECOVER, ttlMinutes });
           recoverUrl = `${appUrl()}/account-recover?token=${encodeURIComponent(raw)}`;
         } catch (tokErr) {
-          // eslint-disable-next-line no-console
           console.error('[account/delete] recovery token mint failed:', tokErr.message);
         }
         const recoveryLine = recoverUrl
@@ -183,7 +179,6 @@ export default async function handler(req, res) {
           }),
         });
       } catch (mailErr) {
-        // eslint-disable-next-line no-console
         console.error('[account/delete] confirmation email failed:', mailErr.message);
       }
     }

@@ -127,7 +127,6 @@ export default async function handler(req, res) {
     if (!started) return serverError(res, err);
     // Headers are gone, so the failure travels as an event. The owner's
     // message was already saved; the client must not resend it.
-    // eslint-disable-next-line no-console
     console.error('[ivy stream] failed after start:', redact(err?.stack || err?.message || String(err)));
     try { reportError(err, { req }); } catch { /* ignore */ }
     // If tools already ran this turn, say what they did (the reply could

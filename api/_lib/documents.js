@@ -398,7 +398,6 @@ export async function sendDocumentForSigning({ workspaceId, doc, recipients, bra
   for (let i = 0; i < recipients.length; i++) {
     const r = recipients[i];
     const isFirst = i === 0;
-    // eslint-disable-next-line no-await-in-loop
     await sql`
       INSERT INTO document_signers (
         document_id, order_index, client_id, is_owner, name, email,
@@ -475,7 +474,6 @@ export async function sendDocumentForSigning({ workspaceId, doc, recipients, bra
       }),
     });
   } catch (mailErr) {
-    // eslint-disable-next-line no-console
     console.error('[documents/send] email failed:', mailErr.message);
     emailWarning = `We saved the document but couldn't email ${first.name || first.email} - try Resend in a moment.`;
     emailResult = { ok: false, sent: false, reason: mailErr.message };
@@ -503,7 +501,6 @@ export async function sendDocumentForSigning({ workspaceId, doc, recipients, bra
       WHERE id = ${threadId}
     `;
   } catch (msgErr) {
-    // eslint-disable-next-line no-console
     console.error('[documents/send] thread message failed:', msgErr.message);
   }
 
@@ -559,7 +556,6 @@ export async function voidDocument({ workspaceId, id }) {
          AND document_id IN (SELECT id FROM documents WHERE id = ${id} AND workspace_id = ${workspaceId})
     `;
   } catch (e) {
-    // eslint-disable-next-line no-console
     console.error('[documents/void] document_signers cleanup failed:', e.message);
   }
   return { row: updated.rows[0] };
@@ -645,7 +641,6 @@ export async function resendDocument({ workspaceId, id }) {
       }),
     });
   } catch (mailErr) {
-    // eslint-disable-next-line no-console
     console.error('[documents/resend] email failed:', mailErr.message);
     emailWarning = `We refreshed the link but the email to ${target.name || target.email} didn't go through - try again in a moment.`;
     emailResult = { ok: false, sent: false, reason: mailErr.message };
@@ -705,11 +700,9 @@ export async function sendTemplateToClients({ workspaceId, templateId, clientIds
   const branding = await fetchBranding(workspaceId).catch(() => ({}));
   const sent = [];
   for (const client of sendTo) {
-    // eslint-disable-next-line no-await-in-loop
     const copy = await cloneDocument({ workspaceId, src: tpl, name: `${tpl.name} - ${client.name}`.slice(0, 200), client });
     const me = { clientId: client.id, name: client.name, email: client.email };
     const recipients = prep.ownerSigns === 'first' ? [self, me] : prep.ownerSigns === 'last' ? [me, self] : [me];
-    // eslint-disable-next-line no-await-in-loop
     const r = await sendDocumentForSigning({ workspaceId, doc: copy, recipients, branding });
     sent.push({
       clientId: client.id, documentId: copy.id,

@@ -75,10 +75,8 @@ async function piecesFor(file, quality) {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, outW, sh);
     ctx.drawImage(bmp, 0, sy / scale, w, sh / scale, 0, 0, outW, sh);
-    // eslint-disable-next-line no-await-in-loop
     const blob = await canvasToJpeg(canvas, quality);
     if (!blob) throw new Error('unreadable');
-    // eslint-disable-next-line no-await-in-loop
     const base64 = await blobToBase64(blob);
     const base = (file.name || 'photo').replace(/\.[a-z0-9]+$/i, '');
     out.push({
@@ -111,7 +109,6 @@ export async function preparePhotosForIvy(files) {
     const failed = [];
     for (const f of accepted) {
       try {
-        // eslint-disable-next-line no-await-in-loop
         const ps = await piecesFor(f, quality);
         pieces.push(...ps);
         photos.push({ name: f.name || 'photo', pieces: ps.length });

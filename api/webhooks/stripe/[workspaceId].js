@@ -256,7 +256,6 @@ async function handler(req, res) {
         );
         const si = await siResp.json();
         if (!siResp.ok) {
-          // eslint-disable-next-line no-console
           console.error('[webhook] setup_intent fetch failed:', si?.error?.message);
           return ok(res, { received: true, ignored: 'setup_intent fetch failed' });
         }
@@ -311,7 +310,6 @@ async function handler(req, res) {
         }
         return ok(res, { received: true, marked: 'card-saved' });
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.error('[webhook] save-card flow failed:', err.message);
         return ok(res, { received: true, ignored: 'save-card error: ' + err.message });
       }

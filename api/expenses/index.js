@@ -47,7 +47,6 @@ export default async function handler(req, res) {
         const { rows } = await sql.query(queryText, values);
         return ok(res, { expenses: rows.map(serializeExpense) });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[expenses GET] failed (returning empty):', e.message);
         return ok(res, { expenses: [] });
       }

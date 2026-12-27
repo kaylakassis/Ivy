@@ -12,7 +12,7 @@ import { requireUser } from '../../_lib/auth.js';
 import { readBody } from '../../_lib/body.js';
 import { requireSameOrigin } from '../../_lib/security.js';
 import { myClientIds, ids } from '../../_lib/clientPortal.js';
-import { badRequest, methodNotAllowed, noContent, notFound, ok, serverError } from '../../_lib/json.js';
+import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
 import { serializeBooking, hasConflict, losesBookingRace, withinAvailability, slotEpochMs, workspaceTimeZone, bookingWindowRefusal } from '../../_lib/calendar.js';
 import { syncOnBookingDeleted, syncOnBookingUpdated } from '../../_lib/googleSync.js';
 import { restoreCredit } from '../../_lib/packages.js';
@@ -132,7 +132,6 @@ export default async function handler(req, res) {
       try {
         settled = await settleClientCancellation({ workspaceId: booking.workspace_id, bookingId: booking.id });
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.error('[portal cancel] cancellation policy settle failed:', err.message);
       }
       const packageKept = !!settled?.packageSessionKept;
@@ -166,7 +165,6 @@ export default async function handler(req, res) {
           sourceBookingId: booking.id,
         });
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.error('[waitlist] offer failed on cancel:', err.message);
       }
       // Return JSON instead of 204 so the UI can surface "fee charged"
@@ -334,7 +332,6 @@ export default async function handler(req, res) {
           capacity, bookingId: booking.id, createdAt: updated.rows[0].created_at,
           bufferMin,
         }).catch((e) => {
-          // eslint-disable-next-line no-console
           console.error('[me/bookings reschedule] race recheck failed; keeping move:', e.message);
           return false;
         });

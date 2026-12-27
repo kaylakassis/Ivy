@@ -46,7 +46,6 @@ async function handler(req, res) {
         // Stamp-then-send means a row processed in one batch has its
         // dormant_nudge_sent_at set, so it drops out of the next batch's
         // candidate query — the loop drains and terminates naturally.
-        // eslint-disable-next-line no-await-in-loop
         const { rows } = await sql.query(
           `SELECT w.id AS workspace_id, u.id AS user_id
              FROM workspaces w
@@ -73,7 +72,6 @@ async function handler(req, res) {
         for (const r of rows) {
           // Stamp under the IS NULL guard first; a lost race (retry / concurrent
           // run) returns zero rows and we skip without re-sending.
-          // eslint-disable-next-line no-await-in-loop
           const upd = await sql.query(
             `UPDATE users SET dormant_nudge_sent_at = NOW()
                WHERE id = $1 AND dormant_nudge_sent_at IS NULL
@@ -83,7 +81,6 @@ async function handler(req, res) {
           if (upd.rows.length === 0) continue;
           // Awaited (not fire-and-forget) so the drain loop doesn't spawn
           // thousands of concurrent sends; notifyDormantOwner never throws.
-          // eslint-disable-next-line no-await-in-loop
           const mail = await notifyDormantOwner({ workspaceId: r.workspace_id, retryable: true })
             .catch((e) => ({ ok: false, reason: e?.message }));
           if (mail?.ok === false) {
@@ -91,7 +88,6 @@ async function handler(req, res) {
             // next run retries (still at most one email).
             console.error('[owner-reengage] notify failed:', r.workspace_id, mail.reason);
             failedIds.add(r.workspace_id);
-            // eslint-disable-next-line no-await-in-loop
             await sql`UPDATE users SET dormant_nudge_sent_at = NULL WHERE id = ${r.user_id}`.catch(() => {});
           } else {
             sent++;

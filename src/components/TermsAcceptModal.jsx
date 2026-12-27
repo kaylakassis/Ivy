@@ -18,7 +18,6 @@
 // re-prompt than the original consent.
 import React, { useState } from 'react';
 import LegalLink from './LegalLink.jsx';
-import { Link } from 'react-router-dom';
 import { Icons } from './Icons.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { HIPAA_CONFIRMATION_TEXT } from '../lib/legal.js';

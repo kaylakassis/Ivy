@@ -214,7 +214,6 @@ async function run() {
     ];
     const before = (await sql`SELECT COUNT(*)::int AS n FROM ivy_pending_actions WHERE workspace_id = ${A.workspaceId}`).rows[0].n;
     for (const [args, re] of cases) {
-      // eslint-disable-next-line no-await-in-loop
       const r = await executeIvyTool('edit_website_section', args, ctx);
       assert(re.test(r.error || '') && /Nothing was changed/.test(r.error), `refused: ${JSON.stringify(args)}`);
     }

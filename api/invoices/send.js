@@ -118,7 +118,6 @@ export default async function handler(req, res) {
         html: rendered.html,
       });
     } catch (mailErr) {
-      // eslint-disable-next-line no-console
       console.error('[invoices/send] email failed:', mailErr.message);
     }
 
@@ -162,7 +161,6 @@ export default async function handler(req, res) {
         `;
       }
     } catch (msgErr) {
-      // eslint-disable-next-line no-console
       console.error('[invoices/send] thread message failed:', msgErr.message);
     }
 

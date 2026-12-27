@@ -1502,7 +1502,7 @@ function ClientFoldersBlock({ client, onOpenFolder, onMakeFolder }) {
       .then((r) => setProjects(r.projects || []))
       .catch(() => setProjects([]));
   };
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [client.id]);
+  useEffect(() => { load(); }, [client.id]);
 
   const createInline = async () => {
     if (!name.trim() || busy) return;

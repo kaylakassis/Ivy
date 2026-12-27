@@ -114,7 +114,6 @@ export default async function handler(req, res) {
         `;
       }
     } catch (msgErr) {
-      // eslint-disable-next-line no-console
       console.error('[invoices/mark-paid] thread message failed:', msgErr.message);
     }
 

@@ -367,7 +367,6 @@ async function signDoc(req, res) {
             }),
           });
         } catch (mailErr) {
-          // eslint-disable-next-line no-console
           console.error('[sign] next-signer email failed:', mailErr.message);
         }
         if (n.client_id) {
@@ -686,7 +685,6 @@ async function declineDoc(req, res) {
         });
       }
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.error('[sign] decline email failed:', err.message);
     }
 
@@ -868,12 +866,10 @@ async function maybeStampFinalPdf(doc) {
     } catch (upErr) {
       // No storage configured (or a Blob outage): the emails still carry
       // the PDF, only the in-app download link is missing.
-      // eslint-disable-next-line no-console
       console.error('[sign] signed PDF upload failed:', upErr.message);
     }
     return bytes;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[sign] signed PDF build failed:', err.message);
     return null;
   }
@@ -928,7 +924,6 @@ async function notifyOwnerOnCompletion(doc, attachments = []) {
       });
     }
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[sign] owner completion email failed:', err.message);
   }
   // Best-effort: chat thread system message + push.
@@ -955,7 +950,6 @@ async function notifyOwnerOnCompletion(doc, attachments = []) {
       `;
     }
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[sign] thread message failed:', err.message);
   }
   notifyOwnerSafe({

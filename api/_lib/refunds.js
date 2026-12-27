@@ -135,7 +135,6 @@ async function refundClaimedInvoice({ workspaceId, id, amountIn, reasonIn, audit
         // Deterministic per (invoice, payment, what that payment had
         // refunded): a retry gets the original refund back from the
         // provider instead of a second one.
-        // eslint-disable-next-line no-await-in-loop
         out = await refundThroughProvider({
           workspaceId, provider: row.provider, paymentIntent: row.provider_payment_id, paidMethod: inv.paid_method,
           amountCents: Math.round(part.amount * 100), currency: row.currency || currency, settings: fs, reason,
@@ -156,14 +155,12 @@ async function refundClaimedInvoice({ workspaceId, id, amountIn, reasonIn, audit
       // charge.refunded echo carries it), so the row moves UP to it; Square
       // and PayPal report each refund by id, so the id makes it count once
       // whichever of this write and their webhook lands first.
-      // eslint-disable-next-line no-await-in-loop
       const applied = row.provider === 'stripe'
         ? await applyRefundToPayment({ workspaceId, paymentRowId: row.id, cumulative: before + part.amount, refundId: out?.id || null })
         : await applyRefundToPayment({ workspaceId, paymentRowId: row.id, add: part.amount, refundId: out?.id || null });
       done.push({ row, amount: part.amount, providerRefundId: out?.id || null, delta: applied.delta });
     } else {
       // Cash / Venmo / a gift card: nothing to send through a processor.
-      // eslint-disable-next-line no-await-in-loop
       const applied = await applyRefundToPayment({ workspaceId, paymentRowId: row.id, add: part.amount, expectBefore: before });
       if (applied.delta <= 0) {
         failure = new Error('This invoice changed while the refund was being recorded. Check it and try again.');

@@ -127,7 +127,6 @@ async function main() {
     ['finance/stripe-connect', stripeConnect, { secretKey: 'sk_test_x' }],
   ]) {
     res = mockRes();
-    // eslint-disable-next-line no-await-in-loop
     await h(sessReq(impTok, { method: 'POST', body }), res);
     assert(res.statusCode === 403 && res.body?.error === 'Not available while impersonating', `${name} → 403 while impersonating (${res.statusCode})`);
   }

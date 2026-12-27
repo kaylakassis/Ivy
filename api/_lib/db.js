@@ -38,7 +38,6 @@ function warnIfNotPooler(url) {
   try {
     const host = new URL(url.replace(/^postgres(ql)?:\/\//, 'http://')).host;
     if (/neon\.tech/.test(host) && !/-pooler\./.test(host)) {
-      // eslint-disable-next-line no-console
       console.warn(
         `[db] DATABASE_URL points at a NON-POOLER Neon host (${host}). ` +
         `Serverless will exhaust the connection cap under load. Switch ` +
@@ -118,14 +117,12 @@ export async function warmupDb({ retries = 3, baseDelayMs = 150 } = {}) {
   let lastErr;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      // eslint-disable-next-line no-await-in-loop
       await sql`SELECT 1`;
       return;
     } catch (err) {
       lastErr = err;
       if (!isConnectionError(err)) throw err;
       if (attempt < retries) {
-        // eslint-disable-next-line no-await-in-loop
         await new Promise((r) => setTimeout(r, baseDelayMs * 2 ** attempt));
       }
     }

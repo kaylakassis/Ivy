@@ -168,7 +168,6 @@ export default async function handler(req, res) {
     result = await applyOptOut(payload, req.method === 'POST' ? 'one_click' : 'link');
   } catch (err) {
     failed = true;
-    // eslint-disable-next-line no-console
     console.error('[unsubscribe] apply failed:', err.message);
     try { reportError(err, { extra: { scope: payload.s } }); } catch { /* ignore */ }
   }

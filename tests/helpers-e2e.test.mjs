@@ -291,7 +291,6 @@ async function run() {
       ['POST /api/calendar/bookings/complete', ownerComplete, { method: 'POST', cookie: h1c, body: { id: b1.id, occurrenceDate: d1 } }],
     ];
     for (const [label, handler, opts] of ownerChecks) {
-      // eslint-disable-next-line no-await-in-loop
       r = await call(handler, opts);
       assert(r.statusCode === 403 && r.body?.error === 'helper-only', `${label} → 403 helper-only (got ${r.statusCode} ${JSON.stringify(r.body).slice(0, 80)})`);
     }
@@ -377,7 +376,6 @@ async function run() {
     console.log('\n[17] rate limit on the public accept endpoint');
     let last = 0;
     for (let i = 0; i < 11; i++) {
-      // eslint-disable-next-line no-await-in-loop
       r = await call(helperAccept, { method: 'POST', ip: '198.51.100.77', body: { token: 'not-a-real-token-at-all-0000000000' } });
       last = r.statusCode;
     }
@@ -492,7 +490,6 @@ async function run() {
       ['GET /api/clients as B', clientsHandler, { cookie: h1c, headers: asB }],
       ['GET /api/messages as B', messagesIndex, { cookie: h1c, headers: asB }],
     ]) {
-      // eslint-disable-next-line no-await-in-loop
       r = await call(handler, opts);
       assert(r.statusCode === 403 && r.body?.error === 'not-a-helper', `${label} → 403 not-a-helper (${r.statusCode})`);
     }

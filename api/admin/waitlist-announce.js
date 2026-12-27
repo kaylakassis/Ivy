@@ -93,7 +93,6 @@ export default async function handler(req, res) {
     const sentIds = [];
     for (let i = 0; i < recipients.length; i += BATCH) {
       const slice = recipients.slice(i, i + BATCH);
-      // eslint-disable-next-line no-await-in-loop
       const results = await Promise.allSettled(
         slice.map((r) => sendEmail({ to: r.email, subject, html, unsubscribeUrl: unsubscribeUrlFor({ scope: 'waitlist', id: r.email, type: 'all' }) })),
       );
@@ -101,7 +100,6 @@ export default async function handler(req, res) {
         if (results[j].status === 'fulfilled') { sent++; sentIds.push(slice[j].id); }
         else {
           failed++;
-          // eslint-disable-next-line no-console
           console.warn('[waitlist-announce] failed for', redactEmail(slice[j].email), results[j].reason?.message);
         }
       }

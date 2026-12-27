@@ -229,7 +229,6 @@ async function recordWebsiteLead({ workspaceId, email, name, handle }) {
     await fireClientCreatedWorkflows({ workspaceId, client: ins.rows[0], source: 'website-form' });
     return ins.rows[0].id;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error(`[form-submission] lead record failed (${handle}):`, err.message);
     return null;
   }

@@ -49,7 +49,6 @@ export async function claimSignupPerks(userId) {
     workspaceId = ws.rows[0]?.id;
     if (!workspaceId) return out; // client accounts: no perks to apply
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[signupPerks] lookup failed:', err.message);
     return out;
   }
@@ -81,7 +80,6 @@ export async function claimSignupPerks(userId) {
       }
     }
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[signupPerks] comp-invite claim failed:', err.message);
   }
 
@@ -103,7 +101,6 @@ export async function claimSignupPerks(userId) {
       `;
     }
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[signupPerks] waitlist discount stamp failed:', err.message);
   }
 

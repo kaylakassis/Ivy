@@ -119,7 +119,6 @@ export async function issueGiftCardFromSession({ workspaceId, session }) {
       codeWentTo = 'recipient';
     }
   } catch (mailErr) {
-    // eslint-disable-next-line no-console
     console.error('[fulfillment] gift card email failed:', mailErr.message);
   }
   if (!codeWentTo && senderEmail) {
@@ -127,7 +126,6 @@ export async function issueGiftCardFromSession({ workspaceId, session }) {
       await sendGiftCardCodeToBuyer({ workspaceId, senderName, senderEmail, recipName, recipEmail, amountCents, rawCode });
       codeWentTo = 'buyer';
     } catch (mailErr) {
-      // eslint-disable-next-line no-console
       console.error('[fulfillment] gift card code to buyer failed:', mailErr.message);
     }
   }
@@ -144,7 +142,6 @@ export async function issueGiftCardFromSession({ workspaceId, session }) {
     try {
       await sendGiftCardBuyerReceipt({ workspaceId, senderName, senderEmail, recipName, recipEmail, amountCents });
     } catch (mailErr) {
-      // eslint-disable-next-line no-console
       console.error('[fulfillment] gift card receipt failed:', mailErr.message);
     }
   }
@@ -305,7 +302,6 @@ async function maybeStoreSavedCard({ creds, workspaceId, metadata, paymentIntent
       creds, workspaceId, clientId, paymentIntentId, customerId,
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[fulfillment] saving card failed (payment still landed):', err.message);
     return null;
   }
@@ -442,7 +438,6 @@ async function notifyOwnerProcessing({ workspaceId, inv, amount }) {
       }),
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[fulfillment] owner processing email failed:', err.message);
   }
 }
@@ -544,7 +539,6 @@ export async function failInvoiceAsyncPayment({ workspaceId, session }) {
       else await sendEmailToClientByAddress({ workspaceId, email: inv.client_email, ...common });
     }
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[fulfillment] async-failed notifications failed:', err.message);
     reportError(err, { extra: { invoiceId, workspaceId } });
   }
@@ -728,7 +722,6 @@ async function fulfillPackageSession({ workspaceId, session }) {
   try {
     await sendPackagePurchaseEmail({ workspaceId, clientId, pkg: p, credits, priceCharged, expiresAt });
   } catch (mailErr) {
-    // eslint-disable-next-line no-console
     console.error('[fulfillment] package confirmation email failed:', mailErr.message);
   }
   return { applied: 'package-provisioned' };

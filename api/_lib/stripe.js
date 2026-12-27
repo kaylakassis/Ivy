@@ -35,7 +35,6 @@ function warnIfLegacyShadowed() {
     dupes.push('STRIPE_WEBHOOK_SECRET (Vercel) is set alongside legacy IVY_STRIPE_WEBHOOK_SECRET - delete the legacy one.');
   }
   if (dupes.length) {
-    // eslint-disable-next-line no-console
     console.warn('[stripe] env-var migration:\n  • ' + dupes.join('\n  • '));
   }
 }
@@ -650,7 +649,6 @@ export async function listCustomerCards({ secretKey, stripeAccount, customerId }
   const cards = [];
   let after = null;
   for (let page = 0; page < CARD_MAX_PAGES; page += 1) {
-    // eslint-disable-next-line no-await-in-loop
     const list = await stripeFetch(after ? `${base}&starting_after=${encodeURIComponent(after)}` : base, { secretKey, stripeAccount });
     const data = Array.isArray(list?.data) ? list.data : [];
     cards.push(...data);

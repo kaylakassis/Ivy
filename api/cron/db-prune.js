@@ -167,7 +167,6 @@ export async function pruneTable(tableName, whereClause, { deadline = Infinity, 
       DELETE FROM ${tableName} WHERE ctid IN (SELECT ctid FROM doomed)
     `;
     for (;;) {
-      // eslint-disable-next-line no-await-in-loop
       const r = await sql.query(text);
       const n = r.rowCount ?? 0;
       deleted += n;
@@ -176,7 +175,6 @@ export async function pruneTable(tableName, whereClause, { deadline = Infinity, 
       if (Date.now() >= deadline || batches >= maxBatches) return { deleted, table: tableName, batches, more: true };
     }
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error(`[db-prune] ${tableName}: ${err.message}`);
     try { reportError(err, { extra: { table: tableName, whereClause } }); }
     catch { /* ignore */ }

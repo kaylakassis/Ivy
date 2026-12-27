@@ -35,14 +35,12 @@ async function handler(req, res) {
     // send the provider refused, which is released for the next run. Stop
     // a batch early if it made no progress so a provider outage cannot spin.
     while (!deadline.passed() && counts.scanned < MAX_PER_RUN) {
-      // eslint-disable-next-line no-await-in-loop
       const rows = await findDueReminders({ limit: BATCH_SIZE, shardFilter });
       if (rows.length === 0) { emptied = true; break; }
       counts.scanned += rows.length;
       let progressed = 0;
       for (const row of rows) {
         if (deadline.passed()) break;
-        // eslint-disable-next-line no-await-in-loop
         const outcome = await sendNextReminder(row);
         counts[outcome] = (counts[outcome] || 0) + 1;
         if (outcome !== 'failed') progressed++;

@@ -115,17 +115,13 @@ export default async function handler(req, res) {
           }
         };
         for (const m of live.memberships) {
-          // eslint-disable-next-line no-await-in-loop
           if (!(await cancelAtProvider(m.stripe_subscription_id))) { failed++; continue; }
-          // eslint-disable-next-line no-await-in-loop
           const done = await sql`UPDATE client_memberships SET status = 'cancelled', cancelled_at = NOW(), cancel_at_period_end = FALSE, updated_at = NOW()
                      WHERE id = ${m.id} AND workspace_id = ${workspaceId} AND status IN ('active', 'past_due') RETURNING id`;
           if (done.rows.length) ended.push({ kind: 'membership', clientId: m.client_id, label: m.label });
         }
         for (const e of live.programs) {
-          // eslint-disable-next-line no-await-in-loop
           if (!(await cancelAtProvider(e.stripe_subscription_id))) { failed++; continue; }
-          // eslint-disable-next-line no-await-in-loop
           const done = await sql`UPDATE program_enrollments SET status = 'cancelled', cancelled_at = NOW(), cancel_at_period_end = FALSE, updated_at = NOW()
                      WHERE id = ${e.id} AND workspace_id = ${workspaceId} AND status IN ('active', 'past_due') RETURNING id`;
           if (done.rows.length) ended.push({ kind: 'program', clientId: e.client_id, label: e.label });
@@ -135,7 +131,6 @@ export default async function handler(req, res) {
       // send, and each of these has to arrive.
       const tellEnded = async () => {
         for (const x of ended) {
-          // eslint-disable-next-line no-await-in-loop
           await notifyClientSubscriptionEnded({ workspaceId, clientId: x.clientId, kind: x.kind, label: x.label });
         }
       };

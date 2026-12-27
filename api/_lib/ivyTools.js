@@ -19,7 +19,7 @@ import { workspaceTimeZone, VALID_HANDLE, invalidateCalendarSettings } from './c
 import { workspaceToday } from './businessDay.js';
 import { invalidateOwnerWorkspace } from './clientPortal.js';
 import { validateAvailability, availabilityFromPreset, validateBookingRules, validateBusinessBasics, AVAILABILITY_PRESETS } from './settingsValidation.js';
-import { sendEmail, emailShell } from './email.js';
+import { emailShell } from './email.js';
 import { WEBSITE_TOOLS, WEBSITE_HANDLERS, WEBSITE_SENSITIVE, describeWebsiteAction, refuseWebsiteAction, websiteCardSwatches } from './ivyWebsiteTools.js';
 import { workspaceStanding } from './workspaceGate.js';
 import { OWNER_TOOLS, OWNER_HANDLERS, OWNER_SENSITIVE, OWNER_READ_ONLY, describeOwnerAction, refuseOwnerAction, EVENT_COLORS, EVENT_COLOR_NAMES } from './ivyOwnerTools.js';
@@ -28,7 +28,7 @@ import {
   describeAppAction, refuseAppAction,
 } from './ivyAppTools.js';
 import { appUrl, generateRawToken } from './tokens.js';
-import { sendPushToUser, notifyClientSafe } from './push.js';
+import { notifyClientSafe } from './push.js';
 import { addMemory, listMemories, forgetMemoryMatching } from './ivyMemory.js';
 import { fireClientCreatedWorkflows, validateWorkflowShape, DEFAULT_CTA_TEXT } from './workflows.js';
 import { findClientForBulk, findServiceForBulk } from './bookingImport.js';
@@ -1388,7 +1388,6 @@ async function describeBulkBookings(a, ctx = {}) {
     for (const r of rows) {
       const key = (r.email || r.name).toLowerCase();
       if (seen.has(key)) continue; seen.add(key);
-      // eslint-disable-next-line no-await-in-loop
       if (!(await findClientForBulk(ctx.workspaceId, r))) newCount++;
     }
   }
@@ -1471,7 +1470,6 @@ export async function executeIvyTool(name, args, ctx, opts = {}) {
     await recordIvyAction(name, ctx?.workspaceId, result, a);
     return result;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error(`[ivy tool] ${name} failed:`, err?.message || err);
     return { error: toolErrorText(err) };
   }
@@ -1770,7 +1768,6 @@ export function ledgerEntry(name, args, result) {
 // saved: the action still happened, so the tool returns ok with a warning
 // instead of an error that would make Ivy say it did not happen.
 function warn(list, text, err) {
-  // eslint-disable-next-line no-console
   if (err) console.warn('[ivy tool] secondary step failed:', text, err?.message || err);
   list.push(text);
 }
@@ -2544,7 +2541,6 @@ async function add_bookings_from_list({ workspaceId, args }) {
   // row's failure is reported as a problem instead.
   for (const r of rows) {
     try {
-      // eslint-disable-next-line no-await-in-loop
       await addOneBulkBooking(workspaceId, r, { created, skipped, newClients });
     } catch (err) {
       problems.push(`${r.name} on ${r.date} at ${fmtMinAsTime(r.startMin)}: could not be added (${String(err?.message || err).slice(0, 120)})`);
@@ -3342,7 +3338,6 @@ async function send_quote({ workspaceId, args }) {
       }),
     });
   } catch (e) {
-    // eslint-disable-next-line no-console
     console.error('[ivy.send_quote] email failed:', e?.message);
     sendResult = { ok: false, reason: e?.message || 'email failed' };
   }
@@ -3471,7 +3466,7 @@ async function send_review_request({ workspaceId, args }) {
         branding,
       }),
     });
-  } catch (e) {
+  } catch {
     throw new Error('Could not send the review request email. Nothing was changed.');
   }
   // Nothing is recorded until the email actually went out, so a skipped or
@@ -3620,17 +3615,14 @@ async function adjust_availability({ workspaceId, args }) {
   const p = parseAvailabilityChanges(args);
   if (p.error) throw new Error(p.error);
   for (let attempt = 0; attempt < 3; attempt++) {
-    // eslint-disable-next-line no-await-in-loop
     const before = await currentAvailability(workspaceId);
     const applied = applyAvailabilityChanges(before, p.changes);
     if (applied.error) throw new Error(applied.error);
-    // eslint-disable-next-line no-await-in-loop
     const upd = await sql`
       UPDATE calendar_settings SET availability = ${JSON.stringify(applied.value)}::jsonb, updated_at = NOW()
        WHERE workspace_id = ${workspaceId} AND availability = ${JSON.stringify(before)}::jsonb
        RETURNING availability`;
     if (upd.rows.length === 0) continue;
-    // eslint-disable-next-line no-await-in-loop
     await afterSettingsWrite(workspaceId);
     const { changed } = diffAvailability(before, applied.value);
     return {

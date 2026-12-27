@@ -130,7 +130,6 @@ export async function sendClientInvite({ workspaceId, clientId }) {
     }
     return { sent: true };
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[client-invite] failed for client', clientId, err.message);
     return { sent: false, reason: 'error' };
   }

@@ -52,7 +52,6 @@ async function main() {
   console.log('\n[2] Rewards and Reminders are in Clients');
   const clients = read('src/features/clients/Clients.jsx');
   const helpers = clients.slice(clients.indexOf('export const CLIENT_VIEWS = ['), clients.indexOf('function ViewTabs('));
-  // eslint-disable-next-line no-new-func
   const { CLIENT_VIEWS, clientViewFor } = new Function(`${helpers.replace(/export /g, '')}; return { CLIENT_VIEWS, clientViewFor };`)();
   assert(CLIENT_VIEWS.map((v) => v.label).join('|') === 'Clients|Rewards|Reminders', 'three sections: Clients, Rewards, Reminders');
   assert(clientViewFor('?view=rewards') === 'rewards' && clientViewFor('?view=reminders') === 'reminders', 'each has its own address');

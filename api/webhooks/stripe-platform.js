@@ -133,7 +133,6 @@ async function handler(req, res) {
           });
         }
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('[stripe-platform] account.updated refresh failed:', err.message);
       }
       return ok(res, { received: true, applied: 'account-status' });
@@ -280,7 +279,6 @@ async function handler(req, res) {
           }
           return ok(res, { received: true, marked: 'card-saved' });
         } catch (err) {
-          // eslint-disable-next-line no-console
           console.error('[stripe-platform] save-card flow failed:', err.message);
           return ok(res, { received: true, ignored: 'save-card error: ' + err.message });
         }

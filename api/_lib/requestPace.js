@@ -87,7 +87,6 @@ async function countWrite(key, perMinute, perHour) {
     if (m >= maxM) return { over: 'minute', retryAfterSeconds: 60 };
     return { over: null };
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[pace] database unavailable, counting in memory:', err.message);
     if (perMinute > 0 && !memRateLimit({ key, max: perMinute, windowSeconds: 60 }).allowed) {
       return { over: 'minute', retryAfterSeconds: 60 };
@@ -100,7 +99,6 @@ async function countWrite(key, perMinute, perHour) {
 // a script that keeps hammering must not be able to fill the audit log.
 function noteRefusal(req, user, over) {
   if (!memRateLimit({ key: `pace-note:${user.id}`, max: 1, windowSeconds: 600 }).allowed) return;
-  // eslint-disable-next-line no-console
   console.warn(`[pace] account ${user.id} is over the per-${over} limit on changes · ${req.method} ${req.url}`);
   import('./audit.js')
     .then(({ recordAudit }) => recordAudit(req, { actor: user, action: PACE_AUDIT_ACTION, meta: { over, method: req.method, path: String(req.url || '').split('?')[0].slice(0, 200) } }))

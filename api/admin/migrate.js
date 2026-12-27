@@ -90,22 +90,18 @@ export default async function handler(req, res) {
     const failures = [];
     for (const { stmt, origIndex, hash } of pending) {
       try {
-        // eslint-disable-next-line no-await-in-loop
         await sql.query(stmt);
         totalApplied++;
-        // eslint-disable-next-line no-await-in-loop
         await recordStatement({ hash, statement: stmt, applied: true });
       } catch (err) {
         failures.push({ stmt, origIndex, hash, message: err.message });
       }
     }
-    // eslint-disable-next-line no-console
     console.error(`[migrate] pass ${pass}: applied ${pending.length - failures.length}/${pending.length}; ${failures.length} pending`);
     if (failures.length === pending.length) {
       // No progress this pass - record the stuck failures so admin
       // can see WHY they're stuck, then break.
       for (const f of failures) {
-        // eslint-disable-next-line no-await-in-loop
         await recordStatement({
           hash: f.hash, statement: f.stmt,
           applied: false, errorMessage: f.message,

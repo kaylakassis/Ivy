@@ -160,20 +160,16 @@ async function run() {
     const day = tue(10 + i);
     // Ana asks for two times, Ben for one of them: if Ana loses, both of
     // hers must go and both sessions come back.
-    // eslint-disable-next-line no-await-in-loop
     const [ra, rb] = await Promise.all([
       book(ana, open, [at(day, 540), at(day, 600)]),
       book(ben, open, [at(day, 600)]),
     ]);
-    // eslint-disable-next-line no-await-in-loop
     const taken = (await sql`SELECT client_package_id FROM bookings WHERE workspace_id = ${wid} AND date = ${day} AND start_min = 600 AND cancelled_at IS NULL`).rows;
     rounds++;
     if (taken.length > 1) doubles++;
     if (ra.statusCode !== 200 && rb.statusCode !== 200) bothLost++;
-    // eslint-disable-next-line no-await-in-loop
     for (const who of [ana, ben]) if ((10 - (await left(who))) !== (await live(who)).length) wrongCredits++;
     if (ra.statusCode !== 200) {
-      // eslint-disable-next-line no-await-in-loop
       const hers = (await sql`SELECT 1 FROM bookings WHERE client_package_id = ${ana.cp} AND date = ${day} AND cancelled_at IS NULL`).rows.length;
       if (hers !== 0) wrongCredits++;
     }

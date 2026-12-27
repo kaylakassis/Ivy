@@ -46,7 +46,6 @@ export default async function handler(req, res) {
         LIMIT 500`,
       [myIds],
     )); } catch (e) {
-      // eslint-disable-next-line no-console
       console.error('[me/documents] main query failed (returning empty):', e.message);
       return ok(res, { documents: [] });
     }
@@ -81,7 +80,6 @@ export default async function handler(req, res) {
       } catch (e) {
         // document_signers table missing - fall back to no per-signer
         // detail, but still render the documents list.
-        // eslint-disable-next-line no-console
         console.error('[me/documents] signers join failed (continuing):', e.message);
       }
     }

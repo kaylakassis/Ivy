@@ -161,7 +161,6 @@ export default function Walkthrough({ onClose }) {
           setResolving(false);
           return;
         }
-        // eslint-disable-next-line no-await-in-loop
         await new Promise((r) => setTimeout(r, FIND_POLL_MS));
       }
       if (!cancelled) setResolving(false);

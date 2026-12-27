@@ -56,7 +56,6 @@ async function run() {
     r = await a.call('PATCH', { switchFrom: 'vagaro' });
     assert(r.body?.state?.switchFrom === 'vagaro', 'vagaro stored');
     for (const bad of ['<script>alert(1)</script>', 'Square', 'myspace', 42, { x: 1 }, ['square']]) {
-      // eslint-disable-next-line no-await-in-loop
       r = await a.call('PATCH', { switchFrom: bad });
       assert(r.statusCode === 200 && r.body.state.switchFrom === null, `rejects ${JSON.stringify(bad)} (stored as null)`);
     }

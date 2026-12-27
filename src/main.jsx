@@ -32,7 +32,6 @@ if (isNative()) document.documentElement.classList.add('native');
 //   • Vite's preloadError event for failed dynamic imports
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', (e) => {
-    // eslint-disable-next-line no-console
     console.warn('[vite:preloadError] stale chunk; reloading.', e?.payload || e);
     tryStaleChunkRecovery({ message: 'Failed to fetch dynamically imported module' });
   });
@@ -40,12 +39,10 @@ if (typeof window !== 'undefined') {
     if (tryStaleChunkRecovery(e?.reason)) return;
     // A change that failed with nobody listening: tell the person.
     uncaughtNotice(e?.reason);
-    // eslint-disable-next-line no-console
     console.error('[unhandledrejection]', e?.reason?.message || '', e?.reason);
   });
   window.addEventListener('error', (e) => {
     if (tryStaleChunkRecovery(e?.error || { message: e?.message })) return;
-    // eslint-disable-next-line no-console
     console.error('[window error]', e?.error || e?.message || e);
   });
 }

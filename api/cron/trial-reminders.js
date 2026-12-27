@@ -82,7 +82,6 @@ async function drainStage({ stage, stampCol, window, shardFilter, deadline }) {
   // picked up again by this one.
   const failedIds = new Set();
   while (Date.now() < deadline) {
-    // eslint-disable-next-line no-await-in-loop
     const { rows } = await sql.query(
       `SELECT w.id AS workspace_id, w.trial_ends_at
          FROM workspaces w
@@ -103,7 +102,6 @@ async function drainStage({ stage, stampCol, window, shardFilter, deadline }) {
     for (const r of rows) {
       // Stamp first under the IS NULL guard; a lost race (another run /
       // retry) returns zero rows and we skip without re-sending.
-      // eslint-disable-next-line no-await-in-loop
       const upd = await sql.query(
         `UPDATE workspaces SET ${stampCol} = NOW()
           WHERE id = $1 AND ${stampCol} IS NULL
@@ -111,7 +109,6 @@ async function drainStage({ stage, stampCol, window, shardFilter, deadline }) {
         [r.workspace_id],
       );
       if (upd.rows.length === 0) continue;
-      // eslint-disable-next-line no-await-in-loop
       const mail = await notifyTrialReminder({ workspaceId: r.workspace_id, stage, trialEndsAt: r.trial_ends_at, retryable: true })
         .catch((e) => ({ ok: false, reason: e?.message }));
       if (mail?.ok === false) {
@@ -119,7 +116,6 @@ async function drainStage({ stage, stampCol, window, shardFilter, deadline }) {
         // next run retries (still at most one email).
         console.error(`[trial-reminders] ${stage} email failed:`, r.workspace_id, mail.reason);
         failedIds.add(r.workspace_id);
-        // eslint-disable-next-line no-await-in-loop
         await sql.query(`UPDATE workspaces SET ${stampCol} = NULL WHERE id = $1`, [r.workspace_id]).catch(() => {});
       } else {
         sent++;
@@ -148,7 +144,6 @@ async function handler(req, res) {
     await withDeadline(async (deadline) => {
       for (const cfg of STAGES) {
         if (Date.now() >= deadline) { emptied = false; break; }
-        // eslint-disable-next-line no-await-in-loop
         const r = await drainStage({ ...cfg, shardFilter, deadline });
         scanned += r.scanned;
         byStage[cfg.stage] = r.sent;

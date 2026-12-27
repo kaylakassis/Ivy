@@ -11,7 +11,6 @@
 //      that client's message thread + notifies the owner.
 //
 // Configure IVY_TWILIO_AUTH_TOKEN so we can verify the signature.
-import crypto from 'node:crypto';
 import { sql } from '../../_lib/db.js';
 import { readRawBody } from '../../_lib/body.js';
 import { verifyTwilioSignature } from '../../_lib/twilio.js';
@@ -153,7 +152,6 @@ async function handler(req, res) {
 
     return twiml(res);
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[twilio/sms] inbound failed:', err.message);
     // Processing threw after we claimed the MessageSid - release the claim
     // so Twilio's retry re-runs the handler rather than getting deduped.

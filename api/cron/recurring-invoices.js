@@ -58,7 +58,6 @@ async function handler(req, res) {
     // candidate query naturally yields fresh rows each batch.
     await withDeadline(async (deadline) => {
       while (Date.now() < deadline) {
-        // eslint-disable-next-line no-await-in-loop
         const due = await sql.query(
           // A business whose owner has deleted their account produces
           // nothing: no invoice is minted, no card charged, no receipt sent
@@ -81,7 +80,6 @@ async function handler(req, res) {
         considered += due.rows.length;
         for (const r of due.rows) {
           try {
-            // eslint-disable-next-line no-await-in-loop
             const result = await materializeOne(r.id);
             if (result.skipped) continue;
             materialized++;
@@ -96,10 +94,8 @@ async function handler(req, res) {
             // approval (or one that can't be used) -> the normal path below.
             let ap = { outcome: 'no_consent' };
             try {
-              // eslint-disable-next-line no-await-in-loop
               ap = await chargeInvoiceAutopay({ workspaceId: invoice.workspace_id, invoiceId: invoice.id });
             } catch (apErr) {
-              // eslint-disable-next-line no-console
               console.error('[cron/recurring] autopay failed:', apErr.message);
               try { reportError(apErr); } catch { /* ignore */ }
               ap = { outcome: 'error' };
@@ -131,11 +127,9 @@ async function handler(req, res) {
             // 'draft' so the owner can review + send manually.
             if (!schedule.client_email) continue;
             try {
-              // eslint-disable-next-line no-await-in-loop
               await autoSendInvoice({ schedule, invoice, getBranding });
               sent++;
             } catch (sendErr) {
-              // eslint-disable-next-line no-console
               console.error('[cron/recurring] send failed:', sendErr.message);
               errors++;
               // Tell the owner: the "issued" push above went out before the
@@ -158,7 +152,6 @@ async function handler(req, res) {
               // Best-effort - if the rollback itself fails we've still
               // logged the original send error.
               try {
-                // eslint-disable-next-line no-await-in-loop
                 await sql`
                   UPDATE invoices SET
                     status = 'draft',
@@ -169,12 +162,10 @@ async function handler(req, res) {
                     AND status = 'sent'
                 `;
               } catch (rollbackErr) {
-                // eslint-disable-next-line no-console
                 console.error('[cron/recurring] rollback also failed:', rollbackErr.message);
               }
             }
           } catch (err) {
-            // eslint-disable-next-line no-console
             console.error('[cron/recurring] materialize failed:', err.message);
             errors++;
             try { reportError(err); } catch { /* ignore */ }
@@ -191,7 +182,6 @@ async function handler(req, res) {
       try {
         autopaySweep = await runAutopaySweep({ deadline: Date.now() + 60_000 });
       } catch (sweepErr) {
-        // eslint-disable-next-line no-console
         console.error('[cron/recurring] autopay sweep failed:', sweepErr.message);
         try { reportError(sweepErr); } catch { /* ignore */ }
       }
@@ -318,7 +308,6 @@ async function autoSendInvoice({ schedule, invoice, getBranding = fetchBranding 
       `;
     }
   } catch (msgErr) {
-    // eslint-disable-next-line no-console
     console.error('[cron/recurring] thread message failed:', msgErr.message);
   }
 }
