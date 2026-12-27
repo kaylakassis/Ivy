@@ -62,7 +62,9 @@ project. One command, run from a checkout of this repository.
 
 **You need:** Node 22, `npm ci` done, and PostgreSQL client tools at least as
 new as the database (`pg_dump --version`; macOS `brew install libpq`, Ubuntu
-`sudo apt-get install postgresql-client`).
+`sudo apt-get install postgresql-client`). Tools newer than the database are
+fine: the restore check prints a note that the newer tool tried to switch off a
+setting the database does not have, which is harmless.
 
 **The address:** Neon console, Connect, switch **off** "Connection pooling",
 copy the address. The tools refuse a pooled address (one with `-pooler` in

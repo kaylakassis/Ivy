@@ -60,6 +60,7 @@ try {
   console.log('');
   console.log(`Backup of ${r.manifest.source.host}/${r.manifest.source.database} taken ${r.manifest.takenAt} (${ageInWords(r.manifest.takenAt)} ago)`);
   console.log(`Restored into ${r.target} in ${r.restoreSeconds} s`);
+  for (const n of r.notes || []) console.log(`  Note: ${n}`);
   if (r.ok) {
     console.log(`  ${Object.keys(r.measured.tables).length} tables, ${r.measured.totalRows.toLocaleString('en-US')} rows: every count matches the backup`);
     console.log(`  ${r.measured.indexes} indexes and ${r.measured.constraints} constraints rebuilt`);

@@ -9,6 +9,9 @@
 //   - it refuses anything that could overwrite data: a target that is not
 //     empty, the database the backup came from, the app's own database, a
 //     pooled address, a dump that was altered after it was taken
+//   - restore tools newer than the database (PostgreSQL 17 tools, a 16
+//     database) work: their one harmless complaint is not a failed restore,
+//     and any other complaint still is
 //
 //   node --import ./tests/bootstrap.mjs tests/backup-restore.test.mjs
 import fs from 'node:fs';
@@ -17,7 +20,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { describeDatabase, takeBackup, checkRestore, inspect, compareToManifest, measure, ageInWords, BackupError } from '../scripts/_lib/backup.mjs';
+import { describeDatabase, takeBackup, checkRestore, inspect, compareToManifest, measure, ageInWords, restoreErrors, BackupError } from '../scripts/_lib/backup.mjs';
 
 let pass = 0, fail = 0;
 const assert = (c, l) => { if (c) { pass++; console.log('  ✓', l); } else { fail++; console.log('  ✗', l); } };
@@ -25,7 +28,8 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const base = new URL(process.env.DATABASE_URL);
 const tag = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
-const names = { src: `ivy_bak_src_${tag}`, a: `ivy_bak_a_${tag}`, b: `ivy_bak_b_${tag}`, c: `ivy_bak_c_${tag}`, d: `ivy_bak_d_${tag}` };
+const names = { src: `ivy_bak_src_${tag}`, a: `ivy_bak_a_${tag}`, b: `ivy_bak_b_${tag}`, c: `ivy_bak_c_${tag}`, d: `ivy_bak_d_${tag}`,
+  v: `ivy_bak_v_${tag}`, w: `ivy_bak_w_${tag}`, x: `ivy_bak_x_${tag}` };
 const urlFor = (db) => { const u = new URL(base); u.pathname = `/${db}`; return u.toString(); };
 const admin = new pg.Client({ connectionString: base.toString() });
 const open = async (db) => { const c = new pg.Client({ connectionString: urlFor(db) }); await c.connect(); return c; };
@@ -126,7 +130,37 @@ try {
   await copy.end();
   await src.end();
 
-  console.log('\n[6] the commands');
+  console.log('\n[6] restore tools newer than the database');
+  // What PostgreSQL 17's pg_restore prints against a PostgreSQL 16 database:
+  // it starts by switching off a setting 16 does not have. Nothing is lost.
+  const NEWER = 'pg_restore: while PROCESSING TOC:\npg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "transaction_timeout"\nCommand was: SET transaction_timeout = 0;\n';
+  const REAL = 'pg_restore: from TOC entry 221; 1259 16402 TABLE clients ivy\npg_restore: error: could not execute query: ERROR:  relation "clients" already exists\nCommand was: CREATE TABLE public.clients (\n    id uuid NOT NULL\n);\n';
+  let parsed = restoreErrors(`${NEWER}pg_restore: warning: errors ignored on restore: 1\n`);
+  assert(parsed.errors.length === 1 && parsed.errors[0].harmless === true && parsed.ignoredCount === 1, 'the setting an older database does not have is recognised as harmless');
+  parsed = restoreErrors(`${NEWER}${REAL}pg_restore: warning: errors ignored on restore: 2\n`);
+  assert(parsed.errors.length === 2 && parsed.errors[0].harmless && !parsed.errors[1].harmless && /relation "clients" already exists/.test(parsed.errors[1].message) && parsed.ignoredCount === 2, 'any other complaint is not');
+  assert(restoreErrors('pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "x"\nCommand was: ALTER DATABASE app SET x = 1;\n').errors[0].harmless === false
+    && restoreErrors('pg_restore: error: connection to server at "h" failed: FATAL:  password authentication failed\n').errors[0].harmless === false
+    && restoreErrors('').errors.length === 0 && restoreErrors(null).ignoredCount === null, 'only a plain SET of an unknown setting counts as harmless');
+  // The real restore runs, then reports what the newer tool would have.
+  const realRestore = (tool, args, { password }) => {
+    const out = spawnSync(tool, args, { env: { ...process.env, PGPASSWORD: password }, encoding: 'utf8' });
+    return { status: out.status, stderr: out.stderr || '' };
+  };
+  const reporting = (extra, status = 1) => async (tool, args, o) => { const real = realRestore(tool, args, o); return { status: real.status || status, stderr: `${real.stderr}${extra}` }; };
+  r = await checkRestore({ dumpPath, targetUrl: urlFor(names.v), runImpl: reporting(`${NEWER}pg_restore: warning: errors ignored on restore: 1\n`) });
+  assert(r.ok === true && r.problems.length === 0 && r.measured.tables.clients === 7 && r.measured.indexes === manifest.indexes, `a newer tool's harmless complaint does not fail a restore that is in fact complete${r.problems.length ? `: ${r.problems[0]}` : ''}`);
+  assert(r.notes.length === 1 && /newer than this database/.test(r.notes[0]), 'and the result says it happened');
+  r = await checkRestore({ dumpPath, targetUrl: urlFor(names.w), runImpl: reporting(`${NEWER}${REAL}pg_restore: warning: errors ignored on restore: 2\n`) });
+  assert(r.ok === false && r.problems.length === 1 && /relation "clients" already exists/.test(r.problems[0]) && !/transaction_timeout/.test(r.problems[0]), 'a real error beside it still fails the check, and is the one reported');
+  r = await checkRestore({ dumpPath, targetUrl: urlFor(names.x), runImpl: async () => ({ status: 1, stderr: `${NEWER}pg_restore: warning: errors ignored on restore: 5\n` }) });
+  assert(r.ok === false && /5 errors, not all of which could be read/.test(r.problems[0]), 'more errors than could be read fails the check');
+  r = await checkRestore({ dumpPath, targetUrl: urlFor(names.x), runImpl: async () => ({ status: 1, stderr: '' }) });
+  assert(r.ok === false && /no message/.test(r.problems[0]), 'a tool that fails without saying why fails the check');
+  const direct = await checkRestore({ dumpPath, targetUrl: urlFor(names.x) });
+  assert(direct.ok === true && direct.problems.length === 0, `with the tools on this machine the restore is exact (${direct.tool})`);
+
+  console.log('\n[7] the commands');
   const cli = (script, args, env) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', script), ...args],
     { env: { ...process.env, BACKUP_SOURCE_URL: '', RESTORE_TARGET_URL: '', ...env }, encoding: 'utf8' });
   let c = cli('backup-dump.mjs', [], {});

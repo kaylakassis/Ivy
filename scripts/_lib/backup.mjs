@@ -76,6 +76,30 @@ function run(tool, args, { password }) {
 
 const quoteIdent = (s) => `"${String(s).replace(/"/g, '""')}"`;
 
+// What pg_restore complained about, one entry per error, each marked
+// harmless or not.
+//
+// One complaint is harmless and expected: a pg_restore newer than the
+// database begins by switching off a session setting the older database
+// does not have ("SET transaction_timeout = 0" from PostgreSQL 17 tools
+// against a 16 database). No data or structure is involved. Everything else
+// counts as a failed restore.
+export function restoreErrors(stderr) {
+  const entries = [];
+  for (const line of String(stderr || '').split('\n')) {
+    if (/^pg_restore: error: /.test(line)) entries.push(line.replace(/^pg_restore: error: /, ''));
+    else if (entries.length && line.trim() && !/^pg_restore: /.test(line)) entries[entries.length - 1] += ` ${line.trim()}`;
+  }
+  const ignored = /^pg_restore: warning: errors ignored on restore: (\d+)/m.exec(String(stderr || ''));
+  return {
+    errors: entries.map((message) => ({
+      message,
+      harmless: /unrecognized configuration parameter "[a-z_.]+"/.test(message) && /Command was: SET [a-z_.]+ = [^;]*;\s*$/.test(message),
+    })),
+    ignoredCount: ignored ? Number(ignored[1]) : null,
+  };
+}
+
 // What is in a database, measured exactly: rows per table, the newest row
 // in every table that records when rows were created, and the structure
 // (indexes, constraints) a restore has to rebuild.
@@ -236,7 +260,7 @@ export function compareToManifest(manifest, measured) {
 // Restore a dump into an empty scratch database and prove the result is the
 // backup: every table, every row count, the newest row in each table, every
 // index and constraint, and the rules any usable copy must meet.
-export async function checkRestore({ dumpPath, manifestPath = `${dumpPath}.manifest.json`, targetUrl, protect = [], log = () => {} }) {
+export async function checkRestore({ dumpPath, manifestPath = `${dumpPath}.manifest.json`, targetUrl, protect = [], log = () => {}, runImpl = run }) {
   const manifest = readManifest(manifestPath);
   const target = describeDatabase(targetUrl);
   if (target.pooled) {
@@ -269,16 +293,29 @@ export async function checkRestore({ dumpPath, manifestPath = `${dumpPath}.manif
     log(`Restoring ${manifest.totalRows.toLocaleString('en-US')} rows into ${target.label}...`);
     const { bare, password } = splitPassword(targetUrl);
     const started = Date.now();
-    const r = await run('pg_restore', ['--no-owner', '--no-acl', '--exit-on-error', `--dbname=${bare}`, dumpPath], { password });
+    // Not --exit-on-error: that stops at the one harmless complaint a newer
+    // pg_restore makes to an older database (restoreErrors above). Every
+    // complaint is read instead, and any other one fails the check.
+    const r = await runImpl('pg_restore', ['--no-owner', '--no-acl', `--dbname=${bare}`, dumpPath], { password });
     const restoreSeconds = Math.round((Date.now() - started) / 100) / 10;
+    const notes = [];
     if (r.status !== 0) {
-      return { ok: false, manifest, restoreSeconds, target: target.label, tool: tool.text,
-        problems: [`pg_restore stopped with an error: ${r.stderr.trim().split('\n').slice(-3).join(' ') || 'no message'}`] };
+      const { errors, ignoredCount } = restoreErrors(r.stderr);
+      const serious = errors.filter((e) => !e.harmless);
+      const unread = ignoredCount != null && ignoredCount !== errors.length;
+      if (serious.length || errors.length === 0 || unread) {
+        const what = serious.length
+          ? `${serious.length === 1 ? 'an error' : `${serious.length} errors`}: ${serious.slice(0, 3).map((e) => e.message).join(' | ')}`
+          : unread ? `${ignoredCount} errors, not all of which could be read: ${r.stderr.trim().split('\n').slice(-3).join(' ')}`
+            : `an error: ${r.stderr.trim().split('\n').slice(-3).join(' ') || 'no message'}`;
+        return { ok: false, manifest, restoreSeconds, target: target.label, tool: tool.text, notes, problems: [`pg_restore reported ${what}`] };
+      }
+      notes.push(`${tool.text} is newer than this database and tried to switch off a setting the database does not have. That is harmless and was ignored.`);
     }
     log('Checking the restored copy against the manifest...');
     const measured = await measure(client);
     const problems = [...compareToManifest(manifest, measured), ...(await brokenRules(client, measured.tables))];
-    return { ok: problems.length === 0, problems, manifest, measured, restoreSeconds, target: target.label, tool: tool.text };
+    return { ok: problems.length === 0, problems, manifest, measured, restoreSeconds, target: target.label, tool: tool.text, notes };
   } finally {
     await client.end().catch(() => {});
   }
