@@ -7,36 +7,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { requestCtx, queryStats, poolStats } from './shim.mjs';
+import { createApiResolver } from '../_lib/api-routes.mjs';
 
 const API = path.join(process.cwd(), 'api');
 const PORT = Number(process.env.PORT || 5500);
 const routes = new Map();    // "GET clients/index" -> { n, err, ms: [], db: [], q: [] }
-const dirCache = new Map();
-const ls = (d) => { if (!dirCache.has(d)) dirCache.set(d, fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []); return dirCache.get(d); };
-
-function resolveApi(urlPath) {
-  const segs = urlPath.replace(/^\/api\/?/, '').split('/').filter(Boolean);
-  const params = {}; let dir = API;
-  for (let i = 0; i < segs.length; i++) {
-    const seg = decodeURIComponent(segs[i]); const last = i === segs.length - 1; const entries = ls(dir);
-    const has = (n) => entries.find((e) => e.name === n);
-    if (last) {
-      if (has(`${seg}.js`)) return { file: path.join(dir, `${seg}.js`), params };
-      if (has(seg)?.isDirectory() && ls(path.join(dir, seg)).find((e) => e.name === 'index.js')) return { file: path.join(dir, seg, 'index.js'), params };
-      const dynFile = entries.find((e) => /^\[.+\]\.js$/.test(e.name));
-      if (dynFile) { params[dynFile.name.slice(1, -4)] = seg; return { file: path.join(dir, dynFile.name), params }; }
-      const dynDir = entries.find((e) => /^\[.+\]$/.test(e.name) && e.isDirectory() && ls(path.join(dir, e.name)).find((x) => x.name === 'index.js'));
-      if (dynDir) { params[dynDir.name.slice(1, -1)] = seg; return { file: path.join(dir, dynDir.name, 'index.js'), params }; }
-      return null;
-    }
-    if (has(seg)?.isDirectory()) { dir = path.join(dir, seg); continue; }
-    const dynDir = entries.find((e) => /^\[.+\]$/.test(e.name) && e.isDirectory());
-    if (dynDir) { params[dynDir.name.slice(1, -1)] = seg; dir = path.join(dir, dynDir.name); continue; }
-    return null;
-  }
-  if (ls(dir).find((e) => e.name === 'index.js')) return { file: path.join(dir, 'index.js'), params };
-  return null;
-}
+const resolveApi = createApiResolver(API);
 const modules = new Map();
 const loadHandler = async (file) => { if (!modules.has(file)) modules.set(file, import(pathToFileURL(file).href)); return (await modules.get(file)).default; };
 const readBody = (req) => new Promise((resolve) => { let d = ''; req.on('data', (c) => { d += c; }); req.on('end', () => { if (!d) return resolve(undefined); try { resolve(JSON.parse(d)); } catch { resolve(d); } }); req.on('error', () => resolve(undefined)); });

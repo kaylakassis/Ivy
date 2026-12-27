@@ -179,10 +179,13 @@ const PAGE_CSS = `
 .site-root .strip .line.ghost{font-size:clamp(14px,2.4vw,30px);font-weight:600;margin-top:22px;color:transparent;-webkit-text-stroke:1px rgba(76,186,127,.45)}
 .site-root .strip .line .hl{color:var(--lime)}
 /* progress dots (desktop) */
-.site-root .dots{position:fixed;right:22px;top:50%;transform:translateY(-50%);z-index:60;display:flex;flex-direction:column;gap:10px}
-.site-root .dot{position:relative;width:9px;height:9px;border-radius:50%;background:var(--border2);cursor:pointer;transition:.25s;border:none;padding:0}
-.site-root .dot.on{background:var(--lime);transform:scale(1.35)}
-.site-root .dot::after{content:attr(data-label);position:absolute;right:18px;top:50%;transform:translateY(-50%);font-size:11.5px;color:var(--text);background:rgba(10,16,14,.92);border:1px solid var(--border2);padding:4px 9px;border-radius:7px;white-space:nowrap;opacity:0;pointer-events:none;transition:.2s}
+/* Each dot is a 24px button with the 9px dot drawn inside it, so it is big
+   enough to click or tap (WCAG 2.2 target size) and looks the same. */
+.site-root .dots{position:fixed;right:14px;top:50%;transform:translateY(-50%);z-index:60;display:flex;flex-direction:column;gap:0}
+.site-root .dot{position:relative;width:24px;height:24px;background:none;cursor:pointer;border:none;padding:0}
+.site-root .dot::before{content:"";position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--border2);transition:.25s}
+.site-root .dot.on::before{background:var(--lime);transform:scale(1.35)}
+.site-root .dot::after{content:attr(data-label);position:absolute;right:26px;top:50%;transform:translateY(-50%);font-size:11.5px;color:var(--text);background:rgba(10,16,14,.92);border:1px solid var(--border2);padding:4px 9px;border-radius:7px;white-space:nowrap;opacity:0;pointer-events:none;transition:.2s}
 .site-root .dot:hover::after{opacity:1}
 /* mobile progress bar */
 .site-root .mbar{display:none;position:-webkit-sticky;position:sticky;top:calc(64px + env(safe-area-inset-top,0px));z-index:40;background:rgba(10,16,14,.92);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);padding:10px 16px;transition:opacity .25s}

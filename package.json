@@ -20,6 +20,7 @@
     "test:tpls": "node --import ./tests/bootstrap.mjs ./tests/workflow-templates.test.mjs",
     "test:smoke": "node --import ./tests/bootstrap.mjs ./tests/smoke-runner.mjs",
     "test": "node tests/run-all.mjs",
+    "test:browser": "node --import ./tests/bootstrap.mjs ./tests/browser-flows.test.mjs && node --import ./tests/bootstrap.mjs ./tests/browser-accessibility.test.mjs",
     "ios:sync": "npm run ios:check && vite build && npx cap sync ios",
     "ios:open": "npx cap open ios",
     "ios:check": "node scripts/check-ios-env.mjs"
@@ -60,6 +61,7 @@
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
     "acorn": "^8.16.0",
+    "axe-core": "^4.14.1",
     "eslint": "^9.8.0",
     "eslint-plugin-react": "^7.35.0",
     "eslint-plugin-react-hooks": "^5.2.0",

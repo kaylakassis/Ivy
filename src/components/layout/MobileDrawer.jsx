@@ -86,7 +86,7 @@ export default function MobileDrawer({ onClose, closing = false }) {
           {main.map((item) => <DrawerLink key={item.id} item={item}/>)}
           {more.length > 0 && (
             <button type="button" className="nav-item" onClick={toggleMore} aria-expanded={moreOpen} data-nav-more
-              style={{ width: '100%', textAlign: 'left', color: 'var(--muted)' }}>
+              style={{ width: '100%', textAlign: 'left' }}>
               <Icons.More size={18} sw={1.5}/>
               <span>More</span>
               <Icons.ArrowDown size={13} sw={1.8} style={{ marginLeft: 'auto', transform: moreOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}/>
