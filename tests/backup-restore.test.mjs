@@ -147,7 +147,11 @@ try {
     const out = spawnSync(tool, args, { env: { ...process.env, PGPASSWORD: password }, encoding: 'utf8' });
     return { status: out.status, stderr: out.stderr || '' };
   };
-  const reporting = (extra, status = 1) => async (tool, args, o) => { const real = realRestore(tool, args, o); return { status: real.status || status, stderr: `${real.stderr}${extra}` }; };
+  // What the tool on this machine printed itself is left out: where it is
+  // already newer than the database (CI) it makes the same complaint for
+  // real, and the pretend one must not be counted on top of it. The last
+  // check in this section covers this machine's tool as it is.
+  const reporting = (extra) => async (tool, args, o) => { realRestore(tool, args, o); return { status: 1, stderr: extra }; };
   r = await checkRestore({ dumpPath, targetUrl: urlFor(names.v), runImpl: reporting(`${NEWER}pg_restore: warning: errors ignored on restore: 1\n`) });
   assert(r.ok === true && r.problems.length === 0 && r.measured.tables.clients === 7 && r.measured.indexes === manifest.indexes, `a newer tool's harmless complaint does not fail a restore that is in fact complete${r.problems.length ? `: ${r.problems[0]}` : ''}`);
   assert(r.notes.length === 1 && /newer than this database/.test(r.notes[0]), 'and the result says it happened');

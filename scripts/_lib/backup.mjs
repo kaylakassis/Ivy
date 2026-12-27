@@ -90,7 +90,8 @@ export function restoreErrors(stderr) {
     if (/^pg_restore: error: /.test(line)) entries.push(line.replace(/^pg_restore: error: /, ''));
     else if (entries.length && line.trim() && !/^pg_restore: /.test(line)) entries[entries.length - 1] += ` ${line.trim()}`;
   }
-  const ignored = /^pg_restore: warning: errors ignored on restore: (\d+)/m.exec(String(stderr || ''));
+  // The count pg_restore prints when it finishes (its last such line).
+  const ignored = [...String(stderr || '').matchAll(/^pg_restore: warning: errors ignored on restore: (\d+)/gm)].pop();
   return {
     errors: entries.map((message) => ({
       message,
