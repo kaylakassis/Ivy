@@ -123,12 +123,21 @@ async function run() {
   }
 
   console.log('\n[4] helpers: video links, hours text, social links');
-  assert(videoEmbedUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=4s') === 'https://www.youtube.com/embed/dQw4w9WgXcQ', 'YouTube watch link converts');
-  assert(videoEmbedUrl('https://youtu.be/dQw4w9WgXcQ') === 'https://www.youtube.com/embed/dQw4w9WgXcQ', 'youtu.be short link converts');
-  assert(videoEmbedUrl('https://www.youtube.com/shorts/dQw4w9WgXcQ') === 'https://www.youtube.com/embed/dQw4w9WgXcQ', 'YouTube shorts link converts');
-  assert(videoEmbedUrl('https://vimeo.com/123456789') === 'https://player.vimeo.com/video/123456789', 'Vimeo link converts');
+  assert(videoEmbedUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=4s') === 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', 'YouTube watch link converts');
+  assert(videoEmbedUrl('https://youtu.be/dQw4w9WgXcQ') === 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', 'youtu.be short link converts');
+  assert(videoEmbedUrl('https://www.youtube.com/shorts/dQw4w9WgXcQ') === 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', 'YouTube shorts link converts');
+  assert(videoEmbedUrl('https://vimeo.com/123456789') === 'https://player.vimeo.com/video/123456789?dnt=1', 'Vimeo link converts');
+  // Privacy modes: no tracking cookie for a visitor who only loads the page.
+  const csp = JSON.parse(fs.readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')).headers.flatMap((h) => h.headers).find((h) => /content-security-policy/i.test(h.key)).value;
+  const frames = /frame-src ([^;]+)/.exec(csp)[1].split(' ');
+  for (const link of ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'https://youtu.be/dQw4w9WgXcQ', 'https://www.youtube.com/embed/dQw4w9WgXcQ', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', 'https://music.youtube.com/watch?v=dQw4w9WgXcQ']) {
+    if (videoEmbedUrl(link) !== 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ') assert(false, `YouTube link ${link} uses the no-cookie player`);
+  }
+  assert(true, 'every kind of YouTube link, including one saved the old way, is shown in the no-cookie player');
+  assert(videoEmbedUrl('https://player.vimeo.com/video/123456789') === 'https://player.vimeo.com/video/123456789?dnt=1' && videoEmbedUrl('https://player.vimeo.com/video/123456789?dnt=1') === 'https://player.vimeo.com/video/123456789?dnt=1', 'Vimeo is asked not to track, once');
+  assert(['https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'https://vimeo.com/123456789', 'https://www.loom.com/share/abcdef123456'].every((l) => frames.includes(new URL(videoEmbedUrl(l)).origin)), "the site's frame policy allows each player address");
   assert(videoEmbedUrl('https://www.loom.com/share/abcDEF1234567890') === 'https://www.loom.com/embed/abcDEF1234567890', 'Loom share link converts');
-  assert(videoEmbedUrl('youtube.com/watch?v=dQw4w9WgXcQ') === 'https://www.youtube.com/embed/dQw4w9WgXcQ', 'a link without https still works');
+  assert(videoEmbedUrl('youtube.com/watch?v=dQw4w9WgXcQ') === 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', 'a link without https still works');
   for (const bad of ['https://evil.example/embed/x', 'javascript:alert(1)', 'https://www.youtube.com/', 'https://vimeo.com/about', 'data:text/html,hi', 'not a link', '']) {
     assert(videoEmbedUrl(bad) === null, `rejected: ${JSON.stringify(bad)}`);
   }
