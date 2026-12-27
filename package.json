@@ -58,6 +58,7 @@
     "@capacitor/ios": "^8.5.2",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
+    "@vercel/nft": "^1.11.23",
     "@vitejs/plugin-react": "^4.3.1",
     "acorn": "^8.16.0",
     "eslint": "^9.8.0",

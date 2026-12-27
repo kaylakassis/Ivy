@@ -92,6 +92,7 @@ console.log('\n[3] wired into the pipeline');
 const ci = read('.github/workflows/ci.yml');
 assert(ci.indexOf('- name: Check the live site') > ci.indexOf('vercel@latest deploy --prod') && /run: node scripts\/check-live-site\.mjs https:\/\/www\.joinivy\.ai/.test(ci), 'the live site is checked straight after every deploy');
 assert(/- name: Known issues in packages \(report only\)\s+continue-on-error: true\s+run: npm audit --omit=dev --audit-level=high/.test(ci), 'the deploy pipeline reports package issues without blocking a deploy');
+assert(/concurrency:\s+group: ci-\$\{\{ github\.ref \}\}\s+cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}/.test(ci) && !/cancel-in-progress: true/.test(ci), 'a newer push replaces a pull request run, but a deploy in progress on main is never cancelled');
 const weekly = read('.github/workflows/dependency-audit.yml');
 assert(/cron: '0 15 \* \* 1'/.test(weekly) && /workflow_dispatch:/.test(weekly) && /run: node scripts\/audit-production\.mjs/.test(weekly) && /permissions:\s+contents: read/.test(weekly), 'the weekly audit runs every Monday, can be started by hand, and can only read the code');
 

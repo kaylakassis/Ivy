@@ -6,9 +6,15 @@ on:
   pull_request:
     branches: [main]
 
+# One run at a time per branch. On a pull request a newer push replaces the
+# run before it. On main nothing in progress is ever cancelled: the deploy
+# applies database changes and then ships the code, and stopping it between
+# the two leaves the database ahead of the site. A second merge waits its
+# turn instead (and if a third arrives, only the newest waits, which is
+# fine: it contains the one it replaced).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test:
@@ -76,10 +82,13 @@ jobs:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    # Measured: this project's remote Vercel build (migrate + vite +
-    # ~150 serverless functions) runs 12-15 min. 30 gives headroom while
-    # still killing a genuine hang long before GitHub's 6-hour default.
-    timeout-minutes: 60
+    # Measured in December 2026: this project's remote Vercel build
+    # (migrate + vite + ~450 serverless functions) takes 4 to 5 minutes, and
+    # the whole job about 6. It took 40 and failed when every function
+    # carried the crash-reporting SDK; tests/function-size.test.mjs now
+    # keeps the functions small. 30 minutes is far more than a healthy
+    # deploy needs and still stops a hang.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
