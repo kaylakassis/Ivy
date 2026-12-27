@@ -63,7 +63,9 @@ export default function InvoiceDesignModal({ onClose }) {
     setUploading(true); setErr(null);
     try {
       const { uploadFile } = await import('../../lib/blobUpload.js');
-      const r = await uploadFile(file.name, file, { access: 'public', handleUploadUrl: '/api/account/branding-logo-token', contentType: file.type });
+      const { prepareLogoFile } = await import('../../lib/logoFile.js');
+      const logo = await prepareLogoFile(file);
+      const r = await uploadFile(logo.name, logo, { access: 'public', handleUploadUrl: '/api/account/branding-logo-token', contentType: logo.type });
       setF((x) => ({ ...x, logoUrl: r.url, logoPathname: r.pathname })); setSaved(false);
     } catch (ex) { setErr(ex.message || 'Upload failed'); }
     finally { setUploading(false); }

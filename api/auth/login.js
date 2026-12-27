@@ -12,6 +12,7 @@ import { recordAudit } from '../_lib/audit.js';
 import { badRequest, methodNotAllowed, ok, serverError, serviceUnavailable, unauthorized } from '../_lib/json.js';
 import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
 import { maybeNotifyNewSignIn } from '../_lib/securityNotify.js';
+import { signinLimits, noteFailedSignin } from '../_lib/signinPressure.js';
 
 // Decoy bcrypt hash for constant-time email-enumeration defense. When
 // the email doesn't exist we still run bcrypt.compare() against this
@@ -24,10 +25,9 @@ import { maybeNotifyNewSignIn } from '../_lib/securityNotify.js';
 // factor 10 matches hashPassword() in api/_lib/auth.js so timing aligns.
 const DECOY_PASSWORD_HASH = bcrypt.hashSync('ivy-decoy-not-a-real-password', 10);
 
-const LOCK_MAX_FAILURES = 5;        // per email + IP: hard lock
-const IP_MAX_FAILURES = 20;         // per IP across any emails: hard lock
-const EMAIL_SOFT_FAILURES = 10;     // per email across any IPs: slow down only
-const SOFT_DELAY_MS = 2000;
+// How many failures lock (5 per email and address, 20 per address) and
+// when one email is slowed (10) live in api/_lib/signinPressure.js, which
+// tightens them while the whole site is under a guessing attack.
 const LOCK_WINDOW_SECONDS = 60 * 60;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -91,6 +91,7 @@ export default async function handler(req, res) {
     // very key that locks owner@x.com at 203.0.113.7.
     const { pairKey: emailIpFailKey, emailKey: emailFailKey, ipKey: ipFailKey } = loginFailKeys(emailKey, ip);
     const bypass = await isAdminBypass(req);
+    const limits = await signinLimits();
     // This attempt takes its place in the pair and IP windows BEFORE the
     // password is looked at (reserveAttempt), and gives it back if the
     // password turns out right. Checking first and recording after let a
@@ -101,26 +102,30 @@ export default async function handler(req, res) {
     let pairFailsBefore = 0;
     if (!bypass) {
       pairHold = await reserveAttempt(emailIpFailKey, LOCK_WINDOW_SECONDS);
-      if (pairHold.count > LOCK_MAX_FAILURES) {
+      if (pairHold.count > limits.pairMax) {
         await releaseAttempt(emailIpFailKey, pairHold);
         return lockedOut(res, pairHold.oldestAt);
       }
       ipHold = await reserveAttempt(ipFailKey, LOCK_WINDOW_SECONDS);
-      if (ipHold.count > IP_MAX_FAILURES) {
+      if (ipHold.count > limits.ipMax) {
         await releaseAttempt(ipFailKey, ipHold);
         await releaseAttempt(emailIpFailKey, pairHold);
         return lockedOut(res, ipHold.oldestAt);
       }
       pairFailsBefore = pairHold.count - 1;
       const emailFails = await countRecent(emailFailKey, LOCK_WINDOW_SECONDS);
-      if (emailFails.count >= EMAIL_SOFT_FAILURES) await sleep(SOFT_DELAY_MS);
+      if (emailFails.count >= limits.emailSoft) await sleep(limits.softDelayMs);
     }
     // One wrong attempt: its place in the pair and IP windows stays (that
     // is the record of the failure); tell them how many remain.
     const miss = async () => {
       if (bypass) return unauthorized(res, 'Invalid email or password');
       await recordAttempt(emailFailKey);
-      const left = Math.max(0, LOCK_MAX_FAILURES - (pairFailsBefore + 1));
+      // Counted site-wide too: enough of these in ten minutes tightens the
+      // limits for everyone, and a wrong try is then answered slowly.
+      await noteFailedSignin();
+      if (limits.missDelayMs) await sleep(limits.missDelayMs);
+      const left = Math.max(0, limits.pairMax - (pairFailsBefore + 1));
       if (left === 0) return lockedOut(res, Date.now());
       return res.status(401).json({
         error: `Invalid email or password. ${left} attempt${left === 1 ? '' : 's'} left before this account is locked for 60 minutes.`,

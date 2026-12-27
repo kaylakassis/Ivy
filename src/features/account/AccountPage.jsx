@@ -1548,10 +1548,12 @@ function BrandingCard() {
     setUploading(true); setErr(null);
     try {
       const { uploadFile: upload } = await import('../../lib/blobUpload.js');
-      const result = await upload(file.name, file, {
+      const { prepareLogoFile } = await import('../../lib/logoFile.js');
+      const logo = await prepareLogoFile(file);
+      const result = await upload(logo.name, logo, {
         access: 'public',
         handleUploadUrl: '/api/account/branding-logo-token',
-        contentType: file.type,
+        contentType: logo.type,
       });
       await save({ logoUrl: result.url, logoPathname: result.pathname }, 'logo');
     } catch (ex) { setErr(ex); }

@@ -26,6 +26,7 @@ import { handleUpload } from '@vercel/blob/client';
 import { assertUploadPathname, UploadScopeError } from '../../_lib/blobScope.js';
 import { requireUser } from '../../_lib/auth.js';
 import { uploadsLimited } from '../../_lib/uploadPace.js';
+import { storageFull } from '../../_lib/storageAllowance.js';
 import { ensureActiveWorkspace } from '../../_lib/workspaceGate.js';
 import { readBody } from '../../_lib/body.js';
 import { requireSameOrigin } from '../../_lib/security.js';
@@ -66,6 +67,8 @@ export default async function handler(req, res) {
     if (!workspaceId) return;
     // Counted once per file (api/_lib/uploadPace.js).
     if (await uploadsLimited(req, res, user)) return;
+    // The business's total stored files (api/_lib/storageAllowance.js).
+    if (await storageFull(req, res, workspaceId)) return;
 
     const result = await handleUpload({
       body,

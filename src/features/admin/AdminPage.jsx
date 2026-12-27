@@ -1865,6 +1865,9 @@ function UserDetailModal({ user, onClose, onChanged }) {
           <Row k="Booking page" v={<>Archived<ArchivedPill/></>}/>
         )}
         {user.affiliateCode && <Row k="Affiliate code" v={<code>{user.affiliateCode}</code>}/>}
+        {user.workspace?.storage && (
+          <Row k="File storage" v={<StorageLine storage={user.workspace.storage}/>}/>
+        )}
 
         <hr style={{ border: 0, borderTop: '1px solid var(--border)', margin: '6px 0' }}/>
 
@@ -1936,6 +1939,24 @@ function UserDetailModal({ user, onClose, onChanged }) {
               () => api.patch(`/admin/users/${user.id}`, { isTester: !user.isTester }))}>
             {busy === 'Marked as test account' || busy === 'Counted again' ? '…' : (user.isTester ? 'Count in analytics' : 'Mark as test account')}
           </button>
+          {/* File storage allowance for this business. Empty = the default. */}
+          {user.workspace?.storage && (
+            <button disabled={!!busy} className="btn btn-outline" style={{ padding: '5px 12px', fontSize: 12 }}
+              title="Change how much file storage this business may use"
+              onClick={() => {
+                const cur = user.workspace.storage;
+                const answer = window.prompt(
+                  `File storage allowance for this business, in GB.\nNow: ${cur.allowanceGb} GB${cur.custom ? '' : ' (the default)'}.\nLeave empty to use the default.`,
+                  cur.custom ? String(cur.allowanceGb) : '',
+                );
+                if (answer === null) return;
+                const trimmed = answer.trim();
+                action('Storage allowance saved',
+                  () => api.patch(`/admin/users/${user.id}`, { storageAllowanceGb: trimmed === '' ? null : Number(trimmed) }));
+              }}>
+              {busy === 'Storage allowance saved' ? '…' : 'Set storage allowance'}
+            </button>
+          )}
           {/* Complimentary access: bypasses the paywall with no card and no
               Stripe object. Grant asks for a duration (blank = permanent);
               revoke returns the workspace to the normal trial/paywall. */}
@@ -2915,6 +2936,24 @@ function DeletionPill({ at, purged }) {
       marginLeft: 6, fontSize: 10, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase',
       padding: '2px 8px', borderRadius: 99, background: 'var(--danger-soft, rgba(220,60,60,.12))', color: 'var(--danger, #c0392b)',
     }}>{label}</span>
+  );
+}
+
+// "1.2 GB of 50 GB (340 files)". Nothing measured yet reads as such: the
+// figure is taken from the file store at a business's next upload.
+function fmtStorage(bytes) {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`;
+  return `${Math.round(bytes / 1024)} KB`;
+}
+function StorageLine({ storage }) {
+  const limit = `${storage.allowanceGb} GB${storage.custom ? ' (set for this business)' : ''}`;
+  if (storage.usedBytes == null) return <>Not measured yet · allowance {limit}</>;
+  const full = storage.usedBytes >= storage.allowanceGb * 1024 ** 3;
+  return (
+    <span style={full ? { color: 'var(--danger)' } : undefined}>
+      {fmtStorage(storage.usedBytes)} of {limit} · {storage.files} file{storage.files === 1 ? '' : 's'}{full ? ' · full, uploads are refused' : ''}
+    </span>
   );
 }
 

@@ -14,9 +14,8 @@
 // file (the "token" request), which is once per file. The storage service's
 // own "upload finished" call is not counted: it carries no session.
 //
-// This limits how many, not how much. A storage allowance per business in
-// gigabytes would need the size of every stored file to be recorded, which
-// it is not today.
+// This limits how many, not how much. How much is the storage allowance
+// per business in api/_lib/storageAllowance.js, checked right after this.
 import { rateLimit, isAdminBypass } from './rate-limit.js';
 
 export const UPLOAD_LIMITS = { perHour: 120, perDay: 600, largePerHour: 30, largePerDay: 120 };

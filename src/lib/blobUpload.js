@@ -16,6 +16,7 @@ import { upload } from '@vercel/blob/client';
 import { isNative, getPlatform } from './platform.js';
 import { getNativeAuthToken, primeNativeAuth } from './nativeAuth.js';
 import { fetchMe } from './landing.js';
+import { explainRefusal } from './uploadRefusal.js';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const PREFIX_RE = /^ws\/[A-Za-z0-9-]{8,64}\//;
@@ -81,6 +82,7 @@ export async function uploadFile(pathname, body, options = {}) {
       const fresh = await workspaceIdForUploads({ force: true });
       if (fresh) return upload(scopedPathname(pathname, fresh), body, opts);
     }
-    throw err;
+    // Say why, where the server can tell us (src/lib/uploadRefusal.js).
+    throw await explainRefusal(err);
   }
 }

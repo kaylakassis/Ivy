@@ -145,12 +145,38 @@ export async function releaseCooldown(key) {
 // The keys the failed sign-in counters live under (api/auth/login.js; the
 // confirm-email step clears them). Three different prefixes, so nothing
 // typed into the email box can spell another counter's key.
+//
+// The address part is the network, not the single address: an IPv6
+// customer is handed a whole /64 (18 billion billion addresses) and can
+// send every guess from a different one, so counting per address counted
+// nothing. IPv4 addresses are used as they are.
 export function loginFailKeys(emailKey, ip) {
+  const net = networkOfIp(ip);
   return {
-    pairKey: `login:pairfail:${ip}|${emailKey}`,
+    pairKey: `login:pairfail:${net}|${emailKey}`,
     emailKey: `login:emailfail:${emailKey}`,
-    ipKey: `login:ipfail:${ip}`,
+    ipKey: `login:ipfail:${net}`,
   };
+}
+
+// The unit one internet customer controls: the address itself for IPv4,
+// the /64 it sits in for IPv6 ("2001:db8:1:2::/64"). An IPv4 address
+// written the IPv6 way (::ffff:203.0.113.7) is that IPv4 address. Anything
+// that does not read as an address is returned unchanged.
+export function networkOfIp(ip) {
+  const s = String(ip || '').trim().toLowerCase().split('%')[0];
+  if (!s.includes(':')) return s;
+  const mapped = /^::(?:ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s);
+  if (mapped) return mapped[1];
+  const halves = s.split('::');
+  if (halves.length > 2) return s;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  if ([...head, ...tail].some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return s;
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 2 ? missing < 1 : missing !== 0) return s;
+  const groups = [...head, ...Array(Math.max(0, missing)).fill('0'), ...tail].map((g) => g.replace(/^0+(?=.)/, ''));
+  return `${groups.slice(0, 4).join(':')}::/64`;
 }
 
 // A successful sign-in proves the person is who they say they are, so the

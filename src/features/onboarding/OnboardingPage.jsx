@@ -1461,10 +1461,12 @@ function BrandingStep({ branding, setBranding }) {
     setUploading(true); setUpErr(null);
     try {
       const { uploadFile: upload } = await import('../../lib/blobUpload.js');
-      const result = await upload(file.name, file, {
+      const { prepareLogoFile } = await import('../../lib/logoFile.js');
+      const logo = await prepareLogoFile(file);
+      const result = await upload(logo.name, logo, {
         access: 'public',
         handleUploadUrl: '/api/account/branding-logo-token',
-        contentType: file.type,
+        contentType: logo.type,
       });
       setBranding({ ...branding, logoUrl: result.url });
     } catch (ex) {

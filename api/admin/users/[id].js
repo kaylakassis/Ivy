@@ -33,6 +33,7 @@
 import { sql } from '../../_lib/db.js';
 import { hashPassword, invalidateUserCache } from '../../_lib/auth.js';
 import { readBody } from '../../_lib/body.js';
+import { MAX_ALLOWANCE_GB } from '../../_lib/storageAllowance.js';
 import { requireSameOrigin } from '../../_lib/security.js';
 import { requireSuperAdmin, emailIsSuperAdmin, getAdminActor } from '../../_lib/admin.js';
 import { TRIAL_DAYS } from '../../_lib/billing.js';
@@ -107,6 +108,25 @@ async function patchUser(u, req, res) {
   if ('name' in body) {
     const n = body.name == null ? null : String(body.name).trim().slice(0, 200);
     await sql`UPDATE users SET name = ${n} WHERE id = ${u.id}`;
+  }
+
+  // File storage allowance for this person's business, in GB. null puts it
+  // back on the default (api/_lib/storageAllowance.js).
+  if ('storageAllowanceGb' in body) {
+    const raw = body.storageAllowanceGb;
+    const gb = raw == null || raw === '' ? null : Number(raw);
+    if (gb !== null && (!Number.isInteger(gb) || gb < 1 || gb > MAX_ALLOWANCE_GB)) {
+      return badRequest(res, `Storage allowance must be a whole number of GB from 1 to ${MAX_ALLOWANCE_GB}, or empty for the default.`);
+    }
+    const ws = await sql`
+      SELECT id, storage_allowance_gb FROM workspaces WHERE owner_id = ${u.id}
+       ORDER BY created_at ASC, id ASC LIMIT 1`;
+    if (ws.rows.length === 0) return badRequest(res, 'This account has no business to set an allowance for.');
+    await sql`UPDATE workspaces SET storage_allowance_gb = ${gb} WHERE id = ${ws.rows[0].id}`;
+    await recordAudit(req, {
+      actor, targetUserId: u.id, action: 'user.storage_allowance',
+      meta: { email: u.email, workspaceId: ws.rows[0].id, from: ws.rows[0].storage_allowance_gb, to: gb },
+    });
   }
 
   // Test account: excluded from every admin analytics number. The cached

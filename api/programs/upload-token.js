@@ -12,6 +12,7 @@ import { handleUpload } from '@vercel/blob/client';
 import { assertUploadPathname, UploadScopeError } from '../_lib/blobScope.js';
 import { requireUser } from '../_lib/auth.js';
 import { uploadsLimited } from '../_lib/uploadPace.js';
+import { storageFull } from '../_lib/storageAllowance.js';
 import { ensureActiveWorkspace } from '../_lib/workspaceGate.js';
 import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
@@ -59,6 +60,8 @@ export default async function handler(req, res) {
     // files of up to 500 MB, have a tighter count of their own.
     const asked = uploadKind(body?.payload?.clientPayload);
     if (await uploadsLimited(req, res, user, { large: asked === UPLOAD_KINDS.video || asked === UPLOAD_KINDS.audio })) return;
+    // The business's total stored files (api/_lib/storageAllowance.js).
+    if (await storageFull(req, res, workspaceId)) return;
     const result = await handleUpload({ body, request: req,
       onBeforeGenerateToken: async (pathname, clientPayload) => {
         // Must sit under this workspace's blob prefix (api/_lib/blobScope.js).
