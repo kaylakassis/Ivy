@@ -172,7 +172,9 @@ a.pb-meta-item:hover span, button.pb-meta-item:hover span { text-decoration: und
 .pb-day-dot { width: 6px; height: 6px; border-radius: 99px; background: var(--accent); }
 .pb-day.full .pb-day-mark { color: var(--warn); }
 .pb-day.closed, .pb-day.none { background: transparent; }
-.pb-day.closed .pb-day-num, .pb-day.none .pb-day-num { color: var(--muted-2); }
+/* --muted, not --muted-2: these days are still buttons a visitor can pick, so
+   the date has to stay readable (4.5:1) in both themes. */
+.pb-day.closed .pb-day-num, .pb-day.none .pb-day-num { color: var(--muted); }
 .pb-day.selected { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .pb-day.selected .pb-day-wd, .pb-day.selected .pb-day-num, .pb-day.selected .pb-day-mark { color: var(--accent-ink); }
 .pb-day.selected .pb-day-dot { background: var(--accent-ink); }

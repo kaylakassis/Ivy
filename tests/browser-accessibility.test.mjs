@@ -33,6 +33,7 @@ if (!distIsBuilt()) {
 const { ensureSchemaApplied } = await import('../api/_lib/ensureSchema.js');
 const { signSession } = await import('../api/_lib/auth.js');
 const { seedBusiness } = await import('./_lib/browser-seed.mjs');
+const { sql } = await import('../api/_lib/db.js');
 
 let pass = 0, fail = 0;
 const assert = (c, l) => { if (c) { pass++; console.log('  ✓', l); } else { fail++; console.log('  ✗', l); } };
@@ -47,8 +48,14 @@ const out = captureOutbound();
 const app = await startLocalApp();
 const browser = await launchBrowser();
 const biz = await seedBusiness(`ax-${Date.now().toString(36)}`);
+// Close one weekday, two days out, so the booking page always shows a day that
+// cannot be booked. Without this that look only appeared once today's hours
+// had passed, and a too-faint date number got through every earlier run.
+const closedWeekday = String(new Date(Date.now() + 2 * 86400_000).getUTCDay());
+await sql`UPDATE calendar_settings SET availability = availability - ${closedWeekday} WHERE workspace_id = ${biz.workspaceId}`;
 
-// [path, text that proves the right screen rendered]
+// [path, text that proves the right screen rendered, optional selector for a
+// state the scan must include]
 const GROUPS = [
   { who: 'public pages, signed out', user: null, pages: [
     ['/', /solo/i],
@@ -64,7 +71,7 @@ const GROUPS = [
     ['/privacy', /Privacy/],
     ['/terms', /Terms/],
     ['/accessibility', /Accessibility/],
-    [`/book/${biz.slug}`, /Rivers Massage/],
+    [`/book/${biz.slug}`, /Rivers Massage/, '.pb-day.closed'],
     [`/invoice/${biz.invoiceToken}`, /INV-1001/],
   ] },
   { who: 'owner app, signed in', user: biz.ownerId, pages: [
@@ -97,7 +104,7 @@ try {
       const context = await browser.newContext({ ...device, bypassCSP: true });
       if (group.user) await context.addCookies([{ name: 'ivy_session', value: signSession(group.user), url: app.url }]);
       const page = await context.newPage();
-      for (const [route, proof] of group.pages) {
+      for (const [route, proof, mustShow] of group.pages) {
         await page.goto(app.url + route, { waitUntil: 'networkidle' });
         await page.evaluate(() => document.fonts.ready);
         await page.waitForTimeout(400); // entrance transitions settle
@@ -106,6 +113,10 @@ try {
         const label = route.length > 30 ? `${route.slice(0, 22)}…` : route;
         if (landed !== route || !proof.test(text)) {
           assert(false, `${label} did not render the expected screen (ended at ${landed})`);
+          continue;
+        }
+        if (mustShow && await page.locator(mustShow).count() === 0) {
+          assert(false, `${label} did not show ${mustShow}, so that look was not scanned`);
           continue;
         }
         await page.evaluate(axeSource);
