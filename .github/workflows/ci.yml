@@ -48,6 +48,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # tests/backup-restore.test.mjs takes a real dump and restores it. The
+      # runner image ships these tools; install them only if it ever stops.
+      - name: PostgreSQL client tools
+        run: command -v pg_dump && command -v pg_restore || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+
       # A report, not a gate: a newly published advisory in someone else's
       # package must not block an urgent fix from shipping. The weekly run
       # (dependency-audit.yml) is the one that fails and emails.
