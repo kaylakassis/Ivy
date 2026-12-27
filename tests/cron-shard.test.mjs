@@ -75,7 +75,11 @@ console.log('\n[10] withDeadline — clamps absurd budgets to the Vercel ceiling
 let clamped = null;
 const t1 = Date.now();
 await withDeadline(async (d) => { clamped = d; }, { budgetMs: 10_000_000, safetyMs: 0 });
-assert(clamped - t1 <= 290_000, 'budget > 290s clamps to 290s');
+// The deadline is 290 s after the clock as read INSIDE withDeadline, which
+// is somewhere between the two readings here. Comparing with t1 alone
+// failed whenever the clock ticked over a millisecond in between.
+const t2 = Date.now();
+assert(clamped >= t1 + 290_000 && clamped <= t2 + 290_000, 'budget > 290s clamps to 290s');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);
