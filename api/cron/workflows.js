@@ -55,7 +55,6 @@ async function handler(req, res) {
     // so run it on a single shard to avoid redundant full-table work.
     const autoTasks = (shard === 0)
       ? await autoCompleteSmartTasks().catch((e) => {
-          // eslint-disable-next-line no-console
           console.error('[cron/workflows] autoCompleteSmartTasks failed:', e.message);
           return 0;
         })

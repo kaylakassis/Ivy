@@ -72,12 +72,10 @@ export default async function handler(req, res) {
         },
       });
     } catch (applyErr) {
-      // eslint-disable-next-line no-console
       console.error('[paypal-return] apply-to-invoice failed (webhook is the backstop):', applyErr.message);
     }
     dest.searchParams.set('paid', '1');
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[paypal-return] capture failed:', err.message);
     dest.searchParams.set('payment', 'error');
     dest.searchParams.set('reason', paymentErrorCode(err));

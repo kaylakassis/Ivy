@@ -38,7 +38,6 @@ export default async function handler(req, res) {
         }
         return ok(res, { quotes: rows.map(serializeQuote) });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[quotes GET] failed (returning empty):', e.message);
         return ok(res, { quotes: [] });
       }

@@ -65,7 +65,6 @@ export default async function handler(req, res) {
     });
   } catch (err) {
     // Stripe 402 (e.g. card declined / requires authentication) ends up here.
-    // eslint-disable-next-line no-console
     console.error('[bookings/charge-fee] failed:', err.message);
     return serverError(res, err);
   }

@@ -143,7 +143,6 @@ async function recordNotificationRow({ userId, workspaceId, type, payload }) {
       VALUES (${userId}, ${workspaceId || null}, ${type || null}, ${title}, ${body}, ${url}, ${tag})
     `;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[notifications] feed insert failed:', err.message);
   }
 }
@@ -217,9 +216,7 @@ export async function notifyHelpersForClient({ workspaceId, clientId, permission
        )`;
   let sent = 0;
   for (const r of rows) {
-    // eslint-disable-next-line no-await-in-loop
     await recordNotificationRow({ userId: r.user_id, workspaceId, type, payload });
-    // eslint-disable-next-line no-await-in-loop
     const out = await sendPushToUser({ userId: r.user_id, payload, type });
     sent += out?.sent || 0;
   }
@@ -284,7 +281,6 @@ export async function sendPushToUser({ userId, payload, type }) {
      .catch((err) => {
        const status = err?.statusCode;
        if (status === 404 || status === 410) return { kind: 'expired', id: r.id };
-       // eslint-disable-next-line no-console
        console.warn('[push] send failed:', status, err.message);
        return { kind: 'error', id: r.id };
      }),
@@ -330,7 +326,6 @@ async function sendApnsToUser({ userId, payload }) {
     const gone = results.filter((r) => r.kind === 'gone').map((r) => r.token);
     for (const r of results) {
       if (r.kind === 'error') {
-        // eslint-disable-next-line no-console
         console.warn('[apns] send failed:', r.status, r.reason);
       }
     }
@@ -348,7 +343,6 @@ async function sendApnsToUser({ userId, payload }) {
     }
     return sent.length;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[apns] fanout failed:', err.message);
     return 0;
   }

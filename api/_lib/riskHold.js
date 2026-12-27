@@ -44,7 +44,6 @@ export async function recordRiskEvent(workspaceId, kind, detail = {}) {
   try {
     await sql`INSERT INTO risk_events (workspace_id, kind, detail) VALUES (${workspaceId}, ${String(kind).slice(0, 60)}, ${JSON.stringify(detail || {})}::jsonb)`;
   } catch (e) {
-    // eslint-disable-next-line no-console
     console.warn('[risk] event not recorded:', e.message);
   }
 }
@@ -95,7 +94,6 @@ export async function placeRiskHold({ workspaceId, reason, source = 'admin', act
   await recordRiskEvent(workspaceId, 'hold_placed', { source: src, reason: why, by: actor || null, ...detail });
   if (notify && src === 'stripe') {
     await notifyAdminOfHold({ workspaceId, row: rows[0], reason: why }).catch((e) => {
-      // eslint-disable-next-line no-console
       console.warn('[risk] hold email failed:', e.message);
     });
   }
@@ -199,9 +197,7 @@ export async function syncStripeAccountStatuses({ limit = 300, deadlineMs = 2000
   for (const r of rows) {
     if (Date.now() - started > deadlineMs) break;
     try {
-      // eslint-disable-next-line no-await-in-loop
       const summary = await fetchAccountSummary({ secretKey: key, stripeAccount: r.stripe_connect_user_id });
-      // eslint-disable-next-line no-await-in-loop
       const out = await applyStripeAccountStatus({ workspaceId: r.workspace_id, accountId: r.stripe_connect_user_id, disabledReason: summary.disabledReason, summary });
       checked++;
       if (out.held) held++;

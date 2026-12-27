@@ -78,7 +78,6 @@ function notFound(res, handle) {
 }
 
 function serverError(res, err) {
-  // eslint-disable-next-line no-console
   console.error('[site SSR] error:', err);
   res.statusCode = 500;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');

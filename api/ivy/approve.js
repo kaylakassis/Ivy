@@ -92,7 +92,6 @@ export default async function handler(req, res) {
     try {
       message = await appendIvyMessage(workspaceId, row.session_id, text, actions);
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('[ivy approve] could not record the outcome in the chat:', err?.message);
     }
     return ok(res, { ok: !(result && result.error), result, message, ...(message ? {} : { outcome: text }) });

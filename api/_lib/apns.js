@@ -157,7 +157,6 @@ export async function sendApnsToTokens({ tokens, payload, requestTimeoutMs = APN
       ceiling,
     ]);
     if (results?.connectionError) {
-      // eslint-disable-next-line no-console
       console.warn('[apns] connection failed:', results.connectionError.message);
       // A stalled session would keep close() waiting on its open
       // streams; tear it down so nothing lingers past the ceiling.

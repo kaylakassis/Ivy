@@ -184,7 +184,6 @@ async function recordApplied(allStatements) {
   } catch (err) {
     // Non-fatal: the migration itself succeeded. Worst case the next probe
     // can't fast-path and re-runs the (idempotent) full migration once.
-    // eslint-disable-next-line no-console
     console.warn('[bootstrap] could not record schema_migrations ledger:', err.message);
   }
 }
@@ -260,7 +259,6 @@ async function runFull() {
     // Another instance holds the lock. Return false (not applied) so the
     // caller leaves applied=false and the next request re-probes, picking
     // up the winner's finished migration.
-    // eslint-disable-next-line no-console
     console.warn('[bootstrap] migration already in progress on another instance; skipping');
     return false;
   }
@@ -283,7 +281,6 @@ async function runFullLocked() {
     const failures = [];
     for (const { stmt, origIndex } of pending) {
       try {
-        // eslint-disable-next-line no-await-in-loop
         await sql.query(stmt);
       } catch (err) {
         failures.push({
@@ -293,7 +290,6 @@ async function runFullLocked() {
         });
       }
     }
-    // eslint-disable-next-line no-console
     console.log(`[bootstrap] pass ${pass}: ${pending.length - failures.length}/${pending.length} succeeded, ${failures.length} pending`);
     if (failures.length === pending.length) {
       // Zero progress on this pass - the remaining statements are
@@ -307,7 +303,6 @@ async function runFullLocked() {
   if (pending.length > 0) {
     // Log the permanently-broken statements so we see them in Vercel logs.
     for (const f of lastFailures) {
-      // eslint-disable-next-line no-console
       console.error(`[bootstrap] stmt #${f.origIndex + 1} failed permanently: ${f.message} | ${f.preview}`);
     }
     const err = new Error(`schema bootstrap left ${pending.length} permanently-failed statement(s) after ${pass} passes`);
@@ -336,7 +331,6 @@ export async function ensureSchemaApplied() {
       applied = true;
       return;
     } catch (probeErr) {
-      // eslint-disable-next-line no-console
       console.warn('[bootstrap] probe failed, running full migration:', probeErr.message);
     }
     // Cooldown: if we just ran a full migration in the last 30s and it
@@ -346,7 +340,6 @@ export async function ensureSchemaApplied() {
     // we avoid pegging the DB.
     const sinceLast = Date.now() - lastFullRunAt;
     if (sinceLast < COOLDOWN_MS && lastFullRunAt > 0) {
-      // eslint-disable-next-line no-console
       console.warn(`[bootstrap] skipping full migration (cooldown ${COOLDOWN_MS - sinceLast}ms remaining)`);
       return;
     }
@@ -359,7 +352,6 @@ export async function ensureSchemaApplied() {
   try {
     await inFlight;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[bootstrap] schema bootstrap failed; will retry after cooldown:', err.message);
     // Leave applied=false so subsequent requests retry once the cooldown
     // elapses. Endpoints with critical columns (e.g. onboarding_state)
@@ -382,11 +374,9 @@ export async function ensureSchemaApplied() {
 export async function runSchemaMigration() {
   try {
     await runProbe();
-    // eslint-disable-next-line no-console
     console.log('[migrate] schema already current - nothing to do');
     return;
   } catch {
-    // eslint-disable-next-line no-console
     console.log('[migrate] probe failed; applying full schema migration');
   }
 
@@ -394,19 +384,15 @@ export async function runSchemaMigration() {
   // fails). Returns false only if another instance currently holds the
   // migration lock.
   if (await runFull()) {
-    // eslint-disable-next-line no-console
     console.log('[migrate] schema migration complete');
     return;
   }
 
   // A peer is migrating - wait for it to finish by re-probing.
   for (let i = 0; i < 30; i++) {
-    // eslint-disable-next-line no-await-in-loop
     await new Promise((r) => setTimeout(r, 2000));
     try {
-      // eslint-disable-next-line no-await-in-loop
       await runProbe();
-      // eslint-disable-next-line no-console
       console.log('[migrate] schema migration completed by a peer instance');
       return;
     } catch { /* still in progress */ }

@@ -22,7 +22,6 @@ export default async function handler(req, res) {
         const rows = await listTasksWithProgress(workspaceId, req.query.done);
         return ok(res, { tasks: rows.map(serializeTask) });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[tasks GET] failed (returning empty):', e.message);
         return ok(res, { tasks: [] });
       }

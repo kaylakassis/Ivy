@@ -30,7 +30,6 @@ export default function AttentionCard({ attention, hideKeys = [], onChanged }) {
     let sent = 0; let failed = 0;
     for (const id of ids) {
       try {
-        // eslint-disable-next-line no-await-in-loop
         const r = await api.post('/invoices/resend', { id }, { headers: { 'Idempotency-Key': `chase-${id}-${tap}` } });
         if (r?.warning) failed += 1; else sent += 1;
       } catch { failed += 1; }

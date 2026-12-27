@@ -87,7 +87,6 @@ export default async function handler(req, res) {
       `;
       evictWorkspaceGateCache(workspaceId);
       await recordTrialClaim({ email: user.email, workspaceId, source: 'no-card' });
-      // eslint-disable-next-line no-console
       console.warn('[billing/checkout] Stripe not configured: granted no-card fallback trial for workspace', workspaceId);
       return ok(res, { url: null, trialStarted: true, fallback: 'no-card' });
     }
@@ -100,7 +99,6 @@ export default async function handler(req, res) {
     const plan = body?.plan === 'annual' ? 'annual' : 'monthly';
     const annualPriceId = process.env.IVY_STRIPE_PRICE_ID_ANNUAL;
     if (plan === 'annual' && !annualPriceId) {
-      // eslint-disable-next-line no-console
       console.error('[billing] annual plan requested but IVY_STRIPE_PRICE_ID_ANNUAL is not set');
       return badRequest(res, 'The yearly plan is not available right now. Choose the weekly plan, or email support@joinivy.ai.');
     }

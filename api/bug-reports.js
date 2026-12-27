@@ -13,7 +13,7 @@
 //
 // Admin reads happen at /api/admin/bug-reports.
 import { sql } from './_lib/db.js';
-import { requireUser, ensureWorkspace } from './_lib/auth.js';
+import { requireUser } from './_lib/auth.js';
 import { readBody } from './_lib/body.js';
 import { enforce, getClientIp } from './_lib/rate-limit.js';
 import { requireSameOrigin } from './_lib/security.js';
@@ -76,7 +76,6 @@ export default async function handler(req, res) {
       id: ins.rows[0].id, severity, title, body: descBody, url,
       reporterEmail: user.email, viewport, appVersion, userAgent,
     }).catch((e) => {
-      // eslint-disable-next-line no-console
       console.warn('[bug-reports] admin notify failed:', e.message);
     });
 

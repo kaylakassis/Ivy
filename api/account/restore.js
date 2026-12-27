@@ -124,7 +124,6 @@ export default async function handler(req, res) {
     // and charge clients' cards for all of them. Each one is moved on to its
     // next date from today; the missed periods are skipped, not billed.
     try { await skipMissedRecurringPeriods(u.id); } catch (e) {
-      // eslint-disable-next-line no-console
       console.error('[restore] could not move recurring invoices on:', e.message);
     }
     // Drop the cached (deleted) user row so requireUser sees the
@@ -193,7 +192,6 @@ async function sendRestoreConfirmation({ email, name }) {
       }),
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[account/restore] confirmation email failed:', err.message);
   }
 }

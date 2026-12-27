@@ -56,7 +56,6 @@ export default async function handler(req, res) {
     )); } catch (e) {
       // Partial schema or missing service column - degrade to empty
       // groups rather than 500ing the whole portal.
-      // eslint-disable-next-line no-console
       console.error('[me/bookings] query failed (returning empty):', e.message);
       return ok(res, { upcoming: [], past: [], cancelled: [], requested: [] });
     }

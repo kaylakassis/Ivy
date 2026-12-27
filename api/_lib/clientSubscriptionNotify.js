@@ -59,7 +59,6 @@ export async function notifyClientSubscriptionPastDue({ workspaceId, clientId, k
     });
     return { sent: !!r?.sent };
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[clientSubscriptionNotify] failed:', err.message);
     return { sent: false };
   }
@@ -115,7 +114,6 @@ export async function notifyClientSubscriptionEnded({ workspaceId, clientId, kin
     });
     return { sent: !!r?.sent };
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[clientSubscriptionNotify] ended notice failed:', err.message);
     return { sent: false };
   }

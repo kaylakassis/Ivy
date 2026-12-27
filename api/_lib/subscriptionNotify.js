@@ -777,7 +777,6 @@ export async function notifyPlanEnding({ workspaceId, endsAt, source, retryable 
     });
     return mail || { ok: true, sent: false };
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[subscriptionNotify.planEnding] failed:', err.message);
     return { ok: false, sent: false, reason: err.message };
   }
@@ -870,7 +869,7 @@ export async function notifyDataDeletionScheduled({ workspaceId, deleteAt, ended
     const rendered = renderDataDeletionScheduled({ deleteAt, endedAt, source, trial, firstName: firstName(o.name), businessName: o.biz_name });
     // Account-critical: sent regardless of email preferences. An email
     // outage must not stop the in-app/push notice below.
-    await sendEmail({ to: o.email, subject: rendered.subject, html: rendered.html }).catch((e) => console.error('[subscriptionNotify.dataDeletionScheduled] email failed:', e.message)); // eslint-disable-line no-console
+    await sendEmail({ to: o.email, subject: rendered.subject, html: rendered.html }).catch((e) => console.error('[subscriptionNotify.dataDeletionScheduled] email failed:', e.message));
     await notifyOwnerSafe({
       workspaceId, type: 'payments',
       payload: {
@@ -880,7 +879,6 @@ export async function notifyDataDeletionScheduled({ workspaceId, deleteAt, ended
       },
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[subscriptionNotify.dataDeletionScheduled] failed:', err.message);
   }
 }
@@ -890,7 +888,7 @@ export async function notifyDataDeletionReminder({ workspaceId, deleteAt, trial 
     const o = await loadOwner(workspaceId);
     if (!o?.email) return;
     const rendered = renderDataDeletionReminder({ deleteAt, trial, firstName: firstName(o.name), businessName: o.biz_name });
-    await sendEmail({ to: o.email, subject: rendered.subject, html: rendered.html }).catch((e) => console.error('[subscriptionNotify.dataDeletionReminder] email failed:', e.message)); // eslint-disable-line no-console
+    await sendEmail({ to: o.email, subject: rendered.subject, html: rendered.html }).catch((e) => console.error('[subscriptionNotify.dataDeletionReminder] email failed:', e.message));
     await notifyOwnerSafe({
       workspaceId, type: 'payments',
       payload: {
@@ -900,7 +898,6 @@ export async function notifyDataDeletionReminder({ workspaceId, deleteAt, trial 
       },
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[subscriptionNotify.dataDeletionReminder] failed:', err.message);
   }
 }
@@ -912,7 +909,6 @@ export async function notifyDataDeleted({ email, name }) {
     const rendered = renderDataDeleted({ firstName: firstName(name) });
     await sendEmail({ to: email, subject: rendered.subject, html: rendered.html });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[subscriptionNotify.dataDeleted] failed:', err.message);
   }
 }

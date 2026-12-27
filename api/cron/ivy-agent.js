@@ -36,7 +36,6 @@ async function handler(req, res) {
     const seen = new Set();
     await withDeadline(async (deadline) => {
       while (Date.now() < deadline) {
-        // eslint-disable-next-line no-await-in-loop
         const { rows } = await sql`
           SELECT w.id FROM workspaces w
            WHERE w.subscription_status IN ('trialing','active','past_due')
@@ -51,14 +50,11 @@ async function handler(req, res) {
           seen.add(r.id);
           scanned += 1;
           try {
-            // eslint-disable-next-line no-await-in-loop
             const out = await runIvyAgentForWorkspace(r.id);
             created += out.created;
           } catch (err) {
-            // eslint-disable-next-line no-console
             console.warn('[ivy-agent] workspace failed', r.id, err.message);
           }
-          // eslint-disable-next-line no-await-in-loop
           await sql`UPDATE workspaces SET ivy_agent_ran_at = NOW() WHERE id = ${r.id}`.catch(() => {});
           if (Date.now() >= deadline) break;
         }

@@ -276,10 +276,8 @@ async function run() {
   console.log('\n[5] failed card payments');
   const tester = await mkBiz('tester');
   for (let i = 1; i <= 3; i++) {
-    // eslint-disable-next-line no-await-in-loop
     await fire('charge.failed', { id: `ch_${S}_${i}`, amount: 2000, currency: 'usd', outcome: { type: i === 1 ? 'issuer_declined' : 'blocked', reason: 'highest_risk_level' } }, tester.acctId);
     // The same attempt also arrives as a payment-intent event: counted once.
-    // eslint-disable-next-line no-await-in-loop
     await fire('payment_intent.payment_failed', { id: `pi_${S}_${i}`, amount: 2000, currency: 'usd', latest_charge: `ch_${S}_${i}`, last_payment_error: { code: 'card_declined' } }, tester.acctId);
   }
   const evs = (await sql`SELECT kind, detail FROM risk_events WHERE workspace_id = ${tester.wid}`).rows;

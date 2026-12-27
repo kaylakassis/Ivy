@@ -83,7 +83,6 @@ async function handler(req, res) {
     let lastId = '00000000-0000-0000-0000-000000000000';
     await withDeadline(async (deadline) => {
       while (Date.now() < deadline) {
-        // eslint-disable-next-line no-await-in-loop
         const dueForDunning = await sql`
           SELECT id, subscription_past_due_since, subscription_failed_attempts, subscription_last_dunning_at
           FROM workspaces
@@ -107,7 +106,6 @@ async function handler(req, res) {
             // Claim before sending: the stamp is written first, gated on the
             // workspace still being due, so two overlapping runs (a cron
             // event delivered twice, or a manual run) email the owner once.
-            // eslint-disable-next-line no-await-in-loop
             const claim = await sql`
               UPDATE workspaces SET subscription_last_dunning_at = NOW()
               WHERE id = ${w.id}
@@ -126,7 +124,6 @@ async function handler(req, res) {
             // already handles a minimal call (no nextAttemptAt is fine,
             // it just omits that line). Owner gets a reminder; if they
             // want detail they click into Billing.
-            // eslint-disable-next-line no-await-in-loop
             const mail = await notifyPaymentFailed({ workspaceId: w.id });
             if (mail?.ok === false) throw new Error(`dunning email failed: ${mail.reason || 'send error'}`);
             notifyOwnerSafe({
@@ -143,10 +140,8 @@ async function handler(req, res) {
             // A failure after the claim hands the row back (previous stamp)
             // so the owner is not left without the warning until tomorrow.
             if (claimed) {
-              // eslint-disable-next-line no-await-in-loop
               await sql`UPDATE workspaces SET subscription_last_dunning_at = ${w.subscription_last_dunning_at || null} WHERE id = ${w.id}`.catch(() => {});
             }
-            // eslint-disable-next-line no-console
             console.error('[subscription-dunning] failed for workspace', w.id, err.message);
           }
           if (Date.now() >= deadline) break;

@@ -87,7 +87,6 @@ async function handler(req, res) {
         // winback_offer_sent_at IS NULL guard lives inside it). It
         // returns fresh=true only when WE minted - the on-demand
         // checkout-abandon endpoint may have raced us to this same row.
-        // eslint-disable-next-line no-await-in-loop
         const offer = await ensureWinbackOffer({ secretKey, workspaceId: c.workspace_id });
         if (!offer?.fresh) continue;
 
@@ -109,7 +108,6 @@ async function handler(req, res) {
           },
         }).catch((e) => console.error('[winback] push failed:', e?.message));
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[winback] offer for workspace failed:', c.workspace_id, e?.message);
       }
     }

@@ -188,7 +188,6 @@ export default async function handler(req, res) {
             serviceId: booking.service_id, capacity, bufferMin,
             bookingId: booking.id, createdAt: updated.rows[0].created_at,
           }).catch((e) => {
-            // eslint-disable-next-line no-console
             console.error('[bookings reschedule] race recheck failed; keeping move:', e.message);
             return false;
           });
@@ -286,7 +285,6 @@ export default async function handler(req, res) {
       if ('staffId' in body) {
         const sid = body.staffId ? String(body.staffId) : null;
         if (sid) {
-          // eslint-disable-next-line no-await-in-loop
           const st = await sql`
             SELECT id FROM staff_members
              WHERE id = ${sid} AND workspace_id = ${workspaceId} AND active = TRUE
@@ -312,7 +310,6 @@ export default async function handler(req, res) {
           // Self-heal: a recently-added column (staff_id, or anything
           // similar) hasn't landed in the user's DB yet. Add it and
           // retry once before bubbling up.
-          // eslint-disable-next-line no-console
           console.error('[bookings PATCH] column missing; self-healing and retrying:', e.message);
           try { await sql`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS staff_id UUID`; } catch {}
           ({ rows } = await sql.query(queryText, values));
@@ -382,7 +379,6 @@ export default async function handler(req, res) {
           sourceBookingId: cancelled.id,
         });
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.error('[waitlist] offer failed on cancel:', err.message);
       }
       return noContent(res);

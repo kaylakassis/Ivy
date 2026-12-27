@@ -233,7 +233,6 @@ async function handler(req, res) {
     let stop = false;
     await withDeadline(async (deadline) => {
       while (more && sent < SAFETY_PER_RUN && !stop && Date.now() < deadline) {
-        // eslint-disable-next-line no-await-in-loop
         const { rows } = await fetchDueBookings(cursor, shardFilter);
         if (rows.length === 0) break;
         const last = rows[rows.length - 1];
@@ -244,7 +243,6 @@ async function handler(req, res) {
         for (const r of rows) {
           if (sent >= SAFETY_PER_RUN || Date.now() >= deadline) { stop = true; break; }
           scanned++;
-          // eslint-disable-next-line no-await-in-loop
           const out = await remindBooking(r, { now, getBranding });
           sent += out.sent; ownerSent += out.ownerSent; failed += out.failed;
         }
@@ -325,7 +323,6 @@ async function remindClient({ r, dateISO, startMs, now, createdMs, getBranding }
     } catch (err) {
       // Release the claim so the next tick retries.
       await release(r.id, 'reminders_sent', key);
-      // eslint-disable-next-line no-console
       console.error(`[booking-reminder ${r.id}/${key}] email failed:`, err.message);
       reportError(err, { extra: { bookingId: r.id, beat: key, channel: 'email' } });
       failed++;
@@ -378,7 +375,6 @@ async function remindClient({ r, dateISO, startMs, now, createdMs, getBranding }
       sent++;
     } else {
       await release(r.id, 'sms_sent', key);
-      // eslint-disable-next-line no-console
       console.warn(`[booking-reminder ${r.id}/${key}] sms skipped: ${out.reason}`);
       if (!/no consent|no phone|invalid phone|twilio not configured/i.test(out.reason)) failed++;
     }
@@ -444,7 +440,6 @@ async function remindTeam({ r, dateISO, startMs, now, createdMs }) {
     }).catch((err) => ({ ok: false, reason: err.message }));
     if (out?.ok === false) {
       failed++;
-      // eslint-disable-next-line no-console
       console.error(`[booking-reminder ${r.id}/owner-${key}] email failed:`, out.reason);
       // Email was the only channel and it did not go: release the claim so
       // the next run tries again. With push on, the push above already

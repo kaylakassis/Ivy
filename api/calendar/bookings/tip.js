@@ -75,7 +75,6 @@ export default async function handler(req, res) {
     `;
     return ok(res, { booking: serializeBooking(upd.rows[0]), charged: true });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[bookings/tip] failed:', err.message);
     return serverError(res, err);
   }

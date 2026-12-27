@@ -31,7 +31,6 @@ async function run() {
     const addEnd  = ddl.indexOf(';', ddl.indexOf('ALTER TABLE users ADD CONSTRAINT users_user_type_check'));
     const block   = ddl.slice(dropIdx, addEnd + 1);
     for (const stmt of block.split(';').map((s) => s.trim()).filter(Boolean)) {
-      // eslint-disable-next-line no-await-in-loop
       await sql.query(stmt);
     }
 

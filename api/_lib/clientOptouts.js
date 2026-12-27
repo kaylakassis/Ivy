@@ -175,7 +175,6 @@ async function recordAndNotify({ subject, types, source }) {
   const src = OPTOUT_SOURCES.includes(source) ? source : 'link';
   const ids = [];
   for (const t of types) {
-    // eslint-disable-next-line no-await-in-loop
     const { rows } = await sql`
       INSERT INTO client_email_optouts (workspace_id, client_id, email, type, source)
       VALUES (${subject.workspaceId}, ${subject.clientId}, ${subject.email || null}, ${t}, ${src})
@@ -186,7 +185,6 @@ async function recordAndNotify({ subject, types, source }) {
     await notifyOwnerOfOptOut({ subject, types, rowId: ids[0] });
   } catch (err) {
     // The opt-out itself is already saved; a notice failure must not undo it.
-    // eslint-disable-next-line no-console
     console.warn('[clientOptouts] owner notice failed:', err.message);
   }
 }

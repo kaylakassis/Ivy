@@ -60,7 +60,6 @@ async function until(fn, ms = 5000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (fn()) return true;
-    // eslint-disable-next-line no-await-in-loop
     await settle(100);
   }
   return !!fn();

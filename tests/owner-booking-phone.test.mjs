@@ -53,7 +53,7 @@ async function run() {
   assert((await phoneOf(a.clientId)) === '+15552014477', `the number is stored the standard way (${await phoneOf(a.clientId)})`);
   const ways = ['555.201.4477', '555-201-4477', '5552014477', '+1 555 201 4477', '1 (555) 201-4477', ' +15552014477 ', '555 201 4477'];
   const ids = new Set([a.clientId]);
-  for (const w of ways) { const b = await book('Maya O.', w); ids.add(b.clientId); }   // eslint-disable-line no-await-in-loop
+  for (const w of ways) { const b = await book('Maya O.', w); ids.add(b.clientId); }
   assert(ids.size === 1, `seven more bookings with the number typed seven other ways all go to that client (${ids.size} client${ids.size === 1 ? '' : 's'})`);
   assert((await clients()).length === 1, `and there is one client record, not ${(await clients()).length}`);
   const n = (await sql`SELECT COUNT(*)::int AS n FROM bookings WHERE workspace_id = ${wid} AND client_id = ${a.clientId}`).rows[0].n;

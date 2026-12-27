@@ -54,7 +54,6 @@ const MAX_RETRIES_429 = 3;
 // 1s → 2s → 4s, well under the cron's 4min deadline.
 async function retryStripeOn429(fn) {
   let attempt = 0;
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     try {
       return await fn();
@@ -62,7 +61,6 @@ async function retryStripeOn429(fn) {
       if (err?.status !== 429 || attempt >= MAX_RETRIES_429) throw err;
       const waitMs = 1000 * 2 ** attempt;
       attempt += 1;
-      // eslint-disable-next-line no-await-in-loop
       await new Promise((r) => setTimeout(r, waitMs));
     }
   }
@@ -104,7 +102,6 @@ async function handler(req, res) {
 
     await withDeadline(async (deadline) => {
       while (Date.now() < deadline) {
-        // eslint-disable-next-line no-await-in-loop
         const ws = await sql.query(
           `SELECT workspace_id FROM finance_settings
             WHERE (stripe_connect_user_id IS NOT NULL
@@ -127,11 +124,9 @@ async function handler(req, res) {
           const workspaceId = row.workspace_id;
           let creds;
           try {
-            // eslint-disable-next-line no-await-in-loop
             creds = await loadStripeCreds(workspaceId);
           } catch {
             skipped++;
-            // eslint-disable-next-line no-await-in-loop
             await stamp(workspaceId);
             continue;
           }
@@ -141,11 +136,9 @@ async function handler(req, res) {
           let startingAfter = null;
           let seen = 0;
           let workspaceBailed = false;
-          // eslint-disable-next-line no-constant-condition
           while (!workspaceBailed) {
             let page;
             try {
-              // eslint-disable-next-line no-await-in-loop
               page = await retryStripeOn429(() => listStripeSubscriptions({
                 secretKey: creds.secretKey,
                 stripeAccount: creds.stripeAccount,
@@ -158,7 +151,6 @@ async function handler(req, res) {
               // tick retry.
               if (err?.status === 429) rateLimited++;
               else {
-                // eslint-disable-next-line no-console
                 console.warn('[stripe-reconcile] list failed for', workspaceId, err.message);
                 errors++;
               }
@@ -172,7 +164,6 @@ async function handler(req, res) {
               scanned++;
               seen++;
               try {
-                // eslint-disable-next-line no-await-in-loop
                 const result = await applySubscriptionState({
                   workspaceId, sub,
                   stripeContext: { secretKey: creds.secretKey, stripeAccount: creds.stripeAccount },
@@ -182,7 +173,6 @@ async function handler(req, res) {
                 else if (result === 'ok') applied++;
                 else skipped++;
               } catch (err) {
-                // eslint-disable-next-line no-console
                 console.warn('[stripe-reconcile] apply failed for', sub?.id, err.message);
                 errors++;
               }
@@ -194,7 +184,6 @@ async function handler(req, res) {
           }
           // Stamped whether or not Stripe answered: a business whose key
           // no longer works must not hold everyone else back.
-          // eslint-disable-next-line no-await-in-loop
           await stamp(workspaceId);
         }
       }

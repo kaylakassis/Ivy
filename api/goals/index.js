@@ -27,7 +27,6 @@ export default async function handler(req, res) {
           ORDER BY deadline NULLS LAST, created_at
         `);
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[goals GET] failed (returning empty):', e.message);
         return ok(res, { goals: [] });
       }
@@ -41,7 +40,6 @@ export default async function handler(req, res) {
           current = Number(r.current_manual || 0);
         } else {
           if (!cache.has(r.type)) {
-            // eslint-disable-next-line no-await-in-loop
             cache.set(r.type, await computeGoalCurrent(workspaceId, r.type));
           }
           current = cache.get(r.type);

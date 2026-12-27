@@ -21,7 +21,6 @@ export function usePhotoAttach() {
       const prepared = [];
       const errs = over ? [`Up to ${MAX_PHOTOS} photos per message.`] : [];
       for (const f of files) {
-        // eslint-disable-next-line no-await-in-loop
         const r = await preparePhotosForIvy([f]);
         errs.push(...r.errors);
         // Thumbnail from the small shrunk copy: instant, light on phone memory.

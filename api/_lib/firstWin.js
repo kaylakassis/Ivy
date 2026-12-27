@@ -238,9 +238,7 @@ async function freeSlug(base, workspaceId) {
   if (!root || !VALID_HANDLE.test(root)) return null;
   for (let i = 0; i < 6; i++) {
     const candidate = i === 0 ? root : `${root.slice(0, 36)}-${i + 1}`;
-    // eslint-disable-next-line no-await-in-loop
     const clash = await sql`SELECT 1 FROM calendar_settings WHERE slug = ${candidate} AND workspace_id <> ${workspaceId} LIMIT 1`;
-    // eslint-disable-next-line no-await-in-loop
     if (clash.rows.length === 0 && !(await addressNameRefusal(candidate, workspaceId))) return candidate;
   }
   return null;
@@ -250,9 +248,7 @@ async function freeHandle(base, workspaceId) {
   if (!root || !VALID_HANDLE.test(root)) return null;
   for (let i = 0; i < 6; i++) {
     const candidate = i === 0 ? root : `${root.slice(0, 36)}-${i + 1}`;
-    // eslint-disable-next-line no-await-in-loop
     const clash = await sql`SELECT 1 FROM websites WHERE handle = ${candidate} AND workspace_id <> ${workspaceId} LIMIT 1`;
-    // eslint-disable-next-line no-await-in-loop
     if (clash.rows.length === 0 && !(await addressNameRefusal(candidate, workspaceId))) return candidate;
   }
   return null;

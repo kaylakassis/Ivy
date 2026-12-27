@@ -85,7 +85,6 @@ export async function sendLegalNotices({ budgetMs = 40000, batch = 20 } = {}) {
   const failedIds = [];
   let sent = 0; let failed = 0;
   while (Date.now() < deadline) {
-    // eslint-disable-next-line no-await-in-loop
     const { rows } = await sql.query(
       `SELECT u.id, u.email, u.name FROM users u
         WHERE ${WHO} AND NOT (u.id = ANY($4::uuid[]))
@@ -93,7 +92,6 @@ export async function sendLegalNotices({ budgetMs = 40000, batch = 20 } = {}) {
       [CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION, version, failedIds, batch],
     );
     if (!rows.length) break;
-    // eslint-disable-next-line no-await-in-loop
     const results = await Promise.all(rows.map(async (u) => {
       // Claim first, so two presses of the button (or two admins) can never
       // send the same person two emails.

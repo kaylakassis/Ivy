@@ -47,7 +47,6 @@ export function TutorialProvider({ children }) {
       // Optimistic - don't surface; the next page-load GET will be
       // authoritative. If the PATCH consistently fails it'll show up
       // in the user's Vercel logs.
-      // eslint-disable-next-line no-console
       console.warn('[tutorial] PATCH failed:', e?.message);
     }
   }, []);

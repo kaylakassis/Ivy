@@ -23,7 +23,6 @@ import { sendEmailToClient, emailShell } from './email.js';
 import { fetchBranding } from './branding.js';
 import { sendClientSms } from './sms.js';
 import { createDraftInvoice } from './finance.js';
-import { appUrl } from './tokens.js';
 import { sendDocumentForSigning } from './documents.js';
 import { sanitizeDocHtml } from '../../src/lib/docHtml.js';
 
@@ -49,7 +48,6 @@ export function cleanCtaUrl(raw) {
   if (!s || s.length > 2000) return null;
   const filled = s.replace(/\{\{\s*\w+\s*\}\}/g, 'x');
   if (!/^https:\/\//i.test(filled)) return null;
-  // eslint-disable-next-line no-control-regex
   if (/["'<>`\\\s\u0000-\u001f\u007f]/.test(filled)) return null;
   try {
     const u = new URL(filled);
@@ -194,7 +192,6 @@ export async function triggerWorkflow({ workspaceId, triggerType, client, contex
 
   let fired = 0;
   for (const wf of workflows) {
-    // eslint-disable-next-line no-await-in-loop
     const out = await runWorkflow({ workflow: wf, client, context });
     if (out.status !== 'skipped') fired++;
   }
@@ -222,7 +219,6 @@ export async function fireClientCreatedWorkflows({ workspaceId, client, source }
       fired += b.fired;
     }
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error(`[workflows] client-created trigger failed (${source}):`, err.message);
   }
   return { fired };
@@ -268,7 +264,6 @@ export async function takeRunLease(key) {
     // The lease is an extra guard on top of the dedupe check. If its
     // table cannot be reached, automations keep running as they did
     // before it existed instead of stopping altogether.
-    // eslint-disable-next-line no-console
     console.error('[workflows] run lease unavailable:', err.message);
     return true;
   }
@@ -423,14 +418,12 @@ async function runWorkflowNow({ workflow, client, context = {}, startIndex = 0, 
 
     // Regular action - execute, capture pass/fail, continue loop.
     try {
-      // eslint-disable-next-line no-await-in-loop
       const r = await executeAction({
         action: a, workflow, client, tokens, branding,
       });
       results.push({ type: a.type, status: 'ok', ...r });
       okCount++;
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.error(`[workflow ${workflow.id}] action ${a.type} failed:`, err.message);
       results.push({ type: a.type, status: 'failed', error: err.message });
       failCount++;
@@ -602,7 +595,6 @@ async function executeAction({ action, workflow, client, tokens, branding }) {
     const doc = ins.rows[0];
     const email = (client?.email || '').toString().trim().toLowerCase();
     if (!client?.id || !email) {
-      // eslint-disable-next-line no-console
       console.warn(`[workflow ${workflow.id}] send_document: client has no email - left "${doc.name}" as a draft`);
       return { documentId: doc.id, documentStatus: 'draft', skipped: 'no-email' };
     }
@@ -690,13 +682,10 @@ export async function resumeWaitingWorkflows({ limit = 200, shardFilter = '', pr
     // read the same row above. The second one finds the lease held and
     // leaves the row to the first.
     const leaseKey = `pending:${row.pending_id}`;
-    // eslint-disable-next-line no-await-in-loop
     if (!(await takeRunLease(leaseKey))) continue;
     try {
-      // eslint-disable-next-line no-await-in-loop
       if (await resumeOne(row)) resumed++;
     } finally {
-      // eslint-disable-next-line no-await-in-loop
       await releaseRunLease(leaseKey);
     }
   }
@@ -737,7 +726,6 @@ async function resumeOne(row) {
          LIMIT 1
       `.catch(() => ({ rows: [] }));
       if (live.rows.length === 0) {
-        // eslint-disable-next-line no-console
         console.warn(`[resumeWaitingWorkflows] pending=${row.pending_id} client ${clientId} no longer exists - dropping run`);
         await sql`DELETE FROM workflow_pending_runs WHERE id = ${row.pending_id}`.catch(() => {});
         return false;
@@ -755,7 +743,6 @@ async function resumeOne(row) {
       await sql`DELETE FROM workflow_pending_runs WHERE id = ${row.pending_id}`;
       return true;
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.error(`[resumeWaitingWorkflows] pending=${row.pending_id} failed:`, err.message);
       // Leave the row in place; next cron pass retries. Auto-prune
       // happens at the end of every run.
@@ -821,7 +808,6 @@ export async function evaluateScheduledWorkflows({
   let evaluated = 0;
   for (const wf of workflows) {
     if (Date.now() >= deadline) break;
-    // eslint-disable-next-line no-await-in-loop
     const fired = await evaluateScheduledForWorkflow(wf, perWorkflowCap);
     total += fired;
     evaluated += 1;
@@ -966,7 +952,6 @@ async function runWithConcurrency(items, concurrency, fn) {
       try {
         total += (await fn(items[i])) || 0;
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.warn('[workflows] item failed:', err.message);
       }
     }

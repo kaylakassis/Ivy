@@ -52,7 +52,6 @@ export default async function handler(req, res) {
       });
       emailed = true;
     } catch (e) {
-      // eslint-disable-next-line no-console
       console.warn('[waitlist-invite] email failed:', e.message);
     }
 

@@ -59,7 +59,6 @@ export default async function handler(req, res) {
       );
       return ok(res, { cancelled: true, atPeriodEnd: true });
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.error('[me/memberships cancel] failed:', err.message);
       return serverError(res, err);
     }

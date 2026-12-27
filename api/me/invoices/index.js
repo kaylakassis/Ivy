@@ -30,7 +30,6 @@ import { invoiceMoney } from '../../../src/lib/invoiceRules.js';
 // to disappear because one optional query died.
 async function safe(p, fallback) {
   try { return await p; } catch (e) {
-    // eslint-disable-next-line no-console
     console.warn('[me/invoices] aggregate query failed:', e.message);
     return fallback;
   }
@@ -76,7 +75,6 @@ export default async function handler(req, res) {
        LIMIT 500`,
       [myIds],
     )); } catch (e) {
-      // eslint-disable-next-line no-console
       console.error('[me/invoices] query failed (returning empty):', e.message);
       return ok(res, {
         invoices: [],

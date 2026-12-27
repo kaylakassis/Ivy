@@ -88,7 +88,6 @@ export async function ivyAddressFor(workspaceId) {
     for (const candidate of [rows[0]?.handle, rows[0]?.slug]) {
       const n = cleanAddressName(candidate);
       if (!n || RESERVED.has(n)) continue;
-      // eslint-disable-next-line no-await-in-loop
       const r = await resolveIvyAddress(n);
       if (r && r.workspaceId === workspaceId) {
         return { name: n, display: `${IVY_ADDRESS_HOST}/${n}`, url: `https://${IVY_ADDRESS_HOST}/${n}`, kind: r.kind };

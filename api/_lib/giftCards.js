@@ -119,12 +119,10 @@ export async function releaseStaleGiftCardHolds({ workspaceId, cardId = null, co
     const refunded = Number(c.refunded_cents || 0);
     let atProcessor;
     try {
-      // eslint-disable-next-line no-await-in-loop
       atProcessor = await processorRefundedCents(workspaceId, c.stripe_payment_intent);
     } catch (err) {
       // Not confirmed either way: keep the money held (it is not spent
       // and not handed back), look again later, and tell the owner.
-      // eslint-disable-next-line no-await-in-loop
       const kept = await sql`
         UPDATE gift_cards SET refund_hold_at = NOW(), updated_at = NOW()
          WHERE id = ${c.id} AND workspace_id = ${workspaceId} AND refund_hold_cents = ${hold}
@@ -148,13 +146,11 @@ export async function releaseStaleGiftCardHolds({ workspaceId, cardId = null, co
     if (atProcessor > refunded) {
       // The refund went through: record it like the dashboard path does.
       const { syncRefundToPurchases } = await import('./checkoutFulfillment.js');
-      // eslint-disable-next-line no-await-in-loop
       await syncRefundToPurchases({
         workspaceId,
         charge: { payment_intent: c.stripe_payment_intent, amount: Number(c.original_amount_cents), amount_refunded: atProcessor, metadata: {} },
       });
       // Any hold left beyond what the processor refunded goes back.
-      // eslint-disable-next-line no-await-in-loop
       await sql`
         UPDATE gift_cards SET
           balance_cents = balance_cents + refund_hold_cents, refund_hold_cents = 0, refund_hold_at = NULL,
@@ -166,7 +162,6 @@ export async function releaseStaleGiftCardHolds({ workspaceId, cardId = null, co
     }
     // Confirmed: no refund happened. Put the hold back (only if nothing
     // moved since we looked).
-    // eslint-disable-next-line no-await-in-loop
     const back = await sql`
       UPDATE gift_cards SET
         balance_cents     = balance_cents + refund_hold_cents,

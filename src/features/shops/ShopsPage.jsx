@@ -8,7 +8,7 @@
 //     show), my own counts, Leave shop.
 // Everything a shop owner sees about other members is counts only; the API
 // never sends another business's clients, money or messages.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Icons } from '../../components/Icons.jsx';
 import EmptyNote from '../../components/EmptyNote.jsx';

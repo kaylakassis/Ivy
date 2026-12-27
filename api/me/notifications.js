@@ -47,7 +47,6 @@ export default async function handler(req, res) {
       } catch (e) {
         // notification_prefs column missing - fall back to defaults so
         // the account page can still render notification settings.
-        // eslint-disable-next-line no-console
         console.error('[me/notifications GET] failed (using defaults):', e.message);
       }
       const { push, email } = resolve(stored);

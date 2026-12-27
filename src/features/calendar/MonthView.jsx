@@ -1,7 +1,7 @@
 // 7×6 month grid. Each cell shows day number + booking dots/labels (max 3,
 // then "+N more"). Click a day to drill into Day view.
 import React from 'react';
-import { addDays, fmtDateISO, minToHM, parseISO, WEEKDAYS_SHORT } from './utils.js';
+import { addDays, fmtDateISO, minToHM, WEEKDAYS_SHORT } from './utils.js';
 import { useViewport } from '../../lib/viewport.js';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];

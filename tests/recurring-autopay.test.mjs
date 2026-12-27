@@ -264,7 +264,6 @@ async function run() {
   const piObj = { id: inv2.autopay_payment_intent, object: 'payment_intent', status: 'succeeded', amount: 11000, amount_received: 11000, metadata: { invoice_id: inv2.id, workspace_id: wsA, source: 'autopay' }, payment_method_types: ['card'] };
   for (let i = 0; i < 2; i++) {
     const w = mkRes();
-    // eslint-disable-next-line no-await-in-loop
     await platformWebhook(signedWebhook({ id: `evt_${tag}_${i}`, type: 'payment_intent.succeeded', account: acct, data: { object: piObj } }), w);
     assert(w.statusCode === 200 && /already-paid|duplicate/.test(JSON.stringify(w.body)), `webhook ${i + 1}: already paid (got ${JSON.stringify(w.body)})`);
   }
@@ -301,10 +300,9 @@ async function run() {
   console.log('\n[7] voided / paid / archived / partly paid are never charged');
   stripeCalls.length = 0;
   for (const [label, extra] of [['voided', { status: 'voided' }], ['paid', { status: 'paid', paid: 110 }], ['archived', { archived: true }], ['partly paid', { status: 'sent', paid: 20 }]]) {
-    inv = await mkInv(extra); // eslint-disable-line no-await-in-loop
-    r = await chargeInvoiceAutopay({ workspaceId: wsA, invoiceId: inv.id }); // eslint-disable-line no-await-in-loop
+    inv = await mkInv(extra);
+    r = await chargeInvoiceAutopay({ workspaceId: wsA, invoiceId: inv.id });
     assert(piCalls().length === 0, `${label}: no charge (${r.outcome}${r.reason ? ' ' + r.reason : ''})`);
-    // eslint-disable-next-line no-await-in-loop
     const after = (await sql`SELECT autopay_status, status FROM invoices WHERE id = ${inv.id}`).rows[0];
     assert(label === 'partly paid' ? after.autopay_status === 'skipped' : !after.autopay_status, `${label}: left alone`);
   }

@@ -163,7 +163,6 @@ async function loadAccountHelpers() {
   const start = src.indexOf('export const ACCOUNT_PAGES = [');
   const end = src.indexOf('export default function AccountPage()');
   const code = src.slice(start, end).replace(/export /g, '');
-  // eslint-disable-next-line no-new-func
   return new Function(`${code}; return { ACCOUNT_PAGES, accountPageFor };`)();
 }
 

@@ -51,7 +51,6 @@ export async function tryConsumeQuota(workspaceId, counterKey, cap) {
     // Counter-table failure should never block real sends - log + allow.
     // (Worst case under partial-schema: cap is silently disabled until
     // the migrator catches up. Better than dropping every email.)
-    // eslint-disable-next-line no-console
     console.error(`[usageCounters] ${counterKey} increment failed:`, err.message);
     return { ok: true, count: 0, cap };
   }

@@ -43,7 +43,6 @@ async function healColumn() {
     await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_state JSONB NOT NULL DEFAULT '{}'::jsonb`;
     columnHealed = true;
   } catch (e) {
-    // eslint-disable-next-line no-console
     console.error('[onboarding/state] self-heal ALTER failed (will rely on bootstrap):', e.message);
   }
 }
@@ -207,7 +206,6 @@ export default async function handler(req, res) {
         } catch (e) {
           // Don't fail the wizard PATCH on a schema-laggy cold deploy
           // - the column will heal on next refresh.
-          // eslint-disable-next-line no-console
           console.error('[onboarding/state] business_type write failed:', e.message);
         }
       } else {

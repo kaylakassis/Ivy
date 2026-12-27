@@ -165,7 +165,6 @@ export default async function handler(req, res) {
       const w = renderWelcome({ name: String(user.name || '').trim().split(/\s+/)[0] || null, appUrl: appUrl(), variant: role });
       await sendEmail({ to: refreshed.rows[0].email, subject: w.subject, html: w.html });
     } catch (mailErr) {
-      // eslint-disable-next-line no-console
       console.error('[verify-email] welcome email failed:', mailErr?.message);
     }
     // Signed straight in only on the browser or app that made the sign-up

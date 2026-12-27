@@ -96,15 +96,11 @@ export async function scheduleDeletions() {
     RETURNING w.id, w.data_deletion_at, w.trial_ends_at`,
     [TRIAL_RETENTION_DAYS, MIN_NOTICE_DAYS]);
   for (const r of rows) {
-    // eslint-disable-next-line no-await-in-loop
     await sql`UPDATE workspaces SET data_deletion_notice_sent_at = NOW() WHERE id = ${r.id}`;
-    // eslint-disable-next-line no-await-in-loop
     await notifyDataDeletionScheduled({ workspaceId: r.id, deleteAt: r.data_deletion_at, endedAt: r.subscription_period_end, source: r.subscription_source });
   }
   for (const r of trials.rows) {
-    // eslint-disable-next-line no-await-in-loop
     await sql`UPDATE workspaces SET data_deletion_notice_sent_at = NOW() WHERE id = ${r.id}`;
-    // eslint-disable-next-line no-await-in-loop
     await notifyDataDeletionScheduled({ workspaceId: r.id, deleteAt: r.data_deletion_at, endedAt: r.trial_ends_at, trial: true });
   }
   return rows.length + trials.rows.length;
@@ -132,7 +128,6 @@ export async function sendReminders() {
        AND ${INACTIVE_SQL}
     RETURNING w.id, w.data_deletion_at, (w.converted_at IS NULL) AS trial`, [REMINDER_DAYS_BEFORE]);
   for (const r of rows) {
-    // eslint-disable-next-line no-await-in-loop
     await notifyDataDeletionReminder({ workspaceId: r.id, deleteAt: r.data_deletion_at, trial: r.trial });
   }
   return rows.length;
@@ -183,7 +178,6 @@ export async function purgeWorkspaceData(workspaceId) {
     const failed = [];
     for (const c of list) {
       try {
-        // eslint-disable-next-line no-await-in-loop
         const r = await sql.query(`DELETE FROM "${c.table_name}" WHERE "${c.column_name}" = $1`, [workspaceId]);
         if (r.rowCount) deleted[c.table_name] = (deleted[c.table_name] || 0) + r.rowCount;
       } catch (err) {
@@ -231,11 +225,9 @@ export async function purgeDue(stats = {}) {
     // is tried again on the next run; nothing is recorded or emailed
     // for it.
     try {
-      // eslint-disable-next-line no-await-in-loop
       if (await purgeOneDue(due.id)) purged++;
     } catch (err) {
       failed++;
-      // eslint-disable-next-line no-console
       console.error('[data-retention] purge failed, will retry:', due.id, err.message);
       try { reportError(err, { extra: { workspaceId: due.id, job: 'data-retention' } }); } catch { /* ignore */ }
     }
@@ -272,7 +264,6 @@ async function purgeOneDue(workspaceId) {
     });
     await notifyDataDeleted({ email: w.email, name: w.name });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[data-retention] purged, but the record or the email failed:', w.id, err.message);
     try { reportError(err, { extra: { workspaceId: w.id, job: 'data-retention' } }); } catch { /* ignore */ }
   }

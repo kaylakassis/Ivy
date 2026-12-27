@@ -97,7 +97,6 @@ export default async function handler(req, res) {
     // because APP_URL is unset and appUrl() falls back to the per-deploy
     // VERCEL_URL). Log the resolved values - never the signed state - so
     // a failed connect is debuggable from the Vercel logs.
-    // eslint-disable-next-line no-console
     console.log('[square-oauth-init] env=%s redirect_uri=%s authorize_host=%s',
       squareEnv(), redirectUri, new URL(url).host);
     if (asJson) return ok(res, { url });

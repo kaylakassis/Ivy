@@ -34,7 +34,6 @@ export async function rateLimit({ key, max, windowSeconds }) {
     // spike is exactly when brute-force / spam protection matters most. Fall
     // back to a per-instance in-memory window so throttling degrades
     // gracefully (best-effort across lambda instances) instead of vanishing.
-    // eslint-disable-next-line no-console
     console.error('[rate-limit] DB unavailable, using in-memory fallback:', err.message);
     return memRateLimit({ key, max, windowSeconds });
   }

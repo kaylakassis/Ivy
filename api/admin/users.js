@@ -21,7 +21,7 @@ import { requireSameOrigin } from '../_lib/security.js';
 import { requireSuperAdmin, getAdminActor } from '../_lib/admin.js';
 import { TRIAL_DAYS } from '../_lib/billing.js';
 import { sendEmail, emailShell } from '../_lib/email.js';
-import { createToken, KIND_RESET, KIND_VERIFY, appUrl } from '../_lib/tokens.js';
+import { createToken, KIND_RESET, appUrl } from '../_lib/tokens.js';
 import { recordAudit } from '../_lib/audit.js';
 import { badRequest, created, methodNotAllowed, ok, serverError } from '../_lib/json.js';
 import { isWorkspaceActive } from '../_lib/clientPortal.js';
@@ -341,7 +341,6 @@ async function createUser(req, res) {
         }),
       });
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('[admin/users] invite email failed:', err.message);
     }
   }

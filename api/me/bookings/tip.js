@@ -77,7 +77,6 @@ export default async function handler(req, res) {
     `;
     return ok(res, { ok: true, charged: amount });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[me/bookings/tip] failed:', err.message);
     return serverError(res, err);
   }

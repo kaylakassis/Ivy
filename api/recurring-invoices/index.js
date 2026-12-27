@@ -32,7 +32,6 @@ export default async function handler(req, res) {
         `;
         return ok(res, { schedules: await withAutopay(workspaceId, r.rows, serializeRecurring) });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[recurring-invoices GET] failed (returning empty):', e.message);
         return ok(res, { schedules: [] });
       }

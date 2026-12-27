@@ -73,7 +73,6 @@ async function run() {
 
     console.log('\n[3] booking milestone fires exactly on the tier (10), once');
     for (let i = 0; i < 9; i++) {
-      // eslint-disable-next-line no-await-in-loop
       await sql`INSERT INTO bookings (workspace_id, client_id, client_name, client_email, date, start_min, end_min)
         VALUES (${ws2}, ${cli2}, 'Rita', 'r@example.com', CURRENT_DATE, ${600 + i}, ${601 + i})`;
     }
@@ -90,7 +89,6 @@ async function run() {
 
     console.log('\n[4] review milestone fires on the tier (5), once');
     for (let i = 0; i < 4; i++) {
-      // eslint-disable-next-line no-await-in-loop
       await sql`INSERT INTO reviews (workspace_id, reviewer_name, rating) VALUES (${ws2}, 'Rev', 5)`;
     }
     await celebrateReviewMilestones(ws2);

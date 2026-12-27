@@ -10,7 +10,7 @@ import { requireSameOrigin } from '../_lib/security.js';
 import {
   serializeInvoice, cleanItems, nextInvoiceNumber, VALID_STATUS,
 } from '../_lib/finance.js';
-import { badRequest, created, methodNotAllowed, ok, serverError } from '../_lib/json.js';
+import { badRequest, methodNotAllowed, ok, serverError } from '../_lib/json.js';
 import { withIdempotency } from '../_lib/idempotency.js';
 import { encodeCursor, decodeCursor, cursorPageSize, looksLikeDate, looksLikeTimestamp } from '../_lib/listCursor.js';
 import { workspaceToday } from '../_lib/businessDay.js';
@@ -109,7 +109,6 @@ export default async function handler(req, res) {
           nextOffset: hasMore ? offset + limit : null,
         });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[invoices GET] failed (returning empty):', e.message);
         return ok(res, { invoices: [], hasMore: false, nextOffset: null });
       }

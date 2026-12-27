@@ -1,8 +1,7 @@
 // Shared building blocks for programs: the content list (PDF / post /
 // video renderers) and the community feed. Used by the owner's builder
 // and by the client portal, so members see exactly what the coach sees.
-import React, { useEffect, useState } from 'react';
-import { api } from '../../lib/api.js';
+import React, { useState } from 'react';
 import { Icons } from '../../components/Icons.jsx';
 import EmptyNote from '../../components/EmptyNote.jsx';
 import { MiniMarkdown } from '../../lib/miniMarkdown.jsx';

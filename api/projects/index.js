@@ -70,7 +70,6 @@ export default async function handler(req, res) {
           params,
         ));
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[projects GET] rich query failed; falling back:', e.message);
         try {
           ({ rows } = await sql.query(
@@ -85,7 +84,6 @@ export default async function handler(req, res) {
             params,
           ));
         } catch (e2) {
-          // eslint-disable-next-line no-console
           console.error('[projects GET] fallback also failed (returning empty):', e2.message);
           return ok(res, { projects: [] });
         }

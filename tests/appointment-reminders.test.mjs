@@ -155,9 +155,7 @@ const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 async function tick(bookingIds, now = Date.now()) {
   let sent = 0;
   for (const id of bookingIds) {
-    // eslint-disable-next-line no-await-in-loop
     const r = await rowFor(id);
-    // eslint-disable-next-line no-await-in-loop
     const out = await remindBooking(r, { now });
     sent += out.sent;
   }
@@ -202,17 +200,11 @@ async function main() {
   ];
   let agree = true;
   for (const [i, m] of matrix.entries()) {
-    // eslint-disable-next-line no-await-in-loop
     await sql`UPDATE calendar_settings SET client_reminders = ${m.biz ? JSON.stringify(m.biz) : null}::jsonb WHERE workspace_id = ${A.ws}`;
-    // eslint-disable-next-line no-await-in-loop
     const svc = m.svc ? await mkService(A.ws, `M${i}`, m.svc[0], m.svc[1]) : null;
-    // eslint-disable-next-line no-await-in-loop
     const cl = await mkClient(A.ws, `m${i}`, m.client);
-    // eslint-disable-next-line no-await-in-loop
     const b = await mkBooking({ ws: A.ws, client: cl, serviceId: svc?.id, minsFromNow: 3000 });
-    // eslint-disable-next-line no-await-in-loop
     const row = await rowFor(b.id);
-    // eslint-disable-next-line no-await-in-loop
     const crow = (await sql`SELECT * FROM clients WHERE id = ${cl.id}`).rows[0];
     const js = resolveClientSchedule({ business: clientRemindersFrom(m.biz), service: svc, client: crow }).minutes;
     if (!same(row.client_beats, m.want) || !same(js, m.want)) {
@@ -493,7 +485,6 @@ async function main() {
   const log = [];
   for (let t = Date.now(); t < cb.startMs; t += CADENCE * 60000) {
     const before = mailsTo(cc.email).length;
-    // eslint-disable-next-line no-await-in-loop
     await tick([cb.id], t);
     if (mailsTo(cc.email).length > before) log.push(Math.round((cb.startMs - t) / 60000));
   }
@@ -505,7 +496,6 @@ async function main() {
 
   // ── cleanup ─────────────────────────────────────────────────────────
   for (const id of created.users) {
-    // eslint-disable-next-line no-await-in-loop
     await sql`DELETE FROM users WHERE id = ${id}`.catch(() => {});
   }
   console.log(`\n${pass} passed, ${fail} failed`);

@@ -38,7 +38,6 @@ export default async function handler(req, res) {
       // freshly-deployed install whose schema hasn't fully applied
       // would otherwise return 500 here.
       const safe = async (p, fallback) => { try { return await p; } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[calendar GET] sub-query failed:', e.message);
         return fallback;
       } };
@@ -312,7 +311,6 @@ export default async function handler(req, res) {
                AND u.onboarding_state->'skippedSteps' @> '["availability"]'::jsonb
           `;
         } catch (e) {
-          // eslint-disable-next-line no-console
           console.error('[calendar PATCH] clearing skipped availability failed (non-blocking):', e.message);
         }
       }

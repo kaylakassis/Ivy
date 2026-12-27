@@ -105,7 +105,6 @@ async function run() {
         url: `/api/${name}`, query: {}, body: {},
       };
       r.req = req;
-      // eslint-disable-next-line no-await-in-loop
       await mod.default(req, r);
       assert(r.statusCode === 402, `POST ${name} blocked with 402 for a suspended workspace`);
     }
@@ -145,13 +144,11 @@ async function run() {
 
     console.log('\n[2] destructive crons reject unauthenticated requests');
     for (const name of ['db-prune', 'discover-refresh', 'blob-prune']) {
-      // eslint-disable-next-line no-await-in-loop
       const mod = await import(`../api/cron/${name}.js`);
       const handler = mod.default;
       const r = mockRes();
       const req = { method: 'POST', headers: {}, url: `/api/cron/${name}`, query: {} };
       r.req = req;
-      // eslint-disable-next-line no-await-in-loop
       await handler(req, r);
       assert(r.statusCode === 401, `${name} returns 401 without auth`);
     }

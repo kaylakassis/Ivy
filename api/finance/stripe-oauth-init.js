@@ -30,7 +30,7 @@ import { appUrl } from '../_lib/tokens.js';
 import {
   platformStripeSecret, createConnectedAccount, createAccountLink,
 } from '../_lib/stripe.js';
-import { badRequest, methodNotAllowed, serverError, ok } from '../_lib/json.js';
+import { badRequest, methodNotAllowed, ok } from '../_lib/json.js';
 import { wantsJson, fromApp, signReturnState, verifyReturnState } from '../_lib/connectReturn.js';
 import { isOnRiskHold, holdForbidden } from '../_lib/riskHold.js';
 
@@ -173,7 +173,6 @@ export default async function handler(req, res) {
     res.writeHead(302, { Location: link.url });
     res.end();
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error(`[stripe-oauth-init] step=${step} failed:`, err);
 
     // Translate known Stripe gotchas into a short error code that the

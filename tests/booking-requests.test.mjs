@@ -237,7 +237,7 @@ async function run() {
   r = await call(ownerCalendarHandler, req({ cookie: A.cookie }));
   assert(r.statusCode === 200 && r.body.calendar.requests?.some((b) => b.id === reqId && b.isRequest) && !r.body.calendar.bookings.some((b) => b.id === reqId), 'GET /api/calendar: in requests, not bookings');
   // An older app saves the service list without the new field: the switch stays on.
-  const svcList = r.body.calendar.services.map(({ requireApproval, ...rest }) => rest); // eslint-disable-line no-unused-vars
+  const svcList = r.body.calendar.services.map(({ requireApproval, ...rest }) => rest);
   r = await call(servicesHandler, req({ method: 'PUT', cookie: A.cookie, body: { services: svcList } }));
   assert(r.statusCode === 200 && r.body.services.find((s) => s.id === A.svcReq)?.requireApproval === true, 'services PUT from a 1.0.5 app keeps require_approval');
   r = await call(servicesHandler, req({ method: 'PUT', cookie: A.cookie, body: { services: r.body.services.map((s) => (s.id === A.svcPlain ? { ...s, requireApproval: true } : s)) } }));

@@ -119,7 +119,6 @@ async function handler(req, res) {
         if (claimed) {
           await sql`UPDATE users SET digest_last_sent_at = ${u.digest_last_sent_at || null} WHERE id = ${u.id}`.catch(() => {});
         }
-        // eslint-disable-next-line no-console
         console.warn('[group-digest] failed for', u.id, err.message);
         failed++;
       }

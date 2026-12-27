@@ -63,7 +63,6 @@ async function main() {
   assert(res.statusCode === 200 && res.body?.ok === true, 'POST returns 200 { ok: true }');
   sent.length = 0;
   for (const type of ['billing', 'reports', 'bookings', 'invoices', 'documents', 'messages', 'marketing']) {
-    // eslint-disable-next-line no-await-in-loop
     r = await sendEmailToUser({ userId: owner.id, type, to: owner.email, subject: type, html });
     assert(r.sent === false && r.reason === 'muted', `${type}: muted`);
   }

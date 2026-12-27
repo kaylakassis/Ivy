@@ -129,7 +129,6 @@ async function run() {
   assert(!/Email heading/.test(out.summary), 'no heading line when there is no separate heading');
   const held = await pendingCount();
   for (const badUrl of ['javascript:alert(1)', 'https://example.com/" onmouseover="alert(1)', 'http://example.com']) {
-    // eslint-disable-next-line no-await-in-loop
     out = await executeIvyTool('create_workflow', {
       name: 'Bad', trigger_type: 'client_created',
       actions: [{ type: 'send_email', config: { subject: 'Hi', body: 'Text', ctaText: 'Go', ctaUrl: badUrl } }],

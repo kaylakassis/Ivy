@@ -73,7 +73,6 @@ async function handler(req, res) {
     const failedIds = new Set();
     await withDeadline(async (deadline) => {
       while (Date.now() < deadline) {
-        // eslint-disable-next-line no-await-in-loop
         const { rows } = await sql.query(
           `SELECT w.id AS workspace_id, w.owner_id, u.email, u.name, u.email_verified_at,
                   cs.biz_name, cs.slug, cs.availability,
@@ -111,7 +110,6 @@ async function handler(req, res) {
           const miss = firstMissing(r);
           if (!miss) continue; // defensive: HAS_MISSING_ITEM guarantees one, but never loop on a stray
           // Stamp under the guard first so a retry / concurrent run can't double-send.
-          // eslint-disable-next-line no-await-in-loop
           const upd = await sql.query(
             `UPDATE workspaces SET setup_nudge_sent_at = NOW()
                WHERE id = $1 AND setup_nudge_sent_at IS NULL RETURNING id`,
@@ -130,7 +128,6 @@ async function handler(req, res) {
             ctaUrl: `${appUrl()}${miss.href}`,
             footer: 'Manage email preferences from Account → Notifications.',
           });
-          // eslint-disable-next-line no-await-in-loop
           const mail = await sendEmailToUser({ userId: r.owner_id, type: 'reports', to: r.email, subject: "One step left to start taking bookings", html })
             .catch((e) => ({ ok: false, reason: e?.message }));
           if (mail?.ok === false) {
@@ -139,12 +136,10 @@ async function handler(req, res) {
             // for that run too.
             console.error('[setup-nudge] email failed:', r.workspace_id, mail.reason);
             failedIds.add(r.workspace_id);
-            // eslint-disable-next-line no-await-in-loop
             await sql`UPDATE workspaces SET setup_nudge_sent_at = NULL WHERE id = ${r.workspace_id}`.catch(() => {});
             continue;
           }
           sent++;
-          // eslint-disable-next-line no-await-in-loop
           await notifyOwnerSafe({
             workspaceId: r.workspace_id, type: 'engagement', // owner nudge: muted by the Daily nudges push switch
             payload: { title: 'One step left to take bookings', body: `Finish: ${miss.label}.`, url: miss.href, tag: 'setup-nudge' },

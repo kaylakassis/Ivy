@@ -30,7 +30,6 @@ export async function recordAudit(req, { actor, targetUserId = null, action, met
          ${JSON.stringify(meta || {})}::jsonb, ${ip}, ${ua})
     `;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[audit] failed:', action, err.message);
   }
 }
@@ -73,7 +72,6 @@ export async function recordWorkspaceAudit(req, { workspaceId, actor, action, ta
          ${JSON.stringify(meta || {})}::jsonb, ${ip}, ${ua})
     `;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[workspace-audit] failed:', action, err.message);
   }
 }

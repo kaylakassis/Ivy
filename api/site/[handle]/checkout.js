@@ -113,7 +113,6 @@ export default async function handler(req, res) {
         clientId = ins.rows[0].id;
       }
     } catch (e) {
-      // eslint-disable-next-line no-console
       console.error('[shop/checkout] client upsert failed:', e.message);
     }
 
@@ -172,7 +171,6 @@ export default async function handler(req, res) {
       { method: 'POST', headers, body: payload }, 8000);
     const json = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      // eslint-disable-next-line no-console
       console.error('[shop/checkout] stripe error:', json?.error?.message || resp.status);
       return badRequest(res, json?.error?.message || `Checkout failed (${resp.status})`);
     }

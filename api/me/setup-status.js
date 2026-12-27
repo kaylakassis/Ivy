@@ -42,7 +42,6 @@ export default async function handler(req, res) {
       // workspaces table missing entirely (very-cold install) - pretend
       // we're done so the dashboard doesn't crash. The wizard will create
       // it on first onboarding action.
-      // eslint-disable-next-line no-console
       console.error('[setup-status] workspaces lookup failed:', e.message);
       return ok(res, { complete: true, fullyComplete: true, items: [] });
     }

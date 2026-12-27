@@ -16,7 +16,7 @@ import { serializeInvoicePublic, fetchEnabledManualMethods, fetchFinanceSettings
 import { recordPaymentClaim } from '../_lib/paymentClaims.js';
 import { reconcileStripeInvoice } from '../_lib/invoicePayments.js';
 import { savedCardRowForInvoice, describeSavedCard } from '../_lib/savedCards.js';
-import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
+import { methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
 import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
 import crypto from 'node:crypto';
 

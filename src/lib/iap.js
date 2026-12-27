@@ -122,7 +122,6 @@ export async function initIAP() {
       return true;
     } catch (err) {
       lastConfigureError = String(err?.message || err?.code || err || 'unknown error').slice(0, 200);
-      // eslint-disable-next-line no-console
       console.error('[iap] configure failed:', lastConfigureError);
       return false;
     } finally {
@@ -154,7 +153,6 @@ export async function identifyIapUser(workspaceId) {
     const { Purchases: P } = await purchases();
     await P.logIn({ appUserID: id });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[iap] logIn failed:', err?.message || err);
     return false;
   }
@@ -164,7 +162,6 @@ export async function identifyIapUser(workspaceId) {
     // 409 = the server refuses on purpose (already billed on the web). Keep
     // its message so the purchase screens can say why nothing was sold.
     if (err?.status === 409 && err?.message) lastIdentifyRefusal = err.message;
-    // eslint-disable-next-line no-console
     console.error('[iap] server identify failed:', err?.message || err);
     return false;
   }
@@ -182,7 +179,6 @@ export async function logOutIap() {
     await P.logOut();
   } catch (err) {
     // LOG_OUT_ANONYMOUS_USER_ERROR just means there was nothing to drop.
-    // eslint-disable-next-line no-console
     if (String(err?.code) !== '22') console.error('[iap] logOut failed:', err?.message || err);
   } finally {
     currentAppUserId = null;
@@ -199,7 +195,6 @@ export function hasProEntitlement(customerInfo) {
   if (active[PRO_ENTITLEMENT]) return true;
   const other = Object.keys(active);
   if (other.length) {
-    // eslint-disable-next-line no-console
     console.warn(`[iap] active entitlement(s) ${other.join(', ')} but not "${PRO_ENTITLEMENT}" - check the RevenueCat dashboard.`);
     return true;
   }
@@ -227,7 +222,6 @@ export async function checkIapEntitlement({ fresh = false } = {}) {
       periodType: ent?.periodType || null,
     };
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[iap] getCustomerInfo failed:', err?.message || err);
     return empty;
   }
@@ -250,7 +244,6 @@ export async function onIapCustomerInfoChange(cb) {
       } catch { /* the page is going away anyway */ }
     };
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[iap] listener failed:', err?.message || err);
     return () => {};
   }
@@ -293,7 +286,6 @@ export async function getIapOfferings() {
       raw: pkg,
     }));
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[iap] getOfferings failed:', err?.message || err);
     return [];
   }
@@ -372,7 +364,6 @@ export async function syncIapPurchases() {
     await P.syncPurchases();
     return true;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[iap] syncPurchases failed:', err?.message || err);
     return false;
   }

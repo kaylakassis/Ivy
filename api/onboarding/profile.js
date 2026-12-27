@@ -54,7 +54,6 @@ function cleanText(v, max = FREE_TEXT_MAX) {
   if (v == null || typeof v === 'object') return null;
   // Control characters out, whitespace collapsed: these strings are shown
   // back in the admin view and fed to Ivy as plain text.
-  // eslint-disable-next-line no-control-regex
   const s = String(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
   return s ? s.slice(0, max) : null;
 }

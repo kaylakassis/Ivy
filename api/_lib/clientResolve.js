@@ -25,12 +25,10 @@ export async function resolveMergedClientId(workspaceId, clientId) {
   let cur = start;
   const seen = new Set();
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
-    // eslint-disable-next-line no-await-in-loop
     const live = await sql`SELECT id FROM clients WHERE id = ${cur} AND workspace_id = ${workspaceId}`;
     if (live.rows.length) return live.rows[0].id;
     if (seen.has(cur)) break;
     seen.add(cur);
-    // eslint-disable-next-line no-await-in-loop
     const m = await sql`
       SELECT current_client_id, kept_client_id FROM client_merges
        WHERE workspace_id = ${workspaceId} AND removed_client_id = ${cur}`;

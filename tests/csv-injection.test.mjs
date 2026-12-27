@@ -73,7 +73,6 @@ async function run() {
   const year = new Date().getUTCFullYear();
   for (const format of ['quickbooks', 'xero']) {
     const r = mockRes();
-    // eslint-disable-next-line no-await-in-loop
     await accountingExport({ method: 'GET', url: '/test', query: { format, type: 'invoices', year: String(year) }, body: {},
       headers: { origin: 'http://localhost:3000', host: 'localhost:3000', 'x-forwarded-for': '198.51.100.77', cookie: `ivy_session=${signSession(userId)}` } }, r);
     const out = text(r);

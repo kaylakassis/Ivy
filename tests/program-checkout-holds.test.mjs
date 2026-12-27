@@ -206,9 +206,7 @@ async function run() {
   assert((await holds(rush)).length === won, 'one hold per checkout that opened, none left by the people who were turned away');
   // Anyone turned away while seats were still free can simply try again.
   for (const w of crowd) {
-    // eslint-disable-next-line no-await-in-loop
     if ((await holds(rush)).length >= 3) break;
-    // eslint-disable-next-line no-await-in-loop
     await open(prog.id, w, { cohortId: rush });
   }
   h = await holds(rush);

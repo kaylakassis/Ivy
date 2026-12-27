@@ -67,7 +67,6 @@ async function handler(req, res) {
 
     await withDeadline(async (deadline) => {
       while (Date.now() < deadline) {
-        // eslint-disable-next-line no-await-in-loop
         const { rows } = await sql.query(
           `SELECT
              i.*,
@@ -98,7 +97,6 @@ async function handler(req, res) {
             // Nothing left to pay (a gift card or part payments cover it):
             // no reminder. Stamp it so it is not picked up every run.
             if (reminderOwed(r) <= 0) {
-              // eslint-disable-next-line no-await-in-loop
               await sql`UPDATE invoices SET last_overdue_reminder_at = NOW() WHERE id = ${r.id}`;
               continue;
             }
@@ -113,7 +111,6 @@ async function handler(req, res) {
             // Claim: the same UPDATE stamps the reminder, gated on it still
             // being due, so when two runs overlap (a cron event delivered
             // twice, or a manual run) only one of them emails the client.
-            // eslint-disable-next-line no-await-in-loop
             const minted = await sql`
               UPDATE invoices SET view_token_hash = ${hash}, last_overdue_reminder_at = NOW()
                WHERE id = ${r.id} AND status IN ('sent', 'overdue')
@@ -125,7 +122,6 @@ async function handler(req, res) {
             if (minted.rows.length === 0) continue;
             claimed = true;
             const viewUrl = `${appUrl()}/invoice/${encodeURIComponent(raw)}`;
-            // eslint-disable-next-line no-await-in-loop
             await notifyInvoiceOverdue({
               workspaceId: r.workspace_id,
               invoiceId: r.id,
@@ -133,7 +129,6 @@ async function handler(req, res) {
               viewUrl,
             });
             if (r.client_id) {
-              // eslint-disable-next-line no-await-in-loop
               await notifyClientSafe({
                 clientId: r.client_id,
                 type: 'payments',
@@ -160,7 +155,6 @@ async function handler(req, res) {
             // A failure after the claim hands the row back (previous stamp)
             // so it doesn't stay muted for a week.
             if (claimed) {
-              // eslint-disable-next-line no-await-in-loop
               await sql`UPDATE invoices SET last_overdue_reminder_at = ${r.last_overdue_reminder_at} WHERE id = ${r.id}`
                 .catch(() => {});
             }

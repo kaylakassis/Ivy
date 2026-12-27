@@ -84,7 +84,6 @@ export function reportError(err, { req, extra, workspaceId, userId } = {}) {
   // is wedged or DSN isn't set yet on this deploy.
   // Logs feed third-party aggregators where any insider at that vendor
   // can read them - redact emails / phones / tokens before write.
-  // eslint-disable-next-line no-console
   console.error('[monitoring]', redact(err?.message || String(err)), {
     requestId: reqId,
     method: req?.method,

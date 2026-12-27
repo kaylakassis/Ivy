@@ -52,11 +52,9 @@ export default async function handler(req, res) {
         if (needsRededuct) {
           const done = [];
           for (const it of stockItems) {
-            // eslint-disable-next-line no-await-in-loop
             const okk = await decrementStock({ workspaceId, productId: it.productId, qty: it.quantity });
             if (!okk) {
               for (const d of done) {
-                // eslint-disable-next-line no-await-in-loop
                 await restoreStock({ workspaceId, productId: d.productId, qty: d.quantity });
               }
               return badRequest(res, `Not enough stock to restore this sale (${it.description || 'item'} is out of stock)`);
@@ -79,7 +77,6 @@ export default async function handler(req, res) {
           // Lost the race - put the stock back so nothing is double-held.
           if (needsRededuct) {
             for (const it of stockItems) {
-              // eslint-disable-next-line no-await-in-loop
               await restoreStock({ workspaceId, productId: it.productId, qty: it.quantity });
             }
           }

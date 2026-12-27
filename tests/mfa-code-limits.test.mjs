@@ -114,8 +114,8 @@ async function run() {
   const C = await mkUser('day', ['WXYZ-2345', 'QRST-6789']);
   const outcomes = [];
   for (let i = 0; i < DAILY; i++) {
-    await clearMinute(C.uid);   // eslint-disable-line no-await-in-loop
-    outcomes.push((await challenge(C.uid, wrongFor(C.secret, i))).statusCode);   // eslint-disable-line no-await-in-loop
+    await clearMinute(C.uid);
+    outcomes.push((await challenge(C.uid, wrongFor(C.secret, i))).statusCode);
   }
   assert(outcomes.every((c) => c === 401), `${DAILY} wrong codes are each answered "that code didn't match" (${[...new Set(outcomes)].join(',')})`);
   await clearMinute(C.uid);
@@ -143,10 +143,10 @@ async function run() {
   // Right codes never use up the allowance.
   const D = await mkUser('good');
   for (let i = 0; i < 4; i++) {
-    await clearMinute(D.uid);   // eslint-disable-line no-await-in-loop
-    await sql`UPDATE users SET totp_last_step = NULL WHERE id = ${D.uid}`;   // eslint-disable-line no-await-in-loop
-    await settle();   // eslint-disable-line no-await-in-loop
-    r = await challenge(D.uid, generateTotp(D.secret));   // eslint-disable-line no-await-in-loop
+    await clearMinute(D.uid);
+    await sql`UPDATE users SET totp_last_step = NULL WHERE id = ${D.uid}`;
+    await settle();
+    r = await challenge(D.uid, generateTotp(D.secret));
   }
   const used = (await sql`SELECT COUNT(*)::int AS n FROM rate_limits WHERE key = ${`mfa:wrong:day:${D.uid}`}`).rows[0].n;
   assert(signedIn(r) && used === 0, `signing in with the right code leaves the allowance untouched (${used} counted)`);
@@ -159,14 +159,14 @@ async function run() {
   const E = await mkUser('burst');
   let judgedWrong = 0;
   for (let round = 0; round < 4; round++) {
-    await clearMinute(E.uid);   // eslint-disable-line no-await-in-loop
+    await clearMinute(E.uid);
     // The per-minute limit is lifted for the test; this is what the daily one does alone.
-    const burst = await Promise.all(Array.from({ length: 40 }, (_, i) => challenge(E.uid, wrongFor(E.secret, round * 40 + i))));   // eslint-disable-line no-await-in-loop
+    const burst = await Promise.all(Array.from({ length: 40 }, (_, i) => challenge(E.uid, wrongFor(E.secret, round * 40 + i))));
     judgedWrong += burst.filter((x) => x.statusCode === 401).length;
   }
   for (let i = 0; i < 30; i++) {
-    await clearMinute(E.uid);   // eslint-disable-line no-await-in-loop
-    if ((await challenge(E.uid, wrongFor(E.secret, 500 + i))).statusCode === 401) judgedWrong += 1;   // eslint-disable-line no-await-in-loop
+    await clearMinute(E.uid);
+    if ((await challenge(E.uid, wrongFor(E.secret, 500 + i))).statusCode === 401) judgedWrong += 1;
   }
   assert(judgedWrong === DAILY, `190 wrong codes, in bursts and one by one: ${DAILY} are looked at, the rest refused (${judgedWrong})`);
 

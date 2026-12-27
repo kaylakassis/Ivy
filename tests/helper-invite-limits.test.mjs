@@ -76,7 +76,6 @@ async function run() {
   const sA = await mkStaff(A.ws, 'Tara Target', target);
   let r;
   for (let i = 1; i <= 5; i++) {
-    // eslint-disable-next-line no-await-in-loop
     r = await invite(A, sA);
     assert(r.statusCode === 200 && r.body?.sent === true, `invite ${i} of 5 goes out (${r.statusCode})`);
   }
@@ -109,9 +108,7 @@ async function run() {
   // The same staff record pointed at a new address each time: the way to
   // reach many inboxes with one seat.
   for (let i = 0; i < 2; i++) {
-    // eslint-disable-next-line no-await-in-loop
     await sql`UPDATE staff_members SET email = ${em(`spray${i}`)} WHERE id = ${sA}`;
-    // eslint-disable-next-line no-await-in-loop
     r = await invite(A, sA);
     assert(r.statusCode === 200 && invitesTo(em(`spray${i}`)).length === 1, `a new address on the same record is invited (${i + 1})`);
   }
@@ -140,10 +137,8 @@ async function run() {
 
   console.log('\n[5] not one address');
   for (const bad of [`${em('x1')}, ${em('x2')}`, 'not-an-address', `Name <${em('x3')}>`]) {
-    // eslint-disable-next-line no-await-in-loop
     await sql`UPDATE staff_members SET email = ${bad} WHERE id = ${sA}`;
     const n = sent.length;
-    // eslint-disable-next-line no-await-in-loop
     r = await invite(A, sA);
     assert(r.statusCode === 400 && sent.length === n, `refused, nothing sent: ${bad.slice(0, 40)} (${r.statusCode})`);
   }

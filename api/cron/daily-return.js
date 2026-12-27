@@ -70,7 +70,6 @@ async function handler(req, res) {
     // load resets it; = today-1 excludes them, so we never nudge a dead streak.)
     await withDeadline(async (deadline) => {
       while (Date.now() < deadline) {
-        // eslint-disable-next-line no-await-in-loop
         const { rows } = await sql.query(
           `SELECT w.id, w.owner_id, w.streak_days, w.streak_push_last_sent_at
              FROM workspaces w
@@ -106,7 +105,6 @@ async function handler(req, res) {
         for (const r of rows) {
           let claimed = false;
           try {
-            // eslint-disable-next-line no-await-in-loop
             const claim = await sql`
               UPDATE workspaces SET streak_push_last_sent_at = NOW()
                WHERE id = ${r.id}
@@ -116,7 +114,6 @@ async function handler(req, res) {
             if (claim.rows.length === 0) continue;
             claimed = true;
             // Awaited: a push that could not be sent hands the claim back.
-            // eslint-disable-next-line no-await-in-loop
             const pushed = await notifyOwner({
               workspaceId: r.id, type: 'engagement',
               payload: {
@@ -131,7 +128,6 @@ async function handler(req, res) {
           } catch (err) {
             if (claimed) {
               failedIds.add(r.id);
-              // eslint-disable-next-line no-await-in-loop
               await sql`UPDATE workspaces SET streak_push_last_sent_at = ${r.streak_push_last_sent_at || null} WHERE id = ${r.id}`.catch(() => {});
             }
             console.warn('[daily-return/evening] failed for', r.id, err.message);

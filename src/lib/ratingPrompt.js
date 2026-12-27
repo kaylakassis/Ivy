@@ -84,7 +84,7 @@ export async function recordRatingWin(kind, { role = null, pathname = '', partne
     setTimeout(() => { requestAppleRating().catch(() => {}); }, ASK_DELAY_MS);
     return gate;
   } catch (e) {
-    console.warn('[rating] skipped:', e?.message || e); // eslint-disable-line no-console
+    console.warn('[rating] skipped:', e?.message || e);
     return { ask: false, reason: 'error' };
   }
 }

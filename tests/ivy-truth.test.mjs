@@ -186,7 +186,6 @@ async function run() {
   console.log('\n[7] a long chat feeds the model its NEWEST messages');
   const long = (await sql`INSERT INTO ivy_sessions (workspace_id, title) VALUES (${A.workspaceId}, 'Long chat') RETURNING id`).rows[0].id;
   for (let i = 0; i < 50; i++) {
-    // eslint-disable-next-line no-await-in-loop
     await sql`INSERT INTO ivy_messages (session_id, role, text, created_at) VALUES (${long}, ${i % 2 ? 'ivy' : 'me'}, ${`msg ${i}`}, NOW() - ${`${100 - i} seconds`}::interval)`;
   }
   const t7 = await beginTurn({ text: 'and now?', sessionId: long }, A.workspaceId);

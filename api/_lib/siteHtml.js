@@ -76,7 +76,7 @@ function loadShell() {
     try {
       cachedShell = fs.readFileSync(p, 'utf8');
       return cachedShell;
-    } catch (_) {
+    } catch {
       // try next
     }
   }

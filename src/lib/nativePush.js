@@ -75,13 +75,11 @@ async function bindListeners() {
       // (Capacitor never exposes the current token again).
       try { localStorage.setItem('ivy_apns_token', value); } catch { /* private mode */ }
     } catch (err) {
-      // eslint-disable-next-line no-console
       console.warn('[nativePush] token register failed:', err?.message);
     }
   });
 
   await P.addListener('registrationError', (err) => {
-    // eslint-disable-next-line no-console
     console.warn('[nativePush] registration error:', JSON.stringify(err));
   });
 
@@ -119,7 +117,6 @@ export async function initNativePushOnLaunch() {
     await bindListeners();
     await P.register();
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[nativePush] launch init failed:', err?.message);
   }
 }
@@ -149,7 +146,6 @@ export async function unregisterNativePush() {
     const { PushNotifications: P } = await plugin();
     await P.unregister();
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[nativePush] unregister failed:', err?.message);
   }
 }

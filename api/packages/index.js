@@ -55,7 +55,6 @@ export default async function handler(req, res) {
         }));
         return ok(res, { packages });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[packages GET] failed (returning empty):', e.message);
         return ok(res, { packages: [] });
       }

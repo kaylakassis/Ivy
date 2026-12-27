@@ -112,7 +112,6 @@ export default async function handler(req, res) {
     const BATCH = 20;
     for (let i = 0; i < recipients.length; i += BATCH) {
       const slice = recipients.slice(i, i + BATCH);
-      // eslint-disable-next-line no-await-in-loop
       const results = await Promise.allSettled(
         slice.map((r) => sendEmailToUser({
           userId: r.id, type: 'marketing',
@@ -127,7 +126,6 @@ export default async function handler(req, res) {
           else failed++;
         } else {
           failed++;
-          // eslint-disable-next-line no-console
           console.warn('[email-blast] failed for', redactEmail(slice[j].email), r.reason?.message || r.reason);
         }
       }

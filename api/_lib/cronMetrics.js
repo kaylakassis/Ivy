@@ -93,7 +93,6 @@ export function trackCron(name, handler) {
         `;
       }
     } catch (metricsErr) {
-      // eslint-disable-next-line no-console
       console.error(`[cronMetrics] write failed for ${name}:`, metricsErr.message);
     }
 

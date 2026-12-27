@@ -58,7 +58,6 @@ export default async function handler(req, res) {
     res.statusCode = 204;
     return res.end();
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[pv] error:', err);
     res.statusCode = 204;
     return res.end();

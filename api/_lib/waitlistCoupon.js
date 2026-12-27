@@ -32,7 +32,6 @@ export async function ensureWaitlistCoupon() {
     await sql`UPDATE app_settings SET waitlist_coupon_id = ${couponId} WHERE id = 1`;
     return couponId;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[waitlistCoupon] ensure failed:', err.message);
     return null;
   }

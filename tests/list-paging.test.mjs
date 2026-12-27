@@ -64,7 +64,6 @@ async function walk(handler, key, query, cookie, limit) {
   const seen = [];
   let cursor = '';
   for (let i = 0; i < 50; i++) {
-    // eslint-disable-next-line no-await-in-loop
     const r = await get(handler, { ...query, cursor, limit: String(limit) }, cookie);
     if (r.statusCode !== 200) return { error: r };
     seen.push(...r.body[key].map((x) => x.id));
@@ -82,7 +81,6 @@ async function run() {
     // Several on the same day, so the tie-break on created_at / id matters.
     const ids = [];
     for (let n = 0; n < 9; n++) {
-      // eslint-disable-next-line no-await-in-loop
       ids.push(await mkInvoice(A.ws, n, { daysAgo: n % 3, status: n % 4 === 0 ? 'paid' : 'sent' }));
     }
     const archivedId = await mkInvoice(A.ws, 'arch', { status: 'paid', archived: true });
@@ -121,7 +119,6 @@ async function run() {
     r = await get(invoicesApi, { cursor: r.body.nextCursor, limit: '50' }, B.cookie);
     assert(r.statusCode === 200 && r.body.invoices.every((i) => i.id === bId), "A's cursor in B's account shows nothing of A's");
     for (const bad of ['garbage', Buffer.from('["x","y","z"]').toString('base64url'), Buffer.from(`["2026-01-01","2026-01-01 00:00:00+00","not-a-uuid"]`).toString('base64url')]) {
-      // eslint-disable-next-line no-await-in-loop
       r = await get(invoicesApi, { cursor: bad }, A.cookie);
       assert(r.statusCode === 400, `bad cursor is a 400 (${bad.slice(0, 12)})`);
     }
@@ -195,9 +192,7 @@ async function run() {
     fail++;
   } finally {
     for (const u of users) {
-      // eslint-disable-next-line no-await-in-loop
       await sql`DELETE FROM workspaces WHERE owner_id = ${u}`.catch(() => {});
-      // eslint-disable-next-line no-await-in-loop
       await sql`DELETE FROM users WHERE id = ${u}`.catch(() => {});
     }
   }

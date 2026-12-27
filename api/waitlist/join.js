@@ -98,7 +98,6 @@ export default async function handler(req, res) {
           }),
         });
       } catch (mailErr) {
-        // eslint-disable-next-line no-console
         console.warn('[waitlist/join] confirmation email failed:', mailErr.message);
       }
     }

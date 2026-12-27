@@ -52,7 +52,6 @@ export async function buildClientPortalExport(user, { memberships } = {}) {
   }
 
   const safe = (p) => p.catch((e) => {
-    // eslint-disable-next-line no-console
     console.warn('[clientExport] section failed:', e.message);
     return { rows: [] };
   });

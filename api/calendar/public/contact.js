@@ -183,7 +183,6 @@ export default async function handler(req, res) {
         });
       }
     } catch (mailErr) {
-      // eslint-disable-next-line no-console
       console.error('[public-contact] owner email failed:', mailErr.message);
     }
 

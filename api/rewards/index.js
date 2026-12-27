@@ -25,7 +25,6 @@ export default async function handler(req, res) {
       // Per-query try/catch - any single missing table degrades to an
       // empty fallback rather than 500ing the whole Rewards tab.
       const safe = async (p, fallback) => { try { return await p; } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[rewards GET] sub-query failed:', e.message);
         return fallback;
       } };

@@ -29,7 +29,7 @@ import { requireSameOrigin } from '../_lib/security.js';
 import { requireSuperAdmin, getAdminActor } from '../_lib/admin.js';
 import { recordAudit } from '../_lib/audit.js';
 import { sendPushToUser } from '../_lib/push.js';
-import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
+import { methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
 
 // Tiny user-agent classifier - good enough to label a device
 // at-a-glance ("Chrome on macOS", "Safari on iOS"). Falls back

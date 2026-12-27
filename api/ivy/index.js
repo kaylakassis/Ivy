@@ -39,7 +39,6 @@ export default async function handler(req, res) {
 
     if (req.method === 'GET') {
       const safe = async (p, fallback) => { try { return await p; } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[ivy GET] sub-query failed:', e.message);
         return fallback;
       } };

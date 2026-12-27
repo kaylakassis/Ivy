@@ -303,7 +303,6 @@ function GroupConversation({ groupId, onBack, onAddMembers, onArchive, onModeCha
       setPendingFiles([]);
       setReplyingTo(null);
     } catch (err) {
-      // eslint-disable-next-line no-alert
       showNotice(err.message || 'Your message did not send. Please try again.');
     } finally { setSending(false); }
   };

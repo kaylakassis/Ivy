@@ -286,7 +286,6 @@ async function run() {
   row = await invRow(inv6);
   assert(row.status === 'refunded' && num(row.refunded_amount) === 100, 'invoice refunded in full');
   for (const p of out.refund.parts) {
-    // eslint-disable-next-line no-await-in-loop
     await fireSquare(Q.wid, 'refund.updated', { refund: { id: p.providerRefundId, payment_id: p.providerPaymentId, status: 'COMPLETED', amount_money: { amount: Math.round(p.amount * 100), currency: 'CAD' } } });
   }
   row = await invRow(inv6);

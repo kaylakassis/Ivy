@@ -37,7 +37,6 @@ export async function executePendingAction({ row, workspaceId, userId }) {
       UPDATE ivy_pending_actions SET result = ${JSON.stringify(result ?? null)}::jsonb
        WHERE id = ${row.id} AND workspace_id = ${workspaceId}`;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[ivy approve] could not store the result:', err?.message);
   }
   // A tool that answers "made nothing" (create_suggested_workflow when the
@@ -127,7 +126,6 @@ export async function legacyApprovalTurn({ text, sessionId, workspaceId, userId 
   const lines = [];
   const actions = [];
   for (const row of rows) {
-    // eslint-disable-next-line no-await-in-loop
     const out = await executePendingAction({ row, workspaceId, userId });
     if (out.claimed) { lines.push(out.text); actions.push(...(out.actions || [])); }
   }

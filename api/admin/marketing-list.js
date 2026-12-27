@@ -130,7 +130,6 @@ export default async function handler(req, res) {
       res.status(200);
       res.write(csvRow('Name', 'Email', 'Account type', 'Opted in at', 'Opted in from', 'Business', 'State', 'Plan status') + '\n');
       for (let offset = 0; ; offset += CSV_CHUNK) {
-        // eslint-disable-next-line no-await-in-loop
         const { rows } = await sql.query(
           `${SELECT} ${FROM} WHERE ${WHERE} ${SEARCH}
             ORDER BY u.marketing_consent_at DESC, u.id

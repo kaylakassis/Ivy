@@ -70,7 +70,6 @@ export default function PdfViewer({
         cbs.current.onPagesReady?.(count);
         const list = [];
         for (let i = 1; i <= count; i++) {
-          // eslint-disable-next-line no-await-in-loop
           const page = await loaded.getPage(i);
           const vp = page.getViewport({ scale: 1 });
           list.push({ idx: i - 1, w: vp.width, h: vp.height });

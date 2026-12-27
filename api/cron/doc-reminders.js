@@ -122,7 +122,7 @@ async function handler(req, res) {
             const r = sg.rows[0];
             target = { kind: 'signer', id: r.id, clientId: r.client_id, name: r.name, email: r.email };
           }
-        } catch (e) {
+        } catch {
           // document_signers absent on older deploys.
         }
         if (!target && d.recipient_email) {
@@ -173,7 +173,6 @@ async function handler(req, res) {
         if (claimed) {
           await sql`UPDATE documents SET last_overdue_reminder_at = ${d.last_overdue_reminder_at || null} WHERE id = ${d.id}`.catch(() => {});
         }
-        // eslint-disable-next-line no-console
         console.warn('[doc-reminders] failed for doc', d.id, err.message);
         reportError(err, { extra: { docId: d.id, workspaceId: d.workspace_id } });
       }

@@ -124,12 +124,10 @@ export async function storeSuggestions(workspaceId, suggestions) {
     // gets a fresh row (so it can be re-shown after a dismissal), but the
     // older pending row for the same kind is retired first, so the owner
     // never sees the same card three times.
-    // eslint-disable-next-line no-await-in-loop
     await sql`
       UPDATE ivy_suggestions SET status = 'done', acted_at = NOW()
        WHERE workspace_id = ${workspaceId} AND kind = ${s.kind}
          AND status = 'pending' AND dedupe_key <> ${s.dedupe_key}`;
-    // eslint-disable-next-line no-await-in-loop
     const r = await sql`
       INSERT INTO ivy_suggestions (workspace_id, kind, dedupe_key, icon, title, detail, prompt)
       VALUES (${workspaceId}, ${s.kind}, ${s.dedupe_key}, ${s.icon || null}, ${s.title}, ${s.detail || null}, ${s.prompt})

@@ -94,10 +94,8 @@ export default async function handler(req, res) {
       // later line can't be fulfilled.
       const done = [];
       for (const d of decrements) {
-        // eslint-disable-next-line no-await-in-loop
         const okk = await decrementStock({ workspaceId, productId: d.productId, qty: d.qty });
         if (!okk) {
-          // eslint-disable-next-line no-await-in-loop
           for (const r of done) await restoreStock({ workspaceId, productId: r.productId, qty: r.qty });
           return { status: 400, body: { error: `${d.name} is out of stock` } };
         }
@@ -173,7 +171,6 @@ export default async function handler(req, res) {
           `;
           if (upd.rows[0]) invoice = upd.rows[0];
         } catch (e) {
-          // eslint-disable-next-line no-console
           console.warn('[pos/sale] paid_amount backfill failed:', e.message);
         }
       }
@@ -210,7 +207,6 @@ export default async function handler(req, res) {
             }),
           });
         } catch (mailErr) {
-          // eslint-disable-next-line no-console
           console.warn('[pos/sale] receipt email failed:', mailErr.message);
         }
       }

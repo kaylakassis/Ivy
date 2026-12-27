@@ -75,7 +75,6 @@ export default async function handler(req, res) {
         COUNT(*) FILTER (WHERE archived_at IS NULL)                         AS count_all
       FROM inv
     `); } catch (e) {
-      // eslint-disable-next-line no-console
       console.error('[finance GET] summary query failed (returning zeros):', e.message);
       rows = [];
     }

@@ -23,7 +23,7 @@ export default [
     },
     rules: {
       ...js.configs.recommended.rules,
-      'no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      'no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true }],
       'no-empty': ['warn', { allowEmptyCatch: true }],
       // Input sanitizers match control and zero-width characters on purpose.
       'no-control-regex': 'off',
@@ -54,7 +54,7 @@ export default [
       // Apostrophes/quotes in JSX text are fine - purely stylistic.
       'react/no-unescaped-entities': 'off',
       // Surface, don't block, on dead vars and intentional empty catches.
-      'no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      'no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true }],
       'no-empty': ['warn', { allowEmptyCatch: true }],
     },
   },

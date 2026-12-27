@@ -285,7 +285,6 @@ function useIvyState({ enabled = true } = {}) {
     for (const id of ids) {
       if (!id) continue;
       try {
-        // eslint-disable-next-line no-await-in-loop
         const r = method === 'approve'
           ? await api.post('/ivy/approve', { id })
           : await api.del('/ivy/approve', { id });

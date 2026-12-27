@@ -88,7 +88,6 @@ export async function completeProcessed(provider, eventId) {
   } catch (err) {
     // Not stamped: a later delivery of this event would run again after
     // the takeover window, which the handlers' own guards make safe.
-    // eslint-disable-next-line no-console
     console.error(`[webhookDedup] ${provider}/${eventId} completion stamp failed:`, err.message);
   }
 }
@@ -108,7 +107,6 @@ export async function releaseProcessed(provider, eventId) {
        WHERE provider = ${provider} AND event_id = ${eventId}
     `;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error(`[webhookDedup] ${provider}/${eventId} release failed:`, err.message);
   }
 }
@@ -140,7 +138,6 @@ export async function markProcessed(provider, eventId, workspaceId = null) {
     // Dedup failure should not stop a real webhook from being
     // processed (worst case: we re-process; the existing app-level
     // idempotency guards still apply). Log + assume first-time.
-    // eslint-disable-next-line no-console
     console.error(`[webhookDedup] ${provider}/${eventId} insert failed:`, err.message);
     return true;
   }
@@ -160,7 +157,6 @@ export async function markProcessed(provider, eventId, workspaceId = null) {
     // claim so the provider retries into a clean slate.
     done = cur.rows.length > 0 && cur.rows[0].completed_at !== null;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error(`[webhookDedup] ${provider}/${eventId} state read failed:`, err.message);
   }
   if (!done) throw new EventInFlightError(provider, eventId);

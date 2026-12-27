@@ -67,10 +67,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // email) land a beat after the response - poll briefly.
 async function waitFor(fn, { tries = 40, every = 100 } = {}) {
   for (let i = 0; i < tries; i++) {
-    // eslint-disable-next-line no-await-in-loop
     const v = await fn();
     if (v) return v;
-    // eslint-disable-next-line no-await-in-loop
     await sleep(every);
   }
   return fn();

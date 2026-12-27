@@ -4,7 +4,7 @@
 //
 // Lives on its own state hooks (no shared store with the owner Messages
 // because of different endpoints + different unread accounting).
-import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { safeHref } from '../../lib/safeHref.js';
 import { useSearchParams } from 'react-router-dom';
 import { Icons } from '../../components/Icons.jsx';

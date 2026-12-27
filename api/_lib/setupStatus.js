@@ -13,7 +13,6 @@ export async function computeSetupStatus({ userId, workspaceId, emailVerifiedAt 
   // "not done yet" instead of poisoning the whole Promise.all and
   // bricking the dashboard.
   const safe = async (p, fallback) => { try { return await p; } catch (e) {
-    // eslint-disable-next-line no-console
     console.error('[setup-status] sub-query failed:', e.message);
     return fallback;
   } };

@@ -113,13 +113,11 @@ async function run() {
   const A = [], B = [];
   for (let i = 0; i < 12; i++) {
     const id = `sub_fair_a${i}_${S}`;
-    // eslint-disable-next-line no-await-in-loop
     A.push({ sub: id, ws: await mkWorkspace(`bill-a${i}`, { subId: id }) });
     if (i !== 3) SUBS.set(id, sub(id, i === 7 ? 'canceled' : 'active'));   // a3: Stripe does not know it
   }
   for (let i = 0; i < 3; i++) {
     const id = `sub_fair_b${i}_${S}`;
-    // eslint-disable-next-line no-await-in-loop
     B.push({ sub: id, ws: await mkWorkspace(`bill-b${i}`, { subId: id }) });
     SUBS.set(id, sub(id, 'active'));
   }
@@ -157,9 +155,7 @@ async function run() {
   const A2 = [], B2 = [];
   for (let i = 0; i < 15; i++) {
     const acct = `acct_fair_${i}_${S}`;
-    // eslint-disable-next-line no-await-in-loop
     const ws = await mkWorkspace(`mem-${i}`);
-    // eslint-disable-next-line no-await-in-loop
     await sql`INSERT INTO finance_settings (workspace_id, stripe_connect_user_id) VALUES (${ws}, ${acct})
               ON CONFLICT (workspace_id) DO UPDATE SET stripe_connect_user_id = EXCLUDED.stripe_connect_user_id`;
     (i < 12 ? A2 : B2).push({ acct, ws });
@@ -192,9 +188,7 @@ async function run() {
   console.log('\n[3] ivy-agent: nightly suggestions');
   const A3 = [], B3 = [];
   for (let i = 0; i < 15; i++) {
-    // eslint-disable-next-line no-await-in-loop
     const ws = await mkWorkspace(`agent-${i}`);
-    // eslint-disable-next-line no-await-in-loop
     await sql`INSERT INTO invoices (workspace_id, number, status, total, due_date) VALUES (${ws}, ${`F-${i}-${S}`}, 'overdue', 120, CURRENT_DATE - 9)`;
     (i < 12 ? A3 : B3).push(ws);
   }
@@ -214,7 +208,6 @@ async function run() {
   assert(got.length === n1 + n2 && r.body.created === n2, `the next run reaches ${n2} more, not the same ones again (${got.length} with a suggestion after two runs)`);
   let runs = 2;
   while ((await suggested(mine3)).length < mine3.length && runs < 10) {
-    // eslint-disable-next-line no-await-in-loop
     await runJob(agentHandler, { file: 'cron/ivy-agent.js' });
     runs += 1;
   }

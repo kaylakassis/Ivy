@@ -197,7 +197,7 @@ function BugsTab() {
       setReports(r.reports || []);
     } catch (e) { setErr(e.message); }
   };
-  useEffect(() => { reload(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [status]);
+  useEffect(() => { reload(); }, [status]);
 
   const triage = async (patch) => {
     if (!active) return;
@@ -3379,7 +3379,7 @@ function WaitlistTab() {
       setErr(e.message || 'Load failed');
     }
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [page, status]);
+  useEffect(() => { load(); }, [page, status]);
 
   const announce = async (dryRun) => {
     setAnnounceBusy(true); setAnnounceMsg(null); setErr(null);

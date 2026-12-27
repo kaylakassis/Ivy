@@ -67,7 +67,6 @@ export async function setLocale(code) {
     } catch {
       // Unknown / missing locale: stay on current. Caller can
       // surface this as a UI hint if they want.
-      // eslint-disable-next-line no-console
       console.warn(`[i18n] locale '${code}' not available; staying on '${currentLocale}'`);
       return;
     }

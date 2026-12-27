@@ -49,7 +49,7 @@ export default function StaffDrawer({ onClose, onChanged }) {
       setErr(e.message || 'Could not load staff');
     }
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [showInactive]);
+  useEffect(() => { load(); }, [showInactive]);
 
   const seatsLeft = seats ? Math.max(0, seats.seats - seats.used) : null;
 

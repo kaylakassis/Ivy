@@ -172,7 +172,6 @@ async function sendSecurityAlert({ userId, kind, ip, userAgent, enabled, method,
       timeoutMs: 6000,
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[securityNotify] send failed:', err.message);
     reportError(err, { extra: { userId } });
   } finally {
@@ -253,7 +252,6 @@ async function newSignInCheck({ userId, ip, userAgent } = {}) {
 
     await sendSecurityAlert({ userId, kind: 'new_signin', ip, userAgent });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[securityNotify/newSignIn] failed:', err.message);
     reportError(err, { extra: { userId } });
   }

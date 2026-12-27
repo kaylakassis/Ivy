@@ -139,7 +139,7 @@ export default function Paywall({ ctx, onRefresh }) {
       try {
         await api.post('/billing/sync', { sessionId });
         await onRefresh();
-      } catch (e) {
+      } catch {
         // Webhook will eventually catch up - start a short poll loop.
         await pollForActive(onRefresh, 6, 1500);
       }

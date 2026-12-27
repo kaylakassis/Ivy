@@ -17,28 +17,23 @@ export function badRequest(res, message = 'Bad request', details) {
   // in the function log so we have something to grep when a regression
   // ships. `req` isn't always passed; we walk the response object's socket
   // for the URL as a fallback.
-  // eslint-disable-next-line no-console
   console.warn('[api] 400:', message, '·', res.req?.method, res.req?.url, details ? JSON.stringify(details).slice(0, 200) : '');
   return res.status(400).json({ error: message, details });
 }
 export function unauthorized(res, message = 'Unauthorized') {
-  // eslint-disable-next-line no-console
   console.warn('[api] 401:', message, '·', res.req?.method, res.req?.url);
   return res.status(401).json({ error: message });
 }
 export function forbidden(res, message = 'Forbidden') {
-  // eslint-disable-next-line no-console
   console.warn('[api] 403:', message, '·', res.req?.method, res.req?.url);
   return res.status(403).json({ error: message });
 }
 export function notFound(res, message = 'Not found') {
-  // eslint-disable-next-line no-console
   console.warn('[api] 404:', message, '·', res.req?.method, res.req?.url);
   return res.status(404).json({ error: message });
 }
 export function methodNotAllowed(res, allowed = []) {
   res.setHeader('Allow', allowed.join(', '));
-  // eslint-disable-next-line no-console
   console.warn('[api] 405:', res.req?.method, res.req?.url, 'allowed:', allowed.join(','));
   return res.status(405).json({ error: 'Method not allowed' });
 }
@@ -48,7 +43,6 @@ export function serviceUnavailable(res, message = 'The service is warming up. Pl
   // is RETRYABLE - distinct from a 500, which signals a real bug. Clients
   // (and the browser) can safely retry after the hint.
   res.setHeader('Retry-After', '3');
-  // eslint-disable-next-line no-console
   console.warn('[api] 503:', message, '·', res.req?.method, res.req?.url);
   return res.status(503).json({ error: message, retryable: true });
 }
@@ -57,13 +51,11 @@ export function serverError(res, err, req) {
   // auth.js ensureWorkspace). Not a bug: answer the plain 403 the gate
   // would have sent, without the error report.
   if (err?.code === 'helper-only') {
-    // eslint-disable-next-line no-console
     console.warn('[api] 403: helper-only ·', res.req?.method, res.req?.url);
     return res.status(403).json({ error: 'helper-only', message: err.message });
   }
   // The same for a client account (accountKind.js).
   if (err?.code === 'client-only') {
-    // eslint-disable-next-line no-console
     console.warn('[api] 403: client-only ·', res.req?.method, res.req?.url);
     return res.status(403).json({ error: 'client-only', message: err.message });
   }
@@ -72,7 +64,6 @@ export function serverError(res, err, req) {
   // gets the matching 4xx and is not reported as a server error.
   const bodyStatus = { payload_too_large: 413, invalid_json: 400, invalid_body: 400, body_aborted: 400, body_timeout: 408 }[err?.code];
   if (bodyStatus) {
-    // eslint-disable-next-line no-console
     console.warn(`[api] ${bodyStatus}: ${err.code} ·`, res.req?.method, res.req?.url);
     return res.status(bodyStatus).json({
       error: bodyStatus === 413 ? 'That request is too large.' : err.message,
@@ -83,7 +74,6 @@ export function serverError(res, err, req) {
   // redact PII first - Postgres errors + stacks can carry query params
   // (emails, phones, tokens) into third-party log aggregators. Sentry's
   // own path redacts separately via monitoring.js.
-  // eslint-disable-next-line no-console
   console.error('[api] server error:', redact(err?.stack || err?.message || String(err)));
   // Best-effort report to Sentry - no-ops if SENTRY_DSN isn't set. We
   // don't await it (Sentry buffers + flushes async) and we don't surface

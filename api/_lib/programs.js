@@ -258,7 +258,6 @@ export async function applyProgramSubscription({ workspaceId, sub }) {
       customerId: typeof sub.customer === 'string' ? sub.customer : sub.customer?.id || null,
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[programs] could not remember the Stripe customer:', err.message);
   }
   const who = (await sql`SELECT name, email FROM clients WHERE id = ${c.id}`).rows[0];

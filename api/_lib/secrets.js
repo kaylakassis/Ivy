@@ -59,7 +59,6 @@ function loadPreviousKey() {
   try {
     cachedPreviousKey = parseKey(raw, 'SECRETS_KEY_PREVIOUS');
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[secrets] SECRETS_KEY_PREVIOUS is malformed:', err.message);
     cachedPreviousKey = null;
   }

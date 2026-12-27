@@ -145,7 +145,6 @@ export async function withIdempotency(req, userId, fn) {
     // Table missing on cold install OR transient DB failure: log
     // and run the handler without caching. Prefer "run twice
     // once" to "fail the request because the cache is down".
-    // eslint-disable-next-line no-console
     console.warn('[idempotency] claim failed; running uncached:', err.message);
     const result = await fn();
     return { ...result, idempotent: false };
@@ -175,7 +174,6 @@ export async function withIdempotency(req, userId, fn) {
       WHERE scope = ${scope} AND key = ${key}
     `;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.warn('[idempotency] store failed:', err.message);
   }
 

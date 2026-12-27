@@ -46,7 +46,6 @@ export async function attachIntakeForms({ workspaceId, bookingId }) {
 
     for (const t of templates) {
       try {
-        // eslint-disable-next-line no-await-in-loop
         await cloneAndSend({
           workspaceId,
           template: t,
@@ -57,12 +56,10 @@ export async function attachIntakeForms({ workspaceId, bookingId }) {
           serviceName:       b.service_name || null,
         });
       } catch (err) {
-        // eslint-disable-next-line no-console
         console.error(`[intake] template ${t.id} failed:`, err.message);
       }
     }
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[intake] attach failed for booking', bookingId, err.message);
   }
 }

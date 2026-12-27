@@ -26,7 +26,6 @@ async function loadAllClients() {
   const out = [];
   let offset = 0;
   for (let i = 0; i < PAGE_LIMIT; i++) {
-    // eslint-disable-next-line no-await-in-loop
     const r = await api.get(offset ? `/clients?offset=${offset}` : '/clients');
     out.push(...(r.clients || []));
     if (!r.hasMore || r.nextOffset == null) break;

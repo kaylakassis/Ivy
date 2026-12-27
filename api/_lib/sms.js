@@ -98,7 +98,6 @@ async function noteTextSent(workspaceId, to) {
       ON CONFLICT (workspace_id, phone_last10) DO UPDATE SET last_sent_at = NOW()
     `;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[sms] could not note the sent text:', err.message);
   }
 }
@@ -194,7 +193,6 @@ export async function sendClientSms({ phone, consentAt, body, workspaceId, respe
   if (workspaceId) {
     const q = await tryConsumeQuota(workspaceId, 'sms', DEFAULT_SMS_CAP_PER_DAY);
     if (!q.ok) {
-      // eslint-disable-next-line no-console
       console.warn(`[sms] workspace ${workspaceId} hit daily cap (${q.count}/${q.cap})`);
       return { ok: false, reason: 'workspace-quota-exceeded' };
     }

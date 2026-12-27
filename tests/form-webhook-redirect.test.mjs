@@ -95,9 +95,7 @@ async function run() {
   for (const status of [301, 302, 303, 307, 308]) {
     calls.length = 0;
     answer = () => new Response(null, { status, headers: { Location: 'http://169.254.169.254/latest/meta-data/' } });
-    // eslint-disable-next-line no-await-in-loop
     res = await submit(handle, 'contact');
-    // eslint-disable-next-line no-await-in-loop
     row = await last();
     assert(res.statusCode === 200 && calls.length === 1 && row.delivered === false && /redirect/i.test(row.delivery_err || ''),
       `${status}: one request, nothing followed, recorded as not delivered (${row.delivery_err})`);

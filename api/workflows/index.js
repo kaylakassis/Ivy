@@ -55,7 +55,6 @@ export default async function handler(req, res) {
           ...(noticed ? { noticed } : {}),
         });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[workflows GET] failed (returning empty):', e.message);
         return ok(res, { workflows: [] });
       }

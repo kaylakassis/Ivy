@@ -546,7 +546,6 @@ export async function expireBookingRequests({ limit = 200 } = {}) {
      LIMIT ${Math.max(1, Math.min(1000, limit))}`;
   let n = 0;
   for (const r of rows) {
-    // eslint-disable-next-line no-await-in-loop
     const out = await declineBookingRequest({ workspaceId: r.workspace_id, bookingId: r.id, reason: 'expired' })
       .catch((e) => { console.error('[booking request] expire failed:', e.message); return null; });
     if (out?.ok) n += 1;

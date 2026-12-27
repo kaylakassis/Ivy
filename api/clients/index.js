@@ -229,7 +229,6 @@ export default async function handler(req, res) {
           nextOffset: hasMore ? offset + limit : null,
         });
       } catch (e) {
-        // eslint-disable-next-line no-console
         console.error('[clients GET] query failed (returning empty list):', e.message);
         return ok(res, { clients: [], hasMore: false, nextOffset: null });
       }
