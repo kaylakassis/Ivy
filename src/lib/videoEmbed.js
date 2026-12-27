@@ -6,6 +6,13 @@
 //
 // Plain JS (no React) so the public renderer, the server HTML renderer
 // and Ivy's website tools all share one rule.
+//
+// The frame addresses are the hosts' privacy modes, so a visitor to a
+// business's website is not handed tracking cookies just for loading the
+// page: YouTube's "no cookie" player (nothing is stored until the visitor
+// presses play) and Vimeo's do-not-track setting. Lessons already did this
+// (api/_lib/programCourse.js). An address saved the older way is converted
+// here each time the page is shown, so existing websites change too.
 export const VIDEO_HOSTS_LABEL = 'YouTube, Vimeo or Loom';
 
 const YT_ID = /^[A-Za-z0-9_-]{6,20}$/;
@@ -27,17 +34,17 @@ export function videoEmbedUrl(input) {
   if (host === 'youtube.com' || host === 'youtube-nocookie.com' || host === 'music.youtube.com') {
     let id = u.searchParams.get('v');
     if (!id && parts.length >= 2 && ['shorts', 'live', 'embed', 'v'].includes(parts[0])) id = parts[1];
-    if (id && YT_ID.test(id)) return `https://www.youtube.com/embed/${id}`;
+    if (id && YT_ID.test(id)) return `https://www.youtube-nocookie.com/embed/${id}`;
     return null;
   }
   if (host === 'youtu.be') {
     const id = parts[0];
-    return id && YT_ID.test(id) ? `https://www.youtube.com/embed/${id}` : null;
+    return id && YT_ID.test(id) ? `https://www.youtube-nocookie.com/embed/${id}` : null;
   }
   // Vimeo: vimeo.com/ID, vimeo.com/channels/x/ID, player.vimeo.com/video/ID
   if (host === 'vimeo.com' || host === 'player.vimeo.com') {
     const id = [...parts].reverse().find((p) => NUM.test(p));
-    return id ? `https://player.vimeo.com/video/${id}` : null;
+    return id ? `https://player.vimeo.com/video/${id}?dnt=1` : null;
   }
   // Loom: loom.com/share/ID or loom.com/embed/ID
   if (host === 'loom.com') {
