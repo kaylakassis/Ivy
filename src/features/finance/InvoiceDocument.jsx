@@ -200,8 +200,9 @@ export default function InvoiceDocument({ invoice, business, design, compact: co
           {d.footer && <div style={{ borderTop: `1px solid ${P.rule}`, paddingTop: 12, color: P.muted, textAlign: 'center' }}>{d.footer}</div>}
         </div>
       )}
-      {/* Discreet attribution on every invoice, on screen and in print. */}
-      <div className="invoice-doc-powered" style={{ padding: `0 ${pad}px ${compact ? 14 : 18}px`, textAlign: 'center', fontSize: 10.5, letterSpacing: '0.02em', color: '#9ca3af' }}>
+      {/* Discreet attribution on every invoice, on screen and in print. The
+          muted ink, not a lighter grey: small text needs 4.5:1 on white. */}
+      <div className="invoice-doc-powered" style={{ padding: `0 ${pad}px ${compact ? 14 : 18}px`, textAlign: 'center', fontSize: 10.5, letterSpacing: '0.02em', color: P.muted }}>
         <a href="https://www.joinivy.ai" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>
           Powered by Ivy: For Solo Businesses
         </a>

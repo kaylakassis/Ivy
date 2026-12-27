@@ -12,6 +12,8 @@
 // /api/* is stubbed in both modes: the two endpoints the public pages call
 // on load answer the way production does for a logged-out visitor, and
 // every other API path is a 404. Nothing here talks to a database.
+// The browser tests pass `api` to have /api/* answered by the real handlers
+// instead (tests/_lib/local-app.mjs).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -125,7 +127,7 @@ function matcherRegex(m) {
   return new RegExp(`^${re}$`);
 }
 
-export async function startDistServer({ dist, mode = 'spa', vercelConfig = null, middleware = null, host = 'www.joinivy.ai' }) {
+export async function startDistServer({ dist, mode = 'spa', vercelConfig = null, middleware = null, host = 'www.joinivy.ai', api = null }) {
   const DIST = path.resolve(dist);
   const rewrites = vercelConfig?.rewrites || [];
   const matchers = middleware?.config?.matcher
@@ -136,7 +138,9 @@ export async function startDistServer({ dist, mode = 'spa', vercelConfig = null,
     let pathname = url.pathname;
     const reqHost = mode === 'vercel' ? host : (req.headers.host || 'localhost');
 
-    if (pathname.startsWith('/api/')) return apiStub(pathname, res);
+    // `api` (the browser tests) answers /api/* with the real handlers;
+    // without it the two stubbed endpoints are all there is.
+    if (pathname.startsWith('/api/')) return api ? api(req, res, url) : apiStub(pathname, res);
 
     if (mode === 'spa') {
       const f = fileFor(DIST, pathname) || path.join(DIST, 'index.html');
@@ -166,7 +170,7 @@ export async function startDistServer({ dist, mode = 'spa', vercelConfig = null,
         const dest = matchRewrite(rule, current, reqHost);
         if (!dest) continue;
         const destPath = new URL(dest, 'http://x').pathname;
-        if (destPath.startsWith('/api/')) return apiStub(destPath, res);
+        if (destPath.startsWith('/api/')) return api ? api(req, res, new URL(`${destPath}${url.search}`, 'http://x')) : apiStub(destPath, res);
         const f = fileFor(DIST, destPath);
         if (f) { file = f; break; }
         current = destPath; // check:true - keep matching with the rewritten path

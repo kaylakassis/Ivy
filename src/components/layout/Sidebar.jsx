@@ -160,7 +160,7 @@ export default function Sidebar({ variant = 'full' }) {
         {main.map((item) => <FullLink key={item.id} item={item}/>)}
         {more.length > 0 && (
           <button type="button" className="nav-item" onClick={toggleMore} aria-expanded={moreOpen} data-nav-more
-            style={{ width: '100%', textAlign: 'left', color: 'var(--muted)' }}>
+            style={{ width: '100%', textAlign: 'left' }}>
             <Icons.More size={17} sw={1.5}/>
             <span>More</span>
             <Icons.ArrowDown size={13} sw={1.8} style={{ marginLeft: 'auto', transform: moreOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}/>
