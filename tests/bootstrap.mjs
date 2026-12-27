@@ -32,3 +32,11 @@ process.env.SIGNUP_HUMAN_CHECK ||= 'off';
 // mailDomain.js): test addresses are @example.com, which cannot.
 // tests/new-signups.test.mjs exercises it with a stand-in for the lookup.
 process.env.SIGNUP_MAIL_CHECK ||= 'off';
+// The site-wide "many failed sign-ins, tighten the limits" switch
+// (api/_lib/signinPressure.js). Suites fail sign-ins on purpose and share
+// one database, so it is off except in tests/signin-pressure.test.mjs.
+process.env.SIGNIN_PRESSURE ||= 'off';
+// No file store to list in tests, so the storage allowance never reads it
+// here (api/_lib/storageAllowance.js); it uses whatever figure a test put
+// in workspace_storage. A test that passes its own listing still reads.
+process.env.STORAGE_MEASURE ||= 'off';

@@ -27,6 +27,7 @@ import { badRequest, created, methodNotAllowed, ok, serverError } from '../_lib/
 import { isWorkspaceActive } from '../_lib/clientPortal.js';
 import { claimSignupPerks } from '../_lib/signupPerks.js';
 import { missingCountSql } from '../_lib/onboardingAnswers.js';
+import { allowanceGbFor } from '../_lib/storageAllowance.js';
 
 const PAGE_SIZE = 50;
 
@@ -124,6 +125,10 @@ async function listUsers(req, res) {
       w.comp_until,
       w.data_deletion_at,
       w.data_purged_at,
+      w.storage_allowance_gb, wst.measured_at AS storage_measured_at,
+      -- Nothing read yet: NULL. A read in progress counts if it is higher.
+      CASE WHEN wst.measured_at IS NULL AND wst.scan_cursor IS NULL THEN NULL ELSE GREATEST(wst.bytes, wst.scan_bytes) END AS storage_bytes,
+      CASE WHEN wst.measured_at IS NULL AND wst.scan_cursor IS NULL THEN NULL ELSE GREATEST(wst.files, wst.scan_files) END AS storage_files,
       COALESCE(w.workspace_count, 0)::int AS workspace_count,
       EXISTS (SELECT 1 FROM clients c WHERE c.user_id = u.id) AS is_client,
       EXISTS (SELECT 1 FROM staff_members sm WHERE sm.user_id = u.id) AS is_helper,
@@ -147,6 +152,7 @@ async function listUsers(req, res) {
     ) w ON TRUE
     LEFT JOIN affiliates af ON af.user_id = u.id
     LEFT JOIN workspace_revenue wr ON wr.workspace_id = w.id
+    LEFT JOIN workspace_storage wst ON wst.workspace_id = w.id
     LEFT JOIN workspace_profile wp ON wp.workspace_id = w.id
     ${whereSql}
     ORDER BY ${sortSql}
@@ -184,6 +190,15 @@ async function listUsers(req, res) {
       // 7-day retention after a paid subscription ends (data-retention cron).
       dataDeletionAt: (!isWorkspaceActive(row) && row.data_deletion_at) ? row.data_deletion_at : null,
       dataPurgedAt: row.data_purged_at || null,
+      // File storage (api/_lib/storageAllowance.js). usedBytes is null
+      // until the business's first upload after this shipped.
+      storage: {
+        usedBytes: row.storage_bytes == null ? null : Number(row.storage_bytes),
+        files: row.storage_files == null ? null : Number(row.storage_files),
+        measuredAt: row.storage_measured_at || null,
+        allowanceGb: allowanceGbFor(row.storage_allowance_gb),
+        custom: row.storage_allowance_gb != null,
+      },
     } : null,
     isClient: !!row.is_client,
     // Helper at someone else's business (api/_lib/helpers.js).

@@ -425,6 +425,24 @@ CREATE TABLE IF NOT EXISTS cooldowns (
   until TIMESTAMPTZ NOT NULL
 );
 
+-- How much file storage each business is using, as read from the file
+-- store itself (api/_lib/storageAllowance.js). A cache, not a ledger: it is
+-- read again when stale, so it cannot drift. bytes/files/measured_at are
+-- the last read that reached the end of the folder (measured_at NULL: none
+-- yet). scan_* is a read in progress on a folder too big for one go: where
+-- it got to and what it has counted so far.
+CREATE TABLE IF NOT EXISTS workspace_storage (
+  workspace_id UUID PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+  bytes BIGINT NOT NULL DEFAULT 0,
+  files INTEGER NOT NULL DEFAULT 0,
+  measured_at TIMESTAMPTZ,
+  scan_cursor TEXT,
+  scan_bytes BIGINT NOT NULL DEFAULT 0,
+  scan_files INTEGER NOT NULL DEFAULT 0
+);
+-- The operator's own figure for one business, in GB. NULL = the default.
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS storage_allowance_gb INTEGER;
+
 -- Cached rollups for /api/admin/analytics. Without this, the admin
 -- dashboard fires 23 parallel COUNT(*) queries on every pageview —
 -- several of them full-table scans (users, workspaces, invoices, etc.).

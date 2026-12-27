@@ -114,7 +114,10 @@ async function run() {
 
     console.log('\n[3] the routes that were already at or under five per 15 minutes');
     const login = src('api/auth/login.js');
-    assert(/LOCK_MAX_FAILURES = 5\b/.test(login) && /LOCK_WINDOW_SECONDS = 60 \* 60\b/.test(login), 'sign-in: five wrong passwords lock that email from that network address for an hour');
+    // The count that locks moved to api/_lib/signinPressure.js, which can
+    // tighten it during an attack; five is still the everyday figure.
+    const { NORMAL_LIMITS } = await import('../api/_lib/signinPressure.js');
+    assert(NORMAL_LIMITS.pairMax === 5 && /pairHold\.count > limits\.pairMax/.test(login) && /LOCK_WINDOW_SECONDS = 60 \* 60\b/.test(login), 'sign-in: five wrong passwords lock that email from that network address for an hour');
     const forgot = src('api/auth/forgot-password.js');
     assert(/forgot:ip:\$\{ip\}`,\s+max: 5, windowSeconds: 60 \* 60/.test(forgot) && /forgot:email:\$\{emailKey\}`, max: 3, windowSeconds: 60 \* 60/.test(forgot), 'asking for a reset link: three an hour per email, five an hour per network address');
     const resend = src('api/auth/resend-verification.js');

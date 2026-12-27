@@ -21,12 +21,16 @@ import { handleUpload } from '@vercel/blob/client';
 import { assertUploadPathname, UploadScopeError } from '../_lib/blobScope.js';
 import { requireUser } from '../_lib/auth.js';
 import { uploadsLimited } from '../_lib/uploadPace.js';
+import { storageFull } from '../_lib/storageAllowance.js';
 import { ensureActiveWorkspace } from '../_lib/workspaceGate.js';
 import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { badRequest, methodNotAllowed, ok, serverError } from '../_lib/json.js';
 
-const ALLOWED = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
+// No SVG: it can carry script, which runs when the stored file is opened at
+// its own address. The app draws an SVG to a PNG in the owner's browser
+// before it uploads (src/lib/logoFile.js).
+const ALLOWED = ['image/png', 'image/jpeg', 'image/webp'];
 // 10 MB. Comfortable for high-res PNG/JPG straight from a phone camera
 // (the most common upload path) without inviting truly outsized assets
 // that would bloat every email render + slow the booking-site load.
@@ -63,6 +67,8 @@ export default async function handler(req, res) {
     if (!workspaceId) return;
     // Counted once per file (api/_lib/uploadPace.js).
     if (await uploadsLimited(req, res, user)) return;
+    // The business's total stored files (api/_lib/storageAllowance.js).
+    if (await storageFull(req, res, workspaceId)) return;
 
     const result = await handleUpload({
       body,

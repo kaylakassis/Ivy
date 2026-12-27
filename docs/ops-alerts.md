@@ -38,6 +38,13 @@ active.
 | `change_limit` | An account was refused for changing things faster than a person can (`api.write_limit`; more than 240 changes a minute or 3,000 an hour) | 1 or more accounts |
 | `check_error:<group>` | One of the checks above could not run | The error message |
 
+Sign-in protects itself before `signin_failures` reaches you. When there have been 40
+failed sign-ins across the whole site in ten minutes, the limits tighten for everyone
+until the rate falls back: three wrong tries per email and address instead of five, six
+per address instead of twenty, and every wrong try is answered 1.5 seconds late. The
+right password always signs in. Addresses are counted per network: an IPv6 customer's
+whole /64 counts as one. See `api/_lib/signinPressure.js`.
+
 The webhook rows are written from the catch blocks of `/api/webhooks/*`,
 `/api/webhooks/billing` and `/api/billing/revenuecat-webhook` through
 `api/_lib/webhookFailures.js`. Writing a row never changes what the webhook returns to

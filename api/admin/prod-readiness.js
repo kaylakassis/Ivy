@@ -502,6 +502,22 @@ export default async function handler(req, res) {
         ? `answered in ${ai.ms}ms`
         : `Ivy is answering with canned replies because ${ai.error}.`));
 
+    // Logos can no longer be uploaded as SVG (an SVG can carry script that
+    // runs when the stored file is opened at its own address). Ones stored
+    // before that are still there.
+    try {
+      const svg = await sql`
+        SELECT COUNT(*)::int AS n FROM calendar_settings
+         WHERE brand_logo_url ~* '\.svgz?($|[?#])'`;
+      const n = svg.rows[0].n;
+      checks.push(check('svg_logos', 'SVG logos from before the change', n === 0 ? 'ok' : 'warn',
+        n === 0
+          ? 'none stored'
+          : `${n} business${n === 1 ? ' has' : 'es have'} a logo stored as an SVG. They show normally. To clear this, ask the owner to upload the logo again (it is saved as a PNG now), or replace it yourself with "View as".`));
+    } catch (e) {
+      checks.push(check('svg_logos', 'SVG logos from before the change', 'warn', `could not check: ${e.message}`));
+    }
+
     const blockers = checks.filter((c) => c.level === 'fail').length;
     const warnings = checks.filter((c) => c.level === 'warn').length;
     return ok(res, {
