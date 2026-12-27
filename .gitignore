@@ -47,3 +47,8 @@ prerender-snapshots
 # Load test result files
 scripts/loadtest/*.json
 scripts/loadtest/*.log
+
+# Database backups (scripts/backup-dump.mjs). They hold customer data.
+backups/
+*.dump
+*.dump.manifest.json
