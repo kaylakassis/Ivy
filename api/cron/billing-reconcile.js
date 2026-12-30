@@ -29,7 +29,7 @@
 // the lowest every time: once there were more businesses than one run
 // could cover, the same first ones were checked daily and the rest never.
 import { sql } from '../_lib/db.js';
-import { fetchSubscription, platformStripeSecret } from '../_lib/stripe.js';
+import { fetchSubscription, platformStripeSecret, subscriptionPeriodEnd } from '../_lib/stripe.js';
 import { mapStripeStatus } from '../_lib/billing.js';
 import { flagOtherLiveSubscriptions } from '../_lib/billingGuard.js';
 import { invalidateOwnerWorkspaceByWorkspaceId } from '../_lib/clientPortal.js';
@@ -46,7 +46,8 @@ const BUDGET_MS = 250_000; // under the api/cron/** 300s function cap
 // Stripe subscription object. Returns 'applied' | 'unchanged'.
 export async function applyWorkspaceSubState({ workspaceId, sub }) {
   const status = mapStripeStatus(sub.status);
-  const periodEnd = sub.current_period_end ? new Date(sub.current_period_end * 1000) : null;
+  const periodEndSec = subscriptionPeriodEnd(sub);
+  const periodEnd = periodEndSec ? new Date(periodEndSec * 1000) : null;
   const isTrialing = status === 'trialing';
   const trialEnd = sub.trial_end ? new Date(sub.trial_end * 1000) : periodEnd;
   const isActive = status === 'active';

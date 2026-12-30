@@ -1,7 +1,7 @@
 // Helpers for membership tier templates + per-client subscription state.
 import { sql } from './db.js';
 import { resolveMergedClientId, findClientByEmail } from './clientResolve.js';
-import { fetchStripeCustomer } from './stripe.js';
+import { fetchStripeCustomer, subscriptionPeriodEnd } from './stripe.js';
 import { notifyClientSubscriptionPastDue } from './clientSubscriptionNotify.js';
 
 export const VALID_INTERVAL = new Set(['week', 'month', 'quarter', 'year']);
@@ -150,9 +150,9 @@ export async function applySubscriptionState({ workspaceId, sub, stripeContext }
 
   const status = mapSubStatus(sub.status);
   const cancelAtPeriodEnd = !!sub.cancel_at_period_end;
-  // Stripe moved the billing period off the subscription and onto its
-  // item in the 2025 API versions; read whichever this account sends.
-  const cpeSec = Number(sub.current_period_end) || Number(sub.items?.data?.[0]?.current_period_end) || null;
+  // On the subscription or on its item, whichever this Stripe account's
+  // API version sends (subscriptionPeriodEnd in stripe.js).
+  const cpeSec = subscriptionPeriodEnd(sub);
   const cpeMs = cpeSec ? cpeSec * 1000 : null;
   const cpeIso = cpeMs ? new Date(cpeMs).toISOString() : null;
   const cancelledAt = (status === 'cancelled') ? new Date().toISOString() : null;

@@ -3,6 +3,7 @@ import { sql } from './db.js';
 import { withResolvedClientId, resolveMergedClientId, rememberStripeCustomerIfNone } from './clientResolve.js';
 import { myClientIds, ids } from './clientPortal.js';
 import { mapSubStatus } from './memberships.js';
+import { subscriptionPeriodEnd } from './stripe.js';
 import { notifyClientSubscriptionPastDue } from './clientSubscriptionNotify.js';
 import { notifyPurchaseRefunded, clientContact } from './purchaseRefundNotify.js';
 import { notifyOwnerSafe } from './push.js';
@@ -230,7 +231,9 @@ export async function applyProgramSubscription({ workspaceId, sub }) {
   // unpaid arrives as canceled or incomplete_expired and closes access.
   const mapped = mapSubStatus(sub.status);
   const status = mapped === 'incomplete' ? 'cancelled' : mapped;
-  const cpe = sub.current_period_end ? new Date(sub.current_period_end * 1000).toISOString() : null;
+  // On the subscription or its item, by Stripe API version (stripe.js).
+  const cpeSec = subscriptionPeriodEnd(sub);
+  const cpe = cpeSec ? new Date(cpeSec * 1000).toISOString() : null;
   const trialing = sub.status === 'trialing';
   const trialEndsAt = trialing && sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null;
   // Only a cohort of THIS program, and a coupon of this business, are honoured.

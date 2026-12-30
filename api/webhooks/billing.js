@@ -14,7 +14,7 @@
 // bytes; any re-encoding breaks verification.
 import { sql } from '../_lib/db.js';
 import { readRawBody } from '../_lib/body.js';
-import { verifyWebhookSignature, fetchSubscription, platformStripeSecret, billingWebhookSecret } from '../_lib/stripe.js';
+import { verifyWebhookSignature, fetchSubscription, platformStripeSecret, billingWebhookSecret, subscriptionPeriodEnd, invoiceSubscriptionId } from '../_lib/stripe.js';
 import { mapStripeStatus } from '../_lib/billing.js';
 import { attributePayment, monthlyValueCents } from '../_lib/affiliateAttribution.js';
 import { markReferralConverted, grantPendingReferralCredits } from '../_lib/referrals.js';
@@ -126,9 +126,8 @@ async function onCheckoutCompleted(session, secretKey) {
   }
 
   const status = sub ? mapStripeStatus(sub.status) : 'active';
-  const periodEnd = sub?.current_period_end
-    ? new Date(sub.current_period_end * 1000)
-    : null;
+  const periodEndSec = subscriptionPeriodEnd(sub);
+  const periodEnd = periodEndSec ? new Date(periodEndSec * 1000) : null;
   // A card-backed trial checkout lands as 'trialing' — that's a TRIAL START,
   // not a conversion. Stamp trial_started_at/trial_ends_at and hold
   // converted_at until the trial actually charges (handled in
@@ -209,9 +208,8 @@ async function onSubscriptionChanged(sub, eventType, secretKey) {
   if (eventType === 'customer.subscription.deleted' || status === 'cancelled') {
     await closeConflictsForSubscription(sub.id);
   }
-  const periodEnd = sub.current_period_end
-    ? new Date(sub.current_period_end * 1000)
-    : null;
+  const periodEndSec = subscriptionPeriodEnd(sub);
+  const periodEnd = periodEndSec ? new Date(periodEndSec * 1000) : null;
   // Card-backed trial: when Stripe reports the sub as trialing, mirror its
   // trial_end into trial_ends_at so isWorkspaceActive (trialing branch) keeps
   // the workspace unlocked, and stamp trial_started_at once for the funnel.
@@ -302,7 +300,8 @@ async function onSubscriptionChanged(sub, eventType, secretKey) {
 // Stripe fires `invoice.upcoming` ~3 days before the renewal lands.
 // Use it for a heads-up email rather than maintaining a separate cron.
 async function onInvoiceUpcoming(invoice) {
-  const subId = invoice.subscription;
+  // Under invoice.parent on newer Stripe API versions (stripe.js).
+  const subId = invoiceSubscriptionId(invoice);
   if (!subId) return;
   const { rows } = await sql`
     SELECT id FROM workspaces WHERE stripe_subscription_id = ${subId} LIMIT 1
@@ -325,7 +324,8 @@ async function onInvoiceUpcoming(invoice) {
 // us to past_due so the UI can warn - Stripe's smart retry handles the
 // actual recovery without us needing to do anything.
 async function onInvoiceEvent(invoice, type, secretKey) {
-  const subId = invoice.subscription;
+  // Under invoice.parent on newer Stripe API versions (stripe.js).
+  const subId = invoiceSubscriptionId(invoice);
   if (!subId) return;
   const sub = await fetchSubscription({ secretKey, subscriptionId: subId });
   const status = type === 'invoice.payment_failed' ? 'past_due' : mapStripeStatus(sub.status);
@@ -334,9 +334,8 @@ async function onInvoiceEvent(invoice, type, secretKey) {
   // counts as a first payment: it stamps converted_at, converts a referral
   // (rewarding the referrer) and attributes affiliate revenue.
   const realPayment = Number(invoice.amount_paid || 0) > 0;
-  const periodEnd = sub.current_period_end
-    ? new Date(sub.current_period_end * 1000)
-    : null;
+  const periodEndSec = subscriptionPeriodEnd(sub);
+  const periodEnd = periodEndSec ? new Date(periodEndSec * 1000) : null;
 
   // Dunning bookkeeping. On payment_failed: stamp past_due_since on
   // the FIRST failure (subsequent failures during the same outage
