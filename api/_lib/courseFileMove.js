@@ -54,7 +54,10 @@ export function newCoursePathname(url, workspaceId) {
 export async function rehomeCourseFiles({ apply = false, workspaceId = null, copyFile, log = () => {} } = {}) {
   if (apply && typeof copyFile !== 'function') throw new Error('copyFile is required with apply');
   const total = { lessons: 0, lessonsToMove: 0, files: 0, alreadyMoved: 0, foreign: 0, copied: 0, lessonsMoved: 0, changedMeanwhile: 0, failed: 0 };
-  const copies = new Map(); // old address -> new address (a file used by two lessons is copied once)
+  // business + old address -> new address. A file two lessons of one
+  // business share is copied once; the same address in two businesses
+  // (possible for PDFs from before folders) gets a copy in each one's folder.
+  const copies = new Map();
   let cursor = null;
   for (;;) {
     const { rows } = await sql.query(
@@ -86,11 +89,11 @@ export async function rehomeCourseFiles({ apply = false, workspaceId = null, cop
       if (!apply) { log(`  lesson ${row.id}: ${todo.length} file(s) to move`); continue; }
       try {
         for (const url of todo) {
-          if (copies.has(url)) continue;
-          copies.set(url, await copyFile(url, newCoursePathname(url, wid)));
+          if (copies.has(`${wid} ${url}`)) continue;
+          copies.set(`${wid} ${url}`, await copyFile(url, newCoursePathname(url, wid)));
           total.copied++;
         }
-        const swap = (u) => copies.get(u) || u;
+        const swap = (u) => copies.get(`${wid} ${u}`) || u;
         const swapList = (list) => (Array.isArray(list) ? list.map((f) => (f?.url ? { ...f, url: swap(f.url) } : f)) : []);
         // Only if the lesson still holds exactly what was read: an edit
         // made in the meantime wins and the lesson is done on the next run.

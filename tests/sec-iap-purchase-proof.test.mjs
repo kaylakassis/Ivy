@@ -205,8 +205,18 @@ try {
   s = await row(X.wid);
   open = await cases(X.wid);
   assert(s.source === 'stripe' && s.status === 'active' && s.cancelling === false && open.length === 1 && open[0].kept_ref === `sub_${TAG}_x`, `the same for a business with no secret id: web plan untouched, case raised (${s.source}, ${open.length})`);
+  // Renewal turned off on that purchase, with time left on it. This reads
+  // as "still active", and applying it used to move the business to Apple
+  // all the same, so that the lapse then closed it.
+  r = await send('CANCELLATION', X.wid, { original_transaction_id: txn('x-stranger'), expiration_at_ms: Date.now() + 5 * DAY });
+  s = await row(X.wid);
+  assert(r.body?.ignored === 'unproven purchase' && s.source === 'stripe' && s.status === 'active' && s.cancelling === false && s.txn === null,
+    `turning renewal off on it changes nothing either (${JSON.stringify(r.body)}, ${s.source}, cancelling ${s.cancelling})`);
+  r = await send('BILLING_ISSUE', X.wid, { original_transaction_id: txn('x-stranger') });
+  assert((await row(X.wid)).status === 'active' && (await row(X.wid)).source === 'stripe', 'nor does a failed payment on it');
   r = await send('EXPIRATION', X.wid, { original_transaction_id: txn('x-stranger'), expiration_at_ms: Date.now() - 1000 });
-  assert((await row(X.wid)).status === 'active', 'and its lapse does not end the web plan');
+  s = await row(X.wid);
+  assert(s.status === 'active' && s.source === 'stripe' && (await cases(X.wid)).length === 1, 'and its lapse does not end the web plan');
 
   console.log('\n[7] the old way switched off for everyone');
   process.env.IAP_LEGACY_IDS = 'off';
@@ -227,8 +237,13 @@ try {
 
   console.log('\n[8] what people are told');
   const alerts = await checkBillingIntegrity();
-  const alert = alerts.find((a) => a.key === 'billing_conflicts');
-  assert(!!alert && /cannot prove who bought it/.test(alert.detail) && /was not applied/.test(alert.detail), 'the operator alert says what happened in plain words');
+  const alert = alerts.find((a) => a.key === 'apple_unproven');
+  assert(!!alert && /cannot prove who bought it/.test(alert.detail) && /was not applied/.test(alert.detail) && /RevenueCat/.test(alert.where), 'the operator alert says what happened in plain words, and where to look');
+  const mineInDouble = (alerts.find((a) => a.key === 'billing_conflicts')?.detail || '').includes(TAG);
+  assert(!mineInDouble, 'it is its own alert, not mixed into the double-billing one');
+  await sql`UPDATE billing_conflicts SET created_at = NOW() - INTERVAL '4 days' WHERE kind = 'apple_unproven' AND extra_ref LIKE ${'apple:' + TAG + '%'}`;
+  const later = (await checkBillingIntegrity()).find((a) => a.key === 'apple_unproven');
+  assert(!later || !later.detail.includes(TAG), 'and it leaves the email by itself after three days (nothing else closes it)');
   assert(!!identity && !/[\u2013\u2014]/.test(identity.UPDATE_APP_MESSAGE) && !/[\u2013\u2014]/.test(alerts.map((a) => `${a.title} ${a.detail}`).join(' ')), 'no long dashes in either');
 } catch (e) {
   fail++; console.error('CRASH', e);

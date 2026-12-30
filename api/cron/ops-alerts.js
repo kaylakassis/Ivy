@@ -243,16 +243,11 @@ export async function checkBillingIntegrity() {
   const c = await sql`
     SELECT bc.workspace_id, bc.kind, bc.action, bc.kept_ref, bc.extra_ref, bc.detail, w.stripe_customer_id
       FROM billing_conflicts bc LEFT JOIN workspaces w ON w.id = bc.workspace_id
-     WHERE bc.resolved_at IS NULL
+     WHERE bc.resolved_at IS NULL AND bc.kind <> 'apple_unproven'
      ORDER BY bc.created_at ASC
      LIMIT 20`;
   if (c.rows.length > 0) {
     const lines = c.rows.slice(0, 5).map((r) => {
-      // An Apple purchase filed under the business's plain id that was not
-      // applied (api/_lib/iapIdentity.js): nothing was stopped or changed.
-      if (r.kind === 'apple_unproven') {
-        return `Business ${r.workspace_id}: an Apple purchase (${r.extra_ref}) was filed under this business from an app that cannot prove who bought it, and was not applied. ${r.detail || ''}`.trim();
-      }
       const what = r.kind === 'apple_and_stripe' ? 'web plan next to an Apple plan' : 'second web plan';
       return `Business ${r.workspace_id}: ${what}, extra subscription ${r.extra_ref} (kept ${r.kept_ref || 'unknown'}), ${r.action.replace(/_/g, ' ')}. ${r.detail || ''}`.trim();
     });
@@ -262,6 +257,26 @@ export async function checkBillingIntegrity() {
       title: `Possible double billing: ${c.rows.length} owner${c.rows.length === 1 ? '' : 's'} to check`,
       detail: `${lines.join(' ')}${more}`.slice(0, 1200),
       where: 'Stripe dashboard, Customers: search the subscription id, cancel the extra one if it is still running and refund what the owner paid twice',
+    });
+  }
+  // Apple purchases filed under a business's plain id that were not applied
+  // (api/_lib/iapIdentity.js). Nothing was stopped or changed, and nothing
+  // closes these by itself, so each is shown for three days and then drops
+  // out of the email; the row stays as the record.
+  const u = await sql`
+    SELECT workspace_id, extra_ref, detail
+      FROM billing_conflicts
+     WHERE kind = 'apple_unproven' AND resolved_at IS NULL AND created_at > NOW() - INTERVAL '3 days'
+     ORDER BY created_at ASC
+     LIMIT 20`;
+  if (u.rows.length > 0) {
+    const lines = u.rows.slice(0, 5).map((r) => `Business ${r.workspace_id}: an Apple purchase (${r.extra_ref}) was filed under this business from an app that cannot prove who bought it, and was not applied. ${r.detail || ''}`.trim());
+    const more = u.rows.length > 5 ? ` And ${u.rows.length - 5} more.` : '';
+    out.push({
+      key: 'apple_unproven', severity: 'warning',
+      title: `Apple purchase not applied: ${u.rows.length} to check`,
+      detail: `${lines.join(' ')}${more}`.slice(0, 1200),
+      where: 'RevenueCat dashboard, Customers: search the business id to see the purchase and who made it',
     });
   }
   const d = await sql`

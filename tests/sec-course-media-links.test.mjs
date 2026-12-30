@@ -321,6 +321,20 @@ async function run() {
   const n2 = copied.length;
   t = await move.rehomeCourseFiles({ apply: true, workspaceId: A.wid, copyFile });
   assert(copied.length === n2 && t.lessonsToMove === 0 && t.alreadyMoved > 0, `a third run finds nothing to do (${t.alreadyMoved} files already moved)`);
+  // The same old address in two businesses (possible for PDFs uploaded
+  // before folders existed): each gets a copy in its own folder.
+  const legacy = `https://${STORE}/shared-${T}.pdf`;
+  BLOBS.set(legacy, { type: 'application/pdf', bytes: Buffer.from('%PDF-1.7 shared') });
+  const pa = (await sql`INSERT INTO program_items (program_id, workspace_id, type, title, file_url, file_name) VALUES (${P.id}, ${A.wid}, 'pdf', 'Shared A', ${legacy}, 's.pdf') RETURNING id`).rows[0].id;
+  const progB = (await sql`INSERT INTO programs (workspace_id, title, status) VALUES (${B.wid}, 'B course', 'published') RETURNING id`).rows[0].id;
+  const pb = (await sql`INSERT INTO program_items (program_id, workspace_id, type, title, file_url, file_name) VALUES (${progB}, ${B.wid}, 'pdf', 'Shared B', ${legacy}, 's.pdf') RETURNING id`).rows[0].id;
+  t = await move.rehomeCourseFiles({ apply: true, copyFile });
+  const fa = (await sql`SELECT file_url FROM program_items WHERE id = ${pa}`).rows[0].file_url;
+  const fb = (await sql`SELECT file_url FROM program_items WHERE id = ${pb}`).rows[0].file_url;
+  assert(fa.includes(`/ws/${A.wid}/course/`) && fb.includes(`/ws/${B.wid}/course/`) && t.failed === 0, 'an old address two businesses share ends up in each one\'s own folder');
+  r = await open(courseFileUrl(pb, 'file'));
+  assert(r.statusCode === 200 && r.bytes().toString().startsWith('%PDF'), "and the other business's lesson still opens");
+
   // Another business's lessons were not touched by the run for A.
   assert(move.courseFileState(files.theirs, A.wid) === 'foreign' && move.courseFileState('https://evil.example/a.mp4', A.wid) === 'foreign', "another business's file, or another website's, is never moved");
   // The link the member already holds now plays from the new address, and

@@ -338,12 +338,15 @@ async function handler(req, res) {
     // nothing: the plan stays as it is and the purchase is raised for a
     // person to look at. (An app from 1.0.7 on never sells to a web payer
     // in the first place.)
-    if (!isSandbox && grantsAccess && !eventProven && stripePlanRunning(prev)) {
+    // Whatever the event says: a CANCELLATION with time left reads as
+    // "active" without being a purchase, and applying it would move the
+    // business to Apple just the same, for the later EXPIRATION to close.
+    if (!eventProven && stripePlanRunning(prev)) {
       await recordWebhookFailure({
         source: 'revenuecat', eventType: 'unproven_purchase',
         message: `${event.type} ${event.id} for app_user_id ${workspaceId} not applied: unproven Apple purchase while the web plan is running`,
       });
-      if (eventTxn) {
+      if (grantsAccess && !isSandbox && eventTxn) {
         await raiseUnprovenApplePurchase({
           workspaceId, txn: eventTxn, keptRef: prev.stripe_subscription_id || null,
           note: 'The web plan was left running and nothing was changed. If the owner says the Apple purchase is theirs, they are paying twice: help them cancel one and refund the overlap.',
