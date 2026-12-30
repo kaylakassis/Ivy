@@ -33,7 +33,6 @@ export const ipDailyMax = () => setting('SIGNUP_IP_DAILY_MAX', 10);
 export const inboxMax = () => setting('SIGNUP_INBOX_MAX', 3);
 
 export const IP_DAILY_MESSAGE = 'Too many new accounts have been created from this network today. Please try again tomorrow, or email hello@joinivy.ai and we will get you set up.';
-export const INBOX_LIMIT_MESSAGE = 'This inbox already has several Ivy accounts. Please sign in to one of them, or use a different email address.';
 
 const ipDayKey = (ip) => `signup:ip:day:${ip}`;
 

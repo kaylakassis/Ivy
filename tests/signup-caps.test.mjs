@@ -13,9 +13,9 @@ delete process.env.SIGNUP_IP_DAILY_MAX; delete process.env.SIGNUP_INBOX_MAX;
 
 const { ensureSchemaApplied } = await import('../api/_lib/ensureSchema.js');
 const { sql } = await import('../api/_lib/db.js');
-const { signSession } = await import('../api/_lib/auth.js');
+const { signSession, OLDER_APP_CHECK_EMAIL_MESSAGE } = await import('../api/_lib/auth.js');
 const { canonicalInbox, CANONICAL_INBOX_SQL } = await import('../api/_lib/emailCanonical.js');
-const { ipDailyMax, inboxMax, IP_DAILY_MESSAGE, INBOX_LIMIT_MESSAGE, inboxAccountsLately, noteBusinessCreated } = await import('../api/_lib/signupCaps.js');
+const { ipDailyMax, inboxMax, IP_DAILY_MESSAGE, inboxAccountsLately, noteBusinessCreated } = await import('../api/_lib/signupCaps.js');
 const { countRecent, recordAttempt } = await import('../api/_lib/rate-limit.js');
 const { newSignups, flushSignupRefusals } = await import('../api/_lib/signupLog.js');
 const { CURRENT_TERMS_VERSION: TV, CURRENT_PRIVACY_VERSION: PV } = await import('../api/_lib/legal.js');
@@ -36,14 +36,16 @@ const mailTo = (addr) => mail.filter((m) => [].concat(m.to).includes(addr));
 function mkRes() { return { statusCode: 200, headers: {}, body: undefined, status(c) { this.statusCode = c; return this; }, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, getHeader(k) { return this.headers[k.toLowerCase()]; }, json(o) { this.body = o; return this; }, end(s) { this.body = s ?? this.body; return this; } }; }
 let ipN = 0;
 const freshIp = () => `198.18.${Math.floor(++ipN / 200) + 7}.${(ipN % 200) + 1}`;
-// Without the flag a sign-up is only answered the older way for the iPhone
-// app builds that predate it, so those requests say they come from the app.
+// Every sign-up is answered "check your email" and signs nobody in. With
+// confirmFirst: false the request is made the way iPhone app versions up to
+// 1.0.7 make it (their platform header, no flag): they are told the same
+// thing in the words of a refused request (409).
 async function signup(email, { mode = 'owner', ip = freshIp(), confirmFirst = true, cookie } = {}) {
   const req = { method: 'POST', url: '/test', query: {}, headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'content-type': 'application/json', 'x-real-ip': ip, ...(cookie ? { cookie } : {}), ...(confirmFirst ? {} : { 'x-client-platform': 'ios' }) },
     body: { email, password: 'Sup3r-long-passphrase!', name: 'Test Person', mode, acceptedTermsVersion: TV, acceptedPrivacyVersion: PV, acceptedAccountEmails: true, confirmFirst } };
   const res = mkRes(); res.req = req; await signupHandler(req, res); return res;
 }
-const made = (res) => res.statusCode === 200 || res.statusCode === 201 || res.statusCode === 202;
+const made = (res) => res.statusCode === 202 && res.body?.checkEmail === true;
 const exists = async (email) => (await sql`SELECT id, email_canonical, signup_role FROM users WHERE email = ${email}`).rows[0] || null;
 const cleanup = [];
 const g = (local, domain = 'gmail.com') => { const e = `${local}@${domain}`; cleanup.push(e); return e; };
@@ -84,8 +86,18 @@ async function main() {
   mail.length = 0;
   await signup(spell[4]); await signup(g(`${base}+six`)); await signup(g(`${base}+seven`));
   assert(mail.filter((m) => m.subject === 'No new Ivy account was created').length === 1, 'that email goes out at most twice a day per inbox, so it cannot be used to pester anyone');
+  // The older iPhone app used to be told "inbox_limit" on the screen. It
+  // gets the answer every older-app sign-up gets, so it learns no more
+  // than the website does; the truth is in the email above.
+  mail.length = 0;
   const old = await signup(spell[3], { confirmFirst: false });
-  assert(old.statusCode === 400 && old.body.details?.code === 'inbox_limit' && old.body.error === INBOX_LIMIT_MESSAGE && !/[–—]/.test(INBOX_LIMIT_MESSAGE), 'an older iPhone app is told in plain words');
+  assert(old.statusCode === 409 && old.body.code === 'confirm_email' && old.body.error === OLDER_APP_CHECK_EMAIL_MESSAGE && !/[–—]/.test(OLDER_APP_CHECK_EMAIL_MESSAGE) && !(await exists(spell[3])),
+    `an older iPhone app over the cap is told to check its email, in plain words, and no account is made (${old.statusCode})`);
+  assert(old.body.code !== 'inbox_limit' && old.body.details?.code !== 'inbox_limit' && !old.body.token && !old.headers['set-cookie'], 'never "inbox_limit", and no session');
+  const oldFresh = await signup(g(`capsold${S}`), { confirmFirst: false });
+  assert(JSON.stringify(oldFresh.body) === JSON.stringify(old.body) && oldFresh.statusCode === old.statusCode && !!(await exists(`capsold${S}@gmail.com`)),
+    'letter for letter what it is told for an inbox under the cap (where the account is made)');
+  assert(mail.filter((m) => m.subject === 'No new Ivy account was created').length === 0, 'and it does not get round the limit on how often the inbox is emailed about it');
   const cl = await signup(g(`${base}+client`), { mode: 'client' });
   assert(made(cl) && (await exists(`${base}+client@gmail.com`))?.signup_role === 'client', 'clients (a business\'s own customers) are not capped');
   const other = await signup(g(`${base}x`));

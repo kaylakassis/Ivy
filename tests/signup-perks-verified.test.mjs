@@ -54,23 +54,23 @@ function req({ method = 'GET', body = {}, query = {}, cookie, headers = {} } = {
     headers: { 'content-type': 'application/json', origin: 'http://localhost:3000', host: 'localhost:3000',
       'x-forwarded-for': `203.0.113.${(ipN % 200) + 20}`, ...(cookie ? { cookie } : {}), ...headers } };
 }
-// Sign-up without `confirmFirst` (signed in at once) is only answered that
-// way for the iPhone app builds that predate it, so these requests say they
-// come from the app (api/auth/signup.js).
-const OLD_APP = { 'x-client-platform': 'ios' };
+// Sign-up signs nobody in: it answers 202 "check your email" and the
+// account waits for its link (api/auth/signup.js). Where a check below acts
+// as a signed-in owner whose email is not confirmed, that is an account an
+// iPhone app up to 1.0.7 made: those were signed in by the sign-up answer.
 const STAMP = `${Date.now()}${Math.floor(Math.random() * 1e4)}`;
 const em = (t) => `perk-${t}-${STAMP}@example.com`;
 const cleanupUsers = [];
 
-async function signup(email) {
+async function signup(email, name = 'Perk Person') {
   const r = mockRes();
-  await signupHandler(req({ method: 'POST', headers: OLD_APP, body: {
-    email, name: 'Perk Person', password: 'sufficiently-long-pass-123',
+  await signupHandler(req({ method: 'POST', body: {
+    email, name, password: 'sufficiently-long-pass-123', confirmFirst: true,
     acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION,
   } }), r);
-  const id = r.body?.user?.id;
+  const id = (await sql`SELECT id FROM users WHERE email = ${email} AND deleted_at IS NULL`).rows[0]?.id;
   if (id) cleanupUsers.push(id);
-  return { status: r.statusCode, id };
+  return { status: r.statusCode, id, body: r.body || {}, signedIn: [].concat(r.headers['set-cookie'] || []).some((c) => /^ivy_session=[^;]+/.test(c)) };
 }
 async function verify(userId) {
   const tok = await createToken({ userId, kind: KIND_VERIFY, ttlMinutes: 60 });
@@ -107,7 +107,7 @@ async function run() {
     await sql`INSERT INTO comp_invites (email, note, comp_months) VALUES (${invitee}, 'perk test', 3)`;
     await sql`INSERT INTO waitlist_signups (email, name, source) VALUES (${invitee}, 'Perk Person', 'test')`;
     const s1 = await signup(invitee);
-    assert(s1.status === 201 && s1.id, `sign-up succeeds (got ${s1.status})`);
+    assert(s1.status === 202 && s1.body.checkEmail === true && s1.id && !s1.signedIn, `sign-up succeeds: "check your email", nobody signed in (got ${s1.status})`);
     let ws = await wsOf(s1.id);
     assert(ws && !ws.comp_until, 'no comp access before the email is confirmed');
     assert(ws && !ws.waitlist_discount_at, 'no waitlist discount before the email is confirmed');
@@ -123,7 +123,10 @@ async function run() {
     ctx = await me(other.id);
     assert(ctx.pendingCompInvite === false, 'an owner with no invite gets pendingCompInvite=false');
     // The sign-up response itself reveals nothing about invites.
-    assert(!('pendingCompInvite' in (await (async () => { const r = mockRes(); await signupHandler(req({ method: 'POST', headers: OLD_APP, body: { email: em('probe'), name: 'P', password: 'sufficiently-long-pass-123', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION } }), r); if (r.body?.user?.id) cleanupUsers.push(r.body.user.id); return r.body || {}; })())), 'sign-up response carries no invite signal');
+    const probe = await signup(em('probe'), 'P');
+    assert(probe.status === 202 && !('pendingCompInvite' in probe.body), 'sign-up response carries no invite signal');
+    assert(JSON.stringify(Object.keys(s1.body).sort()) === JSON.stringify(Object.keys(probe.body).sort()) && Object.keys(s1.body).sort().join() === 'checkEmail,ticket',
+      'and the invited address was answered just like one with no invite');
 
     console.log('\n[2] confirming the email grants both, exactly once');
     const { r: v1, tok } = await verify(s1.id);
@@ -153,7 +156,7 @@ async function run() {
     const race = em('race');
     const sr = await signup(race);
     await sql`INSERT INTO comp_invites (email, note, comp_months) VALUES (${race}, 'race', NULL)`;
-    await sql`UPDATE users SET email_verified_at = NOW() WHERE id = ${sr.id}`;
+    await sql`UPDATE users SET email_verified_at = NOW(), confirm_required = FALSE WHERE id = ${sr.id}`;
     const results = await Promise.all([claimSignupPerks(sr.id), claimSignupPerks(sr.id), claimSignupPerks(sr.id)]);
     assert(results.filter((x) => x.comp).length === 1, 'exactly one concurrent claim wins');
     assert(!!(await wsOf(sr.id)).comp_until, 'and the workspace is comped');
@@ -181,7 +184,7 @@ async function run() {
 
     const lateV = em('late-verified');
     const sv = await signup(lateV);
-    await sql`UPDATE users SET email_verified_at = NOW() WHERE id = ${sv.id}`;
+    await sql`UPDATE users SET email_verified_at = NOW(), confirm_required = FALSE WHERE id = ${sv.id}`;
     r = mockRes();
     await compHandler(req({ method: 'POST', cookie: adminCookie, body: { email: lateV } }), r);
     assert(r.statusCode === 201 && r.body.compedNow === true && r.body.awaitingEmailConfirmation === false, 'confirmed existing account comped at once');

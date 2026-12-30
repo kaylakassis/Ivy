@@ -85,7 +85,7 @@ async function main() {
   assert(r.statusCode === 400 && r.body.details?.code === 'disposable_email' && r.body.error === DISPOSABLE_EMAIL_MESSAGE, `a business sign-up from a service only the public list knows is refused (${sample[1]})`);
   assert((await sql`SELECT 1 FROM users WHERE email = ${burner}`).rows.length === 0, 'and no account is made');
   r = await signup(`client-${S}@${sample[1]}`, 'client');
-  assert(r.statusCode === 200 || r.statusCode === 201 || r.statusCode === 202, `a client (a business's own customer) is still not blocked by this rule (${r.statusCode})`);
+  assert(r.statusCode === 202 && r.body?.checkEmail === true, `a client (a business's own customer) is still not blocked by this rule (${r.statusCode})`);
   r = await signup(`hidden-${S}@privaterelay.appleid.com`);
   assert(r.body?.details?.code !== 'disposable_email', 'a business owner using Apple\'s "Hide My Email" is not turned away as a throwaway');
   await sql`DELETE FROM users WHERE email IN (${`client-${S}@${sample[1]}`}, ${`hidden-${S}@privaterelay.appleid.com`})`;

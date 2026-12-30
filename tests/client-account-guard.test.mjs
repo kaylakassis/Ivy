@@ -24,6 +24,7 @@ import becomeClient from '../api/account/become-client.js';
 import adminWorkspaces from '../api/admin/users/[id]/workspaces.js';
 import { clientSwitchCheck } from '../api/_lib/accountKind.js';
 import { evictWorkspaceGateCache } from '../api/_lib/workspaceGate.js';
+import { finishSignup } from './_lib/signup.mjs';
 
 let pass = 0, fail = 0;
 const assert = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++; console.log('  ✗', m); } };
@@ -50,12 +51,12 @@ async function call(handler, { method = 'GET', body, userId, query = {}, native 
   await handler(req, res);
   return res;
 }
-// Sign-up without `confirmFirst` (signed in at once) is only answered that
-// way for the iPhone app builds that predate it, so these requests say they
-// come from the app (api/auth/signup.js).
+// The website's sign-up form. It signs nobody in: the answer is 202 "check
+// your email" with a ticket, and the account is finished from the emailed
+// link (finishSignup). The requests below act as an account by its id.
 const signup = (email, extra = {}) => call(signupHandler, {
-  method: 'POST', native: true,
-  body: { email, name: 'Casey Test', password: 'sufficiently-long-pass-123', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION, ...extra },
+  method: 'POST',
+  body: { email, name: 'Casey Test', password: 'sufficiently-long-pass-123', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION, confirmFirst: true, ...extra },
 });
 const userByEmail = async (email) => (await sql`SELECT id, signup_role, user_type FROM users WHERE LOWER(email) = ${email.toLowerCase()}`).rows[0];
 const workspacesOf = async (id) => (await sql`SELECT id, subscription_status FROM workspaces WHERE owner_id = ${id}`).rows;
@@ -69,14 +70,20 @@ async function main() {
   console.log('\n[1] sign-up remembers what the account is');
   const clientEmail = `cag-client-${S}@example.com`;
   let r = await signup(clientEmail, { mode: 'client' });
-  assert(r.statusCode === 201, `client sign-up accepted (got ${r.statusCode} ${JSON.stringify(r.body?.error || '')})`);
+  assert(r.statusCode === 202 && r.body?.checkEmail === true, `client sign-up accepted (got ${r.statusCode} ${JSON.stringify(r.body?.error || '')})`);
   const client = await userByEmail(clientEmail); made.push(client.id);
   assert(client.signup_role === 'client', 'a client sign-up is stored as a client account');
   assert((await workspacesOf(client.id)).length === 0, 'and has no business');
+  // This client's email stays unconfirmed, which is the case section [2] is
+  // about. Accounts like it are signed in today: iPhone app versions up to
+  // 1.0.7 were signed in by the sign-up answer itself, before the link was
+  // opened. Their rows look like this one (never asked to confirm first).
+  await sql`UPDATE users SET confirm_required = FALSE WHERE id = ${client.id}`;
   const ownerEmail = `cag-owner-${S}@example.com`;
   r = await signup(ownerEmail);
+  const ownerDone = await finishSignup({ email: ownerEmail, ticket: r.body?.ticket, headers: { host: 'localhost:3000' } });
   const owner = await userByEmail(ownerEmail); made.push(owner.id);
-  assert(r.statusCode === 201 && owner.signup_role === 'owner' && (await workspacesOf(owner.id)).length === 1, 'a business sign-up is stored as a business account, with its business');
+  assert(r.statusCode === 202 && ownerDone.body?.signedIn === true && owner.signup_role === 'owner' && (await workspacesOf(owner.id)).length === 1, 'a business sign-up is stored as a business account, with its business');
 
   console.log('\n[1b] a business account meets the paywall; a client account never does');
   let ownerMe = await call(meHandler, { userId: owner.id });

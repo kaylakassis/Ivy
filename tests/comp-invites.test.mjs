@@ -11,8 +11,7 @@ import { isWorkspaceActive } from '../api/_lib/clientPortal.js';
 import { ensureActiveWorkspace, evictWorkspaceGateCache } from '../api/_lib/workspaceGate.js';
 import compHandler from '../api/admin/comp-invites.js';
 import signupHandler from '../api/auth/signup.js';
-import verifyEmailHandler from '../api/auth/verify-email.js';
-import { createToken, KIND_VERIFY } from '../api/_lib/tokens.js';
+import { finishSignup } from './_lib/signup.mjs';
 
 let pass = 0, fail = 0;
 const assert = (c, l) => { if (c) { pass++; console.log('  ✓', l); } else { fail++; console.log('  ✗', l); } };
@@ -38,10 +37,6 @@ function req({ method = 'GET', body = {}, query = {}, cookie, headers = {} } = {
     headers: { 'content-type': 'application/json', origin: 'http://localhost:3000', host: 'localhost:3000',
       'x-forwarded-for': `198.51.100.${(ipN % 200) + 10}`, ...(cookie ? { cookie } : {}), ...headers } };
 }
-// Sign-up without `confirmFirst` (signed in at once) is only answered that
-// way for the iPhone app builds that predate it, so these requests say they
-// come from the app (api/auth/signup.js).
-const OLD_APP = { 'x-client-platform': 'ios' };
 const STAMP = Date.now();
 const wsRow = async (id) => (await sql`SELECT subscription_status, trial_ends_at, subscription_period_end, comp_until FROM workspaces WHERE id = ${id}`).rows[0];
 
@@ -67,25 +62,27 @@ async function run() {
 
     console.log('\n[2] signup with the invited email → comped only once the email is confirmed');
     r = mockRes();
-    await signupHandler(req({ method: 'POST', headers: OLD_APP, body: {
+    // Sign-up signs nobody in: it answers "check your email" with a ticket,
+    // and the account is finished from the emailed link (api/auth/signup.js).
+    await signupHandler(req({ method: 'POST', body: {
       email: `comp-new-${STAMP}@example.com`, name: 'Comped User',
       password: 'sufficiently-long-pass-123',
       acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION,
+      confirmFirst: true,
     } }), r);
-    assert(r.statusCode === 201 || r.statusCode === 200, `signup OK (got ${r.statusCode})`);
-    const newUserId = r.body?.user?.id;
+    assert(r.statusCode === 202 && r.body?.checkEmail === true, `signup OK (got ${r.statusCode})`);
+    const newUserId = (await sql`SELECT id FROM users WHERE email = ${`comp-new-${STAMP}@example.com`}`).rows[0]?.id;
     cleanupUserIds.push(newUserId);
     const ws = (await sql`SELECT id FROM workspaces WHERE owner_id = ${newUserId}`).rows[0];
     let row = await wsRow(ws.id);
     assert(!row.comp_until, 'not comped at sign-up (email not confirmed yet)');
     const inv0 = (await sql`SELECT claimed_at FROM comp_invites WHERE LOWER(email) = ${`comp-new-${STAMP}@example.com`}`).rows[0];
     assert(inv0 && inv0.claimed_at === null, 'invite still unclaimed before confirmation');
-    const vtok = await createToken({ userId: newUserId, kind: KIND_VERIFY, ttlMinutes: 60 });
-    r = mockRes();
     // The link asks whoever opens it to show they made the account; here
-    // that is the sign-up password (tests/verify-email-proof.test.mjs).
-    await verifyEmailHandler(req({ method: 'POST', body: { token: vtok, password: 'sufficiently-long-pass-123' } }), r);
-    assert(r.statusCode === 200, `email confirmed (got ${r.statusCode})`);
+    // that is the ticket the sign-up answer gave this browser
+    // (tests/verify-email-proof.test.mjs).
+    const done = await finishSignup({ email: `comp-new-${STAMP}@example.com`, ticket: r.body?.ticket, headers: { host: 'localhost:3000' } });
+    assert(done.statusCode === 200 && done.body?.confirmed === true, `email confirmed (got ${done.statusCode})`);
     row = await wsRow(ws.id);
     assert(!!row.comp_until && new Date(row.comp_until) > new Date(), `comp_until stamped (${row.comp_until})`);
     assert(row.subscription_status === 'incomplete', 'subscription state untouched (no fake Stripe status)');

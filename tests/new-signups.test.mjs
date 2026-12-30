@@ -110,7 +110,7 @@ async function main() {
   r = await call(signupHandler, req({ method: 'POST', headers: { 'x-vercel-ip-country': 'US' }, body: signupBody(good, { formToken: issueFormToken(Date.now() - 42000) }) }));
   const goodRow = (await sql`SELECT id, signup_fill_ms, signup_country FROM users WHERE email = ${good}`).rows[0];
   if (goodRow) made.push(goodRow.id);
-  assert((r.statusCode === 200 || r.statusCode === 201 || r.statusCode === 202) && !!goodRow, `an ordinary address signs up as before (${r.statusCode} ${r.body?.error || ''})`);
+  assert(r.statusCode === 202 && r.body?.checkEmail === true && !!goodRow, `an ordinary address signs up as before (${r.statusCode} ${r.body?.error || ''})`);
   assert(goodRow?.signup_fill_ms >= 41000 && goodRow?.signup_fill_ms <= 46000, `how long the form was open is kept with the sign-up (${goodRow?.signup_fill_ms} ms)`);
   r = await call(signupHandler, req({ method: 'POST', body: signupBody(`signups-bot-${S}@gmail.com`) }));
   assert(r.statusCode === 400 && r.body.details?.code === 'human_check', 'a script is still refused before anything else');

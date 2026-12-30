@@ -1,5 +1,6 @@
 // Behavior tests for the auth flows. Covers the critical paths the
 // app cannot ship without: signup → verify → signin → reset.
+// Sign-up signs nobody in: the session comes from the emailed link.
 //
 // Test surface includes the per-IP + per-email rate limits added in
 // the scaling work (verifies blocked === true after the threshold).
@@ -14,6 +15,7 @@ import loginHandler  from '../api/auth/login.js';
 import meHandler     from '../api/auth/me.js';
 import logoutHandler from '../api/auth/logout.js';
 import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION } from '../api/_lib/legal.js';
+import { finishSignup } from './_lib/signup.mjs';
 
 let pass = 0, fail = 0;
 function assert(cond, label) {
@@ -56,10 +58,6 @@ function nextTestIp() {
   return `198.51.100.${10 + (testIpCounter % 200)}`;
 }
 
-// Sign-up without `confirmFirst` (signed in at once) is only answered that
-// way for the iPhone app builds that predate it, so these requests say they
-// come from the app (api/auth/signup.js).
-const OLD_APP = { 'x-client-platform': 'ios' };
 function makeReq({ method = 'POST', body = {}, headers = {}, ip } = {}) {
   return {
     method,
@@ -92,16 +90,44 @@ async function setup() {
   await sql.query(`DELETE FROM users WHERE email LIKE 'auth-test-%@example.com'`);
 }
 
-async function testSignupAndImmediateAccess() {
-  console.log('\n[1] Signup creates a user + session');
-  const email = `auth-test-${Date.now()}-a@example.com`;
-  const req = makeReq({ headers: OLD_APP, body: { email, password: 'sufficiently-long-password', name: 'Tester', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION } });
+// Sign-up signs nobody in. It answers "check your email" (202, with a
+// ticket for this browser), and the account is finished, and signed in,
+// when the emailed link is opened (api/auth/signup.js, verify-email.js).
+const HOST = 'localhost:3000';
+const signupBody = (email, password, name) => ({
+  email, password, name, confirmFirst: true,
+  acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION,
+});
+async function signUp(email, password, name) {
   const res = makeRes();
-  await signupHandler(req, res);
-  assert(res.statusCode === 201 || res.statusCode === 200, 'signup returns 200/201');
-  assert(res.body?.user?.email === email.toLowerCase(), 'response includes user');
+  await signupHandler(makeReq({ body: signupBody(email, password, name) }), res);
+  return res;
+}
+// The whole sign-up: the form, then the link opened in the same browser.
+async function provision(email, password, name) {
+  const res = await signUp(email, password, name);
+  const done = await finishSignup({ email, ticket: res.body?.ticket, headers: { host: HOST } });
+  return { res, done };
+}
 
-  const cookie = extractSessionCookie(res);
+async function testSignupThenLinkGivesAccess() {
+  console.log('\n[1] Signup creates a user; opening the emailed link signs them in');
+  const email = `auth-test-${Date.now()}-a@example.com`;
+  const res = await signUp(email, 'sufficiently-long-password', 'Tester');
+  assert(res.statusCode === 202 && res.body?.checkEmail === true && typeof res.body?.ticket === 'string', 'signup answers 202 "check your email" with a ticket');
+  assert(!res.body?.user && !res.body?.token, 'the answer carries no account and no token');
+  assert(!extractSessionCookie(res), 'no session cookie yet');
+  const { rows } = await sql`SELECT confirm_required, email_verified_at FROM users WHERE email = ${email.toLowerCase()}`;
+  assert(rows.length === 1 && rows[0].confirm_required === true && !rows[0].email_verified_at, 'the user exists, waiting for the link');
+
+  const noCookie = makeRes();
+  await meHandler(makeReq({ method: 'GET' }), noCookie);
+  assert(noCookie.statusCode === 401, 'me is 401 before the link is opened');
+
+  const done = await finishSignup({ email, ticket: res.body?.ticket, headers: { host: HOST } });
+  assert(done.statusCode === 200 && done.body?.signedIn === true, 'opening the link finishes the account');
+  assert(done.body?.user?.email === email.toLowerCase(), 'response includes user');
+  const cookie = done.cookie;
   assert(!!cookie, 'session cookie set');
 
   // Use the cookie to hit /me - should return the same user.
@@ -116,9 +142,8 @@ async function testLoginRejectsWrongPassword() {
   console.log('\n[2] Login rejects wrong password');
   const email = `auth-test-${Date.now()}-b@example.com`;
   // Provision a user first via signup
-  const signupRes = makeRes();
-  await signupHandler(makeReq({ headers: OLD_APP, body: { email, password: 'correct-password-1234', name: 'B', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION } }), signupRes);
-  assert(signupRes.statusCode === 201 || signupRes.statusCode === 200, 'provisioned account');
+  const { res: signupRes, done } = await provision(email, 'correct-password-1234', 'B');
+  assert(signupRes.statusCode === 202 && done.statusCode === 200 && done.body?.confirmed === true, 'provisioned account');
 
   // Now try login with the wrong password
   const loginRes = makeRes();
@@ -130,10 +155,15 @@ async function testLoginRejectsWrongPassword() {
 async function testLoginSuccessIssuesSession() {
   console.log('\n[3] Login with correct password issues a session');
   const email = `auth-test-${Date.now()}-c@example.com`;
-  await signupHandler(makeReq({ headers: OLD_APP, body: { email, password: 'correct-pass-7777', name: 'C', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION } }), makeRes());
+  const signupRes = await signUp(email, 'correct-pass-7777', 'C');
 
-  // Burn the original cookie by signing out (the signup already
-  // gave us one, but we want to test login independently).
+  // Before the link is opened the right password is refused like a wrong one.
+  const early = makeRes();
+  await loginHandler(makeReq({ body: { email, password: 'correct-pass-7777' } }), early);
+  assert(early.statusCode === 401 && !extractSessionCookie(early), 'login before the email is confirmed → 401, no session');
+
+  // The link's own session is set aside: we want to test login independently.
+  await finishSignup({ email, ticket: signupRes.body?.ticket, headers: { host: HOST } });
   const loginRes = makeRes();
   await loginHandler(makeReq({ body: { email, password: 'correct-pass-7777' } }), loginRes);
   assert(loginRes.statusCode === 200, 'login returns 200');
@@ -143,9 +173,9 @@ async function testLoginSuccessIssuesSession() {
 async function testLogoutClearsSession() {
   console.log('\n[4] Logout clears the session cookie');
   const email = `auth-test-${Date.now()}-d@example.com`;
-  const signupRes = makeRes();
-  await signupHandler(makeReq({ headers: OLD_APP, body: { email, password: 'pass-8888', name: 'D', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION } }), signupRes);
-  const cookie = extractSessionCookie(signupRes);
+  const { done } = await provision(email, 'pass-8888', 'D');
+  const cookie = done.cookie;
+  assert(!!cookie, 'signed in to begin with');
 
   const logoutRes = makeRes();
   await logoutHandler(makeReq({ method: 'POST', headers: { cookie } }), logoutRes);
@@ -161,26 +191,39 @@ async function testLogoutClearsSession() {
   assert(cleared, 'logout response clears the session cookie');
 }
 
-async function testDuplicateEmailSignupRejected() {
-  console.log('\n[5] Signing up with an existing email is rejected');
+// Sign-up never says an address is taken (that would tell a stranger who
+// has an account). The second sign-up gets the same answer as the first,
+// and changes nothing: one account, with the first password.
+async function testDuplicateEmailSignupChangesNothing() {
+  console.log('\n[5] Signing up with an existing email makes no second account');
   const email = `auth-test-${Date.now()}-e@example.com`;
-  const first = makeRes();
-  await signupHandler(makeReq({ headers: OLD_APP, body: { email, password: 'pass-1234', name: 'E1', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION } }), first);
-  assert(first.statusCode === 201 || first.statusCode === 200, 'first signup OK');
+  const { res: first, done } = await provision(email, 'pass-1234', 'E1');
+  assert(first.statusCode === 202 && done.body?.signedIn === true, 'first signup OK');
 
-  const dup = makeRes();
-  await signupHandler(makeReq({ headers: OLD_APP, body: { email, password: 'pass-5678', name: 'E2', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION } }), dup);
-  assert(dup.statusCode === 400 || dup.statusCode === 409, 'duplicate email → 4xx');
+  const dup = await signUp(email, 'pass-5678', 'E2');
+  assert(dup.statusCode === 202 && dup.body?.checkEmail === true && !extractSessionCookie(dup), 'duplicate email → the same "check your email" answer, no session');
+  assert(JSON.stringify(Object.keys(dup.body || {}).sort()) === JSON.stringify(Object.keys(first.body || {}).sort()), 'with nothing in it that a first signup does not get');
+  const { rows } = await sql`SELECT id, name FROM users WHERE LOWER(email) = ${email.toLowerCase()}`;
+  assert(rows.length === 1 && rows[0].id === done.userId && rows[0].name === 'E1', 'still one account, the first one');
+  const dupDone = await finishSignup({ email, ticket: dup.body?.ticket, headers: { host: HOST } });
+  assert(!dupDone.cookie && dupDone.body?.signedIn !== true, 'the duplicate signup cannot be signed in from its answer');
+
+  const theirs = makeRes();
+  await loginHandler(makeReq({ body: { email, password: 'pass-5678' } }), theirs);
+  assert(theirs.statusCode === 401, 'the duplicate signup password does not open the account');
+  const mine = makeRes();
+  await loginHandler(makeReq({ body: { email, password: 'pass-1234' } }), mine);
+  assert(mine.statusCode === 200, 'the first password still does');
 }
 
 async function run() {
   try {
     await setup();
-    await testSignupAndImmediateAccess();
+    await testSignupThenLinkGivesAccess();
     await testLoginRejectsWrongPassword();
     await testLoginSuccessIssuesSession();
     await testLogoutClearsSession();
-    await testDuplicateEmailSignupRejected();
+    await testDuplicateEmailSignupChangesNothing();
   } catch (err) {
     console.error('Fatal:', err.message);
     fail++;

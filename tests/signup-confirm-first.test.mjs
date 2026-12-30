@@ -4,7 +4,8 @@
 //   [3] until the link is opened, the account cannot be signed in to (and looks like a wrong password)
 //   [4] opening the link finishes the account; only the browser that signed up is signed straight in
 //   [5] a second attempt replaces an unfinished one; mail scanners; password reset
-//   [6] iPhone apps from before this still work, with the old answer capped
+//   [6] iPhone apps from before this confirm first too: they are told so in words they
+//       can show, learn nothing about a taken address, and sign in after the link
 //   [7] the screens
 //
 // Run: node --import ./tests/bootstrap.mjs ./tests/signup-confirm-first.test.mjs
@@ -23,6 +24,8 @@ import loginHandler from '../api/auth/login.js';
 import verifyHandler from '../api/auth/verify-email.js';
 import statusHandler from '../api/auth/signup-status.js';
 import resetHandler from '../api/auth/reset-password.js';
+import { OLDER_APP_CHECK_EMAIL_MESSAGE } from '../api/_lib/auth.js';
+import { finishSignup } from './_lib/signup.mjs';
 
 let pass = 0, fail = 0;
 const assert = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++; console.log('  ✗', m); } };
@@ -189,21 +192,43 @@ async function main() {
   assert(before.rows[0].email_verified_at, 'accounts that were already confirmed are unchanged by any of this');
 
   console.log('\n[6] iPhone apps from before this');
+  // Up to 1.0.7 the app sends no flag and expected to be signed in by the
+  // sign-up answer. It is not: it is told to check its email, in the words
+  // of a refused request, which is what it shows on its sign-up screen.
   const legacy = addr('legacy');
   const OLD_APP = { headers: { 'x-client-platform': 'ios' } };
   const lg = await call(signupHandler, form(legacy, PW), OLD_APP);
-  const lu = await userOf(legacy);
-  assert(lg.statusCode === 201 && lg.body.user?.email === legacy && hasSession(lg) && lu.confirm_required === false, 'an older app (no flag) still gets an account and is signed in at once');
-  li = await call(loginHandler, { email: legacy, password: PW });
-  assert(li.statusCode === 200, 'and can sign in without confirming first, as before');
+  let lu = await userOf(legacy);
+  assert(lg.statusCode === 409 && lg.body.code === 'confirm_email' && lg.body.checkEmail === true && lg.body.error === OLDER_APP_CHECK_EMAIL_MESSAGE && !/[\u2013\u2014]/.test(lg.body.error),
+    `an older app (no flag) is told to check its email, in plain words (${lg.statusCode})`);
+  assert(!hasSession(lg) && !lg.body.user && !lg.body.token && !lg.body.ticket && lu.confirm_required === true && !lu.email_verified_at,
+    'it gets no session and no ticket, and its account waits for the link like any other');
+  assert(mailTo(legacy).length === 1 && mailTo(legacy)[0].subject === 'Finish creating your Ivy account', 'the one email it is sent is the link that finishes the account');
+  li = await call(loginHandler, { email: legacy, password: PW }, OLD_APP);
+  assert(li.statusCode === 401 && !li.body.token && !hasSession(li), `and it cannot sign in without confirming first (${li.statusCode})`);
+  // The person opens the link on the phone, types the password they chose, and goes back to the app.
+  const opened = await finishSignup({ email: legacy, password: PW, headers: { host: HOST } });
+  li = await call(loginHandler, { email: legacy, password: PW }, OLD_APP);
+  lu = await userOf(legacy);
+  assert(opened.body?.confirmed === true && opened.body?.signedIn === false && lu.confirm_required === false && !!lu.email_verified_at && li.statusCode === 200 && typeof li.body.token === 'string',
+    `once the link is opened, the app signs in (${li.statusCode})`);
+  // A taken address: the same answer as a new one, however often it is asked.
   const oneIp = nextIp();
   await sql`DELETE FROM rate_limits WHERE key LIKE ${`signup%${oneIp}`}`;
-  const codes = [];
+  const answers = [];
   for (let i = 0; i < 7; i++) {
-    await sql`DELETE FROM rate_limits WHERE key = ${`signup:ip:${oneIp}`}`;   // isolate the cap under test from the general sign-up cap
-    codes.push((await call(signupHandler, form(taken, PW), { ip: oneIp, ...OLD_APP })).statusCode);
+    await sql`DELETE FROM rate_limits WHERE key = ${`signup:ip:${oneIp}`}`;   // set the general sign-up cap aside: it is checked on its own below
+    const a = await call(signupHandler, form(taken, PW), { ip: oneIp, ...OLD_APP });
+    answers.push(`${a.statusCode} ${JSON.stringify(a.body)}`);
   }
-  assert(codes.slice(0, 5).every((c) => c === 400) && codes.slice(5).every((c) => c === 429), `the old "already has an account" answer is capped at five an hour per network (${codes.join(',')})`);
+  assert(new Set(answers).size === 1 && answers[0] === `409 ${JSON.stringify(lg.body)}`, `an address that has an account gets that same answer, every time (${answers.map((a) => a.slice(0, 3)).join(',')})`);
+  assert(!answers.some((a) => /email_taken|already (has|exists)|An account with this email/i.test(a)), 'the old "already has an account" answer is gone, so there is nothing left to cap');
+  assert((await sql`SELECT password_hash FROM users WHERE email = ${taken}`).rows[0].password_hash === 'x', 'and the account that was there is untouched');
+  // The general cap on sign-ups from one network still slows a flood.
+  await sql`DELETE FROM rate_limits WHERE key = ${`signup:ip:${oneIp}`}`;
+  const codes = [];
+  for (let i = 0; i < 7; i++) codes.push((await call(signupHandler, form(taken, PW), { ip: oneIp, ...OLD_APP })).statusCode);
+  assert(codes.slice(0, 5).every((c) => c === 409) && codes.slice(5).every((c) => c === 429), `and asking over and over from one network is still capped at five in ten minutes (${codes.join(',')})`);
 
   console.log('\n[6b] loose ends');
   const { ELIGIBLE_SQL } = await import('../api/_lib/signupReminders.js');

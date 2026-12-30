@@ -14,8 +14,7 @@ import adminList from '../api/admin/waitlist.js';
 import inviteHandler from '../api/admin/waitlist-invite.js';
 import redeemHandler from '../api/early-access/invite.js';
 import signupHandler from '../api/auth/signup.js';
-import verifyEmailHandler from '../api/auth/verify-email.js';
-import { createToken, KIND_VERIFY } from '../api/_lib/tokens.js';
+import { finishSignup } from './_lib/signup.mjs';
 
 let pass = 0, fail = 0;
 const assert = (c, l) => { if (c) { pass++; console.log('  ✓', l); } else { fail++; console.log('  ✗', l); } };
@@ -27,10 +26,9 @@ function makeRes() {
     json(o) { this.body = o; return this; }, end(s) { this.body = s ?? this.body; return this; }, write() {} };
 }
 let ipN = 0;
-// Sign-up without `confirmFirst` (signed in at once) is only answered that
-// way for the iPhone app builds that predate it, so these requests say they
-// come from the app (api/auth/signup.js).
-const OLD_APP = { 'x-client-platform': 'ios' };
+// Sign-up signs nobody in: once past the gate it answers 202 "check your
+// email" with a ticket, and the account is finished from the emailed link
+// (api/auth/signup.js, tests/_lib/signup.mjs).
 function req({ method = 'POST', body = {}, headers = {}, query = {} } = {}) {
   ipN++;
   return { method, url: '/test', query, body, headers: { 'content-type': 'application/json', origin: 'http://localhost:3000', host: 'localhost:3000', 'x-forwarded-for': `203.0.113.${ipN % 250}`, ...headers } };
@@ -81,7 +79,7 @@ async function run() {
 
   console.log('\n[3] waitlist mode blocks signup until invited');
   await setLaunchMode('waitlist');
-  const signupBody = { email, password: 'a-sufficiently-long-password', name: 'Priya Shah', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION };
+  const signupBody = { email, password: 'a-sufficiently-long-password', name: 'Priya Shah', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION, confirmFirst: true };
   r = makeRes();
   await signupHandler(req({ body: signupBody }), r);
   assert(r.statusCode === 403 && r.body?.code === 'waitlist_only', `blocked without an invite (${r.statusCode})`);
@@ -107,17 +105,16 @@ async function run() {
   assert(await hasBypassCookie(req({ headers: { cookie: `ea_invite=${encodeURIComponent(inviteCookie)}` } })) === true, 'invite cookie counts as a bypass');
 
   r = makeRes();
-  await signupHandler(req({ body: signupBody, headers: { cookie: `ea_invite=${encodeURIComponent(inviteCookie)}`, ...OLD_APP } }), r);
-  assert(r.statusCode === 200 || r.statusCode === 201, `signup succeeds with the invite (${r.statusCode})`);
+  await signupHandler(req({ body: signupBody, headers: { cookie: `ea_invite=${encodeURIComponent(inviteCookie)}` } }), r);
+  const invited = (await sql`SELECT id FROM users WHERE email = ${email} AND deleted_at IS NULL`).rows[0];
+  assert(r.statusCode === 202 && r.body?.checkEmail === true && !!invited, `signup succeeds with the invite (${r.statusCode})`);
   row = (await sql`SELECT status FROM waitlist_signups WHERE LOWER(email) = ${email}`).rows[0];
   assert(row.status !== 'converted', 'not converted (no discount) until the email is confirmed');
-  const newUserId = r.body?.user?.id;
-  const vtok = await createToken({ userId: newUserId, kind: KIND_VERIFY, ttlMinutes: 60 });
-  r = makeRes();
   // The link asks whoever opens it to show they made the account; here
-  // that is the sign-up password (tests/verify-email-proof.test.mjs).
-  await verifyEmailHandler(req({ body: { token: vtok, password: signupBody.password } }), r);
-  assert(r.statusCode === 200, `email confirmed (${r.statusCode})`);
+  // that is the ticket the sign-up answer gave this browser
+  // (tests/verify-email-proof.test.mjs).
+  const done = await finishSignup({ email, ticket: r.body?.ticket, headers: { host: 'localhost:3000' } });
+  assert(done.statusCode === 200 && done.body?.confirmed === true && done.body?.signedIn === true, `email confirmed (${done.statusCode})`);
   row = (await sql`SELECT status FROM waitlist_signups WHERE LOWER(email) = ${email}`).rows[0];
   assert(row.status === 'converted', 'row marked converted once the email is confirmed');
 
@@ -130,8 +127,8 @@ async function run() {
   assert(await hasBypassCookie(req({ headers: { cookie: `ea_invite=${encodeURIComponent(t2)}` } })) === false, 'deleted row → invite no longer works');
   await setLaunchMode('open');
   r = makeRes();
-  await signupHandler(req({ body: { ...signupBody, email: `open-${S}@example.com`, name: 'Open User' }, headers: OLD_APP }), r);
-  assert(r.statusCode === 200 || r.statusCode === 201, 'open mode: anyone can sign up again');
+  await signupHandler(req({ body: { ...signupBody, email: `open-${S}@example.com`, name: 'Open User' } }), r);
+  assert(r.statusCode === 202 && r.body?.checkEmail === true && (await sql`SELECT 1 FROM users WHERE email = ${`open-${S}@example.com`}`).rows.length === 1, `open mode: anyone can sign up again (${r.statusCode})`);
 
   await sql`DELETE FROM users WHERE id = ${admin.rows[0].id}`;
   console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'}: ${pass} passed, ${fail} failed`);

@@ -10,7 +10,8 @@
 //
 //   [1] a stranger signs up with someone's address; she opens the email
 //   [2] she takes the account for herself with "reset your password"
-//   [3] the same, from an older app that is signed in before confirming
+//   [3] the same for an account an older app made, signed in before
+//       confirming (sign-up no longer does that; such accounts exist)
 //   [4] what counts as showing you made the account
 //   [5] the password step is paced, and gives nothing away
 //   [6] an address that is already confirmed has nothing to prove
@@ -130,19 +131,30 @@ async function main() {
   assert((await portal(vera)).some((c) => c.clientId === veraClient) && (await linkedTo(veraClient)) === u.id, 'and now her client record is attached, to an account only she can open');
 
   // ════════════════════════════════════════════════════════════════
-  console.log('\n[3] the same from an older app, which is signed in before confirming');
+  console.log('\n[3] the same for an account an older app made, signed in before confirming');
   const olga = addr('olga');
   const olgaClient = await mkClient(olga);
-  const rOld = await call(signupHandler, form(olga, STRANGER_PW), { headers: { 'x-client-platform': 'ios' } });   // no confirmFirst flag: only the app is answered this way
-  const strangerCookie = sessionCookie(rOld);
-  assert(rOld.statusCode === 201 && !!strangerCookie, 'the stranger is signed in to an unconfirmed account');
+  // iPhone app versions up to 1.0.7 sign up with no confirmFirst flag, and
+  // used to be signed in by the answer. That is closed: the answer is
+  // "check your email" and carries no session.
+  const rOld = await call(signupHandler, form(olga, STRANGER_PW), { headers: { 'x-client-platform': 'ios' } });
+  assert(rOld.statusCode === 409 && rOld.body?.code === 'confirm_email' && !sessionCookie(rOld) && !rOld.body?.token && !rOld.body?.user,
+    `a stranger signing up the older app's way is not signed in any more (${rOld.statusCode})`);
+  // Accounts made that way before it was closed are still out there: a
+  // stranger holding a session on an address they never confirmed, the row
+  // never marked "confirm first". The rest of this section is one of those.
+  const olgaRow = await userOf(olga);
+  await sql`UPDATE users SET confirm_required = FALSE WHERE id = ${olgaRow.id}`;
+  const strangerCookie = `ivy_session=${signSession(olgaRow.id)}`;
+  let me = await call(meHandler, undefined, { cookie: strangerCookie, method: 'GET' });
+  assert(me.statusCode === 200 && !me.body.user.email_verified_at, 'the stranger is signed in to an unconfirmed account (as the older answer left it)');
   const olgaLink = linkToken(mailTo(olga).find((m) => /verify-email\?token=/.test(m.html || '')));
   assert(!!olgaLink, 'and the confirmation email goes to her inbox');
   v = await call(verifyHandler, { token: olgaLink });
   let o = await userOf(olga);
   assert(v.statusCode === 403 && o.email_verified_at === null, 'she opens it on her own phone: nothing is confirmed');
   assert((await portal(olga)).length === 0 && (await linkedTo(olgaClient)) === null, 'so the stranger sees none of her records');
-  let me = await call(meHandler, undefined, { cookie: strangerCookie, method: 'GET' });
+  me = await call(meHandler, undefined, { cookie: strangerCookie, method: 'GET' });
   assert(me.statusCode === 200 && !me.body.user.email_verified_at, 'the stranger is still only in an empty, unconfirmed account');
   await new Promise((r) => setTimeout(r, 1100));   // sessions are dated to the second
   const reset2 = await createToken({ userId: o.id, kind: KIND_RESET, ttlMinutes: 30 });
@@ -176,16 +188,22 @@ async function main() {
   li = await call(loginHandler, { email: pam, password: HER_PW });
   assert(st.body.confirmed === true && li.statusCode === 200, 'and the place she signed up carries on by itself');
   assert(mailTo(pam).some((m) => !/Finish creating/.test(m.subject)), 'the welcome email goes out');
-  // (c) signed in to the account here (an older app, or "send it again" from inside)
+  // (c) signed in to the account here: an account an older app made (it
+  // was signed in by the sign-up answer, before confirming) whose owner
+  // opens the link, or taps "send it again" from inside, where they are
+  // signed in. Sign-up gives no session now, so this one is put in that state.
   const sid = addr('sid');
   const rSid = await call(signupHandler, form(sid, HER_PW), { headers: { 'x-client-platform': 'ios' } });
   const sidUser = await userOf(sid);
+  assert(rSid.statusCode === 409 && !sessionCookie(rSid) && !!sidUser, 'an older app\'s sign-up makes the account and signs nobody in');
+  await sql`UPDATE users SET confirm_required = FALSE WHERE id = ${sidUser.id}`;
+  const sidCookie = `ivy_session=${signSession(sidUser.id)}`;
   const sidLink = linkToken(mailTo(sid).find((m) => /verify-email\?token=/.test(m.html || '')));
   v = await call(verifyHandler, { token: sidLink }, { cookie: `ivy_session=${signSession(cleanupUsers[0])}` });
   assert(v.statusCode === 403, 'signed in as somebody else: not proof');
   v = await call(verifyHandler, { token: sidLink }, { cookie: `ivy_session=${signSession(sidUser.id, { imp: cleanupUsers[0] })}` });
   assert(v.statusCode === 403 && (await userOf(sid)).email_verified_at === null, 'an operator "viewing as" the account: not proof');
-  v = await call(verifyHandler, { token: sidLink }, { cookie: sessionCookie(rSid) });
+  v = await call(verifyHandler, { token: sidLink }, { cookie: sidCookie });
   assert(v.statusCode === 200 && !!(await userOf(sid)).email_verified_at, 'signed in to the account itself: confirmed, no password asked');
 
   // ════════════════════════════════════════════════════════════════

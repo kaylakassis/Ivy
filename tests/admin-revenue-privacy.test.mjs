@@ -5,7 +5,9 @@
 //     gift cards.
 //   • /api/admin/users returns it (operator only) and can sort by it.
 //   • Sign-up still accepts the previous policy version (the iPhone build in
-//     the App Store) and records exactly the version accepted.
+//     the App Store) and records exactly the version accepted. That build is
+//     answered "check your email" like everyone else (it is not signed in by
+//     the sign-up answer); the account is finished from the emailed link.
 //   • /api/auth/me flags the update; acknowledging it records the version.
 //
 // Run: node --import ./tests/bootstrap.mjs ./tests/admin-revenue-privacy.test.mjs
@@ -18,6 +20,7 @@ import usersList from '../api/admin/users.js';
 import signupHandler from '../api/auth/signup.js';
 import meHandler from '../api/auth/me.js';
 import acceptTerms from '../api/me/accept-terms.js';
+import { finishSignup } from './_lib/signup.mjs';
 
 let pass = 0, fail = 0;
 const assert = (c, l) => { if (c) { pass++; console.log('  ✓', l); } else { fail++; console.log('  ✗', l); } };
@@ -113,10 +116,17 @@ async function run() {
     assert(PRIOR_PRIVACY_VERSIONS.length > 0 && !PRIOR_PRIVACY_VERSIONS.includes(CURRENT_PRIVACY_VERSION), 'a prior version is listed');
     const oldEmail = `oldapp-${S}@example.com`;
     r = await call(signupHandler, { method: 'POST', headers: { 'x-client-platform': 'ios' }, body: { email: oldEmail, password: 'a-good-password-123', name: 'Old App', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: PRIOR_PRIVACY_VERSIONS[0] } });
-    assert(r.statusCode === 200 || r.statusCode === 201, `sign-up from the App Store build succeeds (${r.statusCode})`);
-    const oldU = (await sql`SELECT id, privacy_version FROM users WHERE email = ${oldEmail}`).rows[0];
+    // That build sends no confirmFirst, so it is told to check its email in
+    // the words of a refused request; the account is made and waits for the link.
+    assert(r.statusCode === 409 && r.body?.code === 'confirm_email' && r.body?.checkEmail === true, `sign-up from the App Store build is taken, and answered "check your email" (${r.statusCode})`);
+    let oldU = (await sql`SELECT id, privacy_version FROM users WHERE email = ${oldEmail}`).rows[0];
     if (oldU) userIds.push(oldU.id);
     assert(oldU?.privacy_version === PRIOR_PRIVACY_VERSIONS[0], 'records the version actually accepted');
+    // The person opens the link (and types the password they chose): the account is finished.
+    const done = await finishSignup({ email: oldEmail, password: 'a-good-password-123', headers: { host: 'localhost:3000' } });
+    oldU = (await sql`SELECT id, privacy_version, email_verified_at FROM users WHERE email = ${oldEmail}`).rows[0];
+    assert(done.statusCode === 200 && done.body?.confirmed === true && !!oldU?.email_verified_at && oldU.privacy_version === PRIOR_PRIVACY_VERSIONS[0],
+      `opening the emailed link finishes the account, still on the version it accepted (${done.statusCode})`);
     const audit = (await sql`SELECT version FROM legal_acceptances WHERE user_id = ${oldU?.id} AND document = 'privacy'`).rows;
     assert(audit.length === 1 && audit[0].version === PRIOR_PRIVACY_VERSIONS[0], 'audit row matches');
     r = await call(signupHandler, { method: 'POST', body: { email: `bad-${S}@example.com`, password: 'a-good-password-123', name: 'Bad', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: '1999-01-01' } });

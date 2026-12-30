@@ -472,7 +472,6 @@ export function validEmail(e) {
 // signed in by the sign-up answer any more (api/auth/signup.js). The same
 // words whether or not the address already had an account.
 export const OLDER_APP_CHECK_EMAIL_MESSAGE = 'Check your email. We sent a link to confirm your address. Open it, then come back here and choose Sign in.';
-export const ACCOUNT_EXISTS_MESSAGE = 'An account with this email already exists. Sign in instead, or reset your password.';
 export function normalizeAccountEmail(e) {
   if (typeof e !== 'string') return '';
   return e.trim().toLowerCase().slice(0, 254);

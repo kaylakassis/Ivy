@@ -20,6 +20,7 @@ import { serializeReview, publicReviewerName } from '../api/_lib/reviews.js';
 import signupHandler from '../api/auth/signup.js';
 import meHandler from '../api/auth/me.js';
 import acceptHandler from '../api/me/accept-terms.js';
+import { finishSignup } from './_lib/signup.mjs';
 
 let pass = 0, fail = 0;
 const assert = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++; console.log('  ✗', m); } };
@@ -119,14 +120,23 @@ async function main() {
     'that is at least 14 days after the Terms were published on November 29, 2026, as the Terms promise');
 
   console.log('\n[3] an older iPhone app');
+  // Like every sign-up, the older app's is answered "check your email" (in
+  // the words of a refused request, 409, which that app shows). The account
+  // is made at once, recorded with the version the app showed, and is
+  // finished when the emailed link is opened.
+  const taken = (r) => r.statusCode === 409 && r.body?.code === 'confirm_email' && r.body?.checkEmail === true;
+  const openLink = (email) => finishSignup({ email, password: 'a-good-password-123', headers: { host: HOST } });
   const signup = (email, terms, extra = {}) => { ipN++; return call(signupHandler, { method: 'POST', headers: { 'x-client-platform': 'ios', origin: 'capacitor://localhost' }, body: {
     email, password: 'a-good-password-123', name: 'Terms Tester', acceptedTermsVersion: terms, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION,
     accountEmailsConsent: true, formToken: issueFormToken(Date.now() - 5000), ...extra } }); };
   const oldEmail = `terms-old-${S}@example.com`;
   let r = await signup(oldEmail, '2026-05-05');
-  const oldUser = (await sql`SELECT id, terms_version FROM users WHERE email = ${oldEmail}`).rows[0];
+  let oldUser = (await sql`SELECT id, terms_version FROM users WHERE email = ${oldEmail}`).rows[0];
   if (oldUser) users.push(oldUser.id);
-  assert(r.statusCode === 201 && oldUser?.terms_version === '2026-05-05', `it can still create an account, recorded as the version it showed (${r.statusCode} ${JSON.stringify(r.body?.error || '')})`);
+  assert(taken(r) && oldUser?.terms_version === '2026-05-05', `it can still create an account, recorded as the version it showed (${r.statusCode} ${JSON.stringify(r.body?.error || '')})`);
+  let opened = await openLink(oldEmail);
+  oldUser = (await sql`SELECT id, terms_version, email_verified_at FROM users WHERE email = ${oldEmail}`).rows[0];
+  assert(opened.body?.confirmed === true && !!oldUser?.email_verified_at && oldUser.terms_version === '2026-05-05', `opening the emailed link finishes that account, still on the version it showed (${opened.statusCode})`);
   const acc = oldUser ? (await sql`SELECT version FROM legal_acceptances WHERE user_id = ${oldUser.id} AND document = 'terms'`).rows[0] : null;
   assert(acc?.version === '2026-05-05', 'and the acceptance record says the same');
   r = await signup(`terms-bad-${S}@example.com`, '2020-01-01');
@@ -141,9 +151,10 @@ async function main() {
   assert(r.statusCode === 400, 'acceptance of the old text is never recorded as acceptance of the new');
   const midEmail = `terms-mid-${S}@example.com`;
   r = await signup(midEmail, '2026-11-19', { acceptedPrivacyVersion: '2026-11-19' });
-  const midUser = (await sql`SELECT id, terms_version, privacy_version FROM users WHERE email = ${midEmail}`).rows[0];
+  opened = await openLink(midEmail);
+  const midUser = (await sql`SELECT id, terms_version, privacy_version, email_verified_at FROM users WHERE email = ${midEmail}`).rows[0];
   if (midUser) users.push(midUser.id);
-  assert(r.statusCode === 201 && midUser?.terms_version === '2026-11-19' && midUser?.privacy_version === '2026-11-19', 'an iPhone app carrying last week\'s documents can still sign people up, recorded as what it showed');
+  assert(taken(r) && opened.body?.confirmed === true && !!midUser?.email_verified_at && midUser?.terms_version === '2026-11-19' && midUser?.privacy_version === '2026-11-19', 'an iPhone app carrying last week\'s documents can still sign people up, recorded as what it showed');
   r = await call(meHandler, { userId: midUser.id, query: { tv: '2026-11-19', pv: '2026-11-19' }, headers: { 'x-client-platform': 'ios', origin: 'capacitor://localhost' } });
   assert(r.body.terms.needsAcceptance === false && r.body.privacy.needsAcknowledgement === false, 'and that app is asked nothing it cannot show');
 
@@ -174,10 +185,10 @@ async function main() {
   r = await call(meHandler, { userId: oldUser.id, query: { tv: CURRENT_TERMS_VERSION } });
   assert(r.body.terms.needsAcceptance === false, 'and they are not asked again');
   const newEmail = `terms-new-${S}@example.com`;
-  r = await signup(newEmail, CURRENT_TERMS_VERSION);
+  r = await signup(newEmail, CURRENT_TERMS_VERSION, { confirmFirst: true });   // the current app sends the flag
   const newUser = (await sql`SELECT id, terms_version FROM users WHERE email = ${newEmail}`).rows[0];
   if (newUser) users.push(newUser.id);
-  assert(newUser?.terms_version === CURRENT_TERMS_VERSION, 'a new sign-up on the current app accepts the current Terms');
+  assert(r.statusCode === 202 && newUser?.terms_version === CURRENT_TERMS_VERSION, `a new sign-up on the current app accepts the current Terms (${r.statusCode})`);
   const auth = read('src/lib/auth.jsx'); const modal = read('src/components/TermsAcceptModal.jsx');
   assert(/&tv=\$\{encodeURIComponent\(CURRENT_TERMS_VERSION\)\}/.test(auth), 'the app tells the server which Terms it carries');
   const intro = modal.slice(modal.indexOf('const docs ='), modal.indexOf('return ('));

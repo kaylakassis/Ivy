@@ -14,9 +14,9 @@ import signupHandler from '../api/auth/signup.js';
 
 let pass = 0, fail = 0;
 const assert = (c, l) => { if (c) { pass++; console.log('  ✓', l); } else { fail++; console.log('  ✗', l); } };
-// A browser sign-up is answered 202 (confirm the address first); the
-// phone app's own sign-up is answered 200 or 201. All three made the account.
-const signedUp = (r) => [200, 201, 202].includes(r.statusCode);
+// A sign-up that got past the gate is answered 202 "check your email"
+// (nobody is signed in until the address is confirmed).
+const signedUp = (r) => r.statusCode === 202 && r.body?.checkEmail === true;
 function makeRes() {
   return { statusCode: 200, headers: {}, body: undefined,
     status(c) { this.statusCode = c; return this; },

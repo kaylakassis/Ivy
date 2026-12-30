@@ -70,8 +70,11 @@ export default async function handler(req, res) {
     if (user) { delete user.password_hash; delete user.password_changed_at; }
     // A confirm-first sign-up being finished by this link.
     const finishing = !!user?.confirm_required && !user.email_verified_at;
+    // Read before it is taken off the row: `user` IS rows[0], so reading
+    // it afterwards always gave 'owner', and a client who confirmed their
+    // address was answered, and welcomed by email, as a business owner.
+    const role = user?.signup_role === 'client' ? 'client' : 'owner';
     if (user) { delete user.confirm_required; delete user.signup_role; }
-    const role = rows[0]?.signup_role === 'client' ? 'client' : 'owner';
     if (!user) return unauthorized(res, 'This verification link is invalid or has expired');
 
     if (valid.alreadyUsed) {

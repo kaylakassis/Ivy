@@ -1,8 +1,10 @@
 // An account on an address you do not own (security list items 11 and 24).
-//   [1] sign-up from anything but the iPhone app never signs in before the address is confirmed,
+//   [1] sign-up never signs in before the address is confirmed,
 //       and never says whether the address has an account (11)
-//   [2] iPhone apps from before this still sign up the way they expect (11)
-//   [3] "Keep my account" does not sign anyone in to an account whose address was never confirmed;
+//   [2] iPhone apps from before this are no exception: they are told to check their email in
+//       words they can show, and sign in once the link has been opened (11)
+//   [3] "Keep my account" does not sign anyone in to an account whose address was never confirmed
+//       (the older app's sign-up used to leave such accounts, signed in);
 //       the address gets a link to choose a new password, which locks the stranger out (24)
 //   [4] restoring a confirmed account still signs its owner in, and ends the sessions from before (24)
 //   [5] the page
@@ -15,7 +17,7 @@ import { ensureSchemaApplied } from '../api/_lib/ensureSchema.js';
 import { sql } from '../api/_lib/db.js';
 import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION } from '../api/_lib/legal.js';
 import { issueFormToken } from '../api/_lib/humanCheck.js';
-import { signSession, hashPassword } from '../api/_lib/auth.js';
+import { signSession, hashPassword, OLDER_APP_CHECK_EMAIL_MESSAGE } from '../api/_lib/auth.js';
 import { outbound } from './_lib/outbound.mjs';
 import signupHandler from '../api/auth/signup.js';
 import loginHandler from '../api/auth/login.js';
@@ -23,6 +25,7 @@ import meHandler from '../api/auth/me.js';
 import deleteHandler from '../api/account/delete.js';
 import restoreHandler from '../api/account/restore.js';
 import resetHandler from '../api/auth/reset-password.js';
+import { finishSignup } from './_lib/signup.mjs';
 
 let pass = 0, fail = 0;
 const assert = (c, l) => { if (c) { pass++; console.log('  ✓', l); } else { fail++; console.log('  ✗', l); } };
@@ -79,22 +82,43 @@ async function main() {
   assert(r.statusCode === 202 && typeof r.body?.ticket === 'string', 'the website (which sends the flag) is answered as before');
 
   console.log('\n[2] an iPhone app from before this');
+  // Up to 1.0.7 the app sends no flag and expected the answer to sign it
+  // in. It no longer does: the header that marks the app is one anyone can
+  // send. The app shows the words of a refused request, so that is how it
+  // is told to check its email.
   const appUser = addr('oldapp');
   r = await call(signupHandler, { body: form(appUser, PW), headers: APP });
-  assert(r.statusCode === 201 && r.body?.user?.email === appUser && typeof r.body?.token === 'string', `signs up and is signed in at once, as it expects (${r.statusCode})`);
-  assert(r.body?.token && await alive({ bearer: r.body.token }), 'and its token works');
+  assert(r.statusCode === 409 && r.body?.code === 'confirm_email' && r.body?.error === OLDER_APP_CHECK_EMAIL_MESSAGE && !/[\u2013\u2014]/.test(r.body.error),
+    `is told to check its email, in words it puts on the screen (${r.statusCode})`);
+  assert(!r.body?.token && !r.body?.user && !sessionOf(r), 'and is not signed in by the answer: no token, no session, no account details');
+  u = await row(appUser);
+  assert(u && u.confirm_required === true && !u.email_verified_at, 'its account waits for the address to be confirmed, like any other');
+  const appAnswer = JSON.stringify(r.body);
   r = await call(signupHandler, { body: form(taken, PW), headers: APP });
-  assert(r.statusCode === 400 && /already exists/.test(r.body?.error || ''), `and is told plainly when the address has an account, the only answer it understands (${r.statusCode})`);
+  assert(r.statusCode === 409 && JSON.stringify(r.body) === appAnswer && r.body?.code !== 'email_taken' && !/already exists/.test(r.body?.error || ''),
+    `and gets the very same answer for an address that has an account (${r.statusCode})`);
+  r = await call(loginHandler, { body: { email: appUser, password: PW }, headers: APP });
+  assert(r.statusCode === 401 && !r.body?.token, `it cannot sign in before the link is opened (${r.statusCode})`);
+  // The person opens the link on the phone and types the password they chose.
+  const opened = await finishSignup({ email: appUser, password: PW, headers: { host: HOST } });
+  r = await call(loginHandler, { body: { email: appUser, password: PW }, headers: APP });
+  assert(opened.body?.confirmed === true && r.statusCode === 200 && typeof r.body?.token === 'string' && await alive({ bearer: r.body.token }),
+    `once it is, the app signs in and its token works (${r.statusCode})`);
   r = await call(signupHandler, { body: form(addr('newapp'), PW, { confirmFirst: true }), headers: APP });
   assert(r.statusCode === 202 && !r.body?.token, 'the current app (which sends the flag) confirms first');
 
   console.log('\n[3] "Keep my account" on an address that was never confirmed');
-  // A stranger makes an account on someone else's address through the app
-  // path, then deletes it so Ivy emails that person a "Keep my account" link.
+  // A stranger has an account on someone else's address, then deletes it so
+  // Ivy emails that person a "Keep my account" link. Sign-up no longer
+  // hands out such an account, but the older app's sign-up did until now:
+  // signed in at once, address never confirmed. This is one of those, with
+  // the session it was given.
   const mark = addr('mark');
-  r = await call(signupHandler, { body: form(mark, STRANGER_PW), headers: APP });
-  const strangerToken = r.body?.token;
-  assert(r.statusCode === 201 && !!strangerToken, 'the stranger has an account on the address (old app path)');
+  const m = (await sql`INSERT INTO users (email, password_hash, name, terms_version, signup_role)
+    VALUES (${mark}, ${await hashPassword(STRANGER_PW)}, 'Sam Signup', ${CURRENT_TERMS_VERSION}, 'owner') RETURNING id, confirm_required, email_verified_at`).rows[0];
+  await sql`INSERT INTO workspaces (owner_id, subscription_status, trial_ends_at) VALUES (${m.id}, 'incomplete', NULL)`;
+  const strangerToken = signSession(m.id);
+  assert(m.confirm_required === false && !m.email_verified_at && await alive({ bearer: strangerToken }), 'the stranger has an account on the address, signed in, never confirmed (as the old app path left it)');
   const before = outbound.emails.length;
   r = await call(deleteHandler, { bearer: strangerToken, body: { confirmEmail: mark, password: STRANGER_PW } });
   assert(r.statusCode === 200 && r.body?.deleted === true, `and deletes it (${r.statusCode})`);
