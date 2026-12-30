@@ -161,7 +161,7 @@ export default function VerifyEmailPage() {
             </div>
             <h1 className="page-title" style={{ margin: 0, fontSize: 24 }}>Email confirmed</h1>
             <p style={{ margin: 0, color: 'var(--fg-2)', fontSize: 13.5, lineHeight: 1.55 }}>
-              Your Ivy account is ready. Go back to where you signed up (the Ivy app or the other tab) and it will carry on by itself.
+              Your Ivy account is ready. Go back to where you signed up (the Ivy app or the other tab) and it will carry on by itself. If it is still on the sign-up screen, choose Sign in there and use your email and password.
             </p>
             <Link to={`/signin${confirmedEmail ? `?email=${encodeURIComponent(confirmedEmail)}` : ''}`} className="btn btn-primary"
               style={{ justifyContent: 'center', padding: '12px 14px', minHeight: 44 }}>

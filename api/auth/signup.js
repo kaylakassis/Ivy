@@ -14,8 +14,8 @@
 // itself.
 import { sql } from '../_lib/db.js';
 import {
-  hashPassword, signSession, setSessionCookie, validEmail, isNativeClient,
-  normalizeAccountEmail, isUniqueViolation, ACCOUNT_EXISTS_MESSAGE,
+  hashPassword, validEmail, isNativeClient,
+  normalizeAccountEmail, isUniqueViolation, OLDER_APP_CHECK_EMAIL_MESSAGE,
 } from '../_lib/auth.js';
 import { validatePassword } from '../_lib/passwordPolicy.js';
 import { readBody } from '../_lib/body.js';
@@ -26,7 +26,7 @@ import { isDisposableEmail, DISPOSABLE_EMAIL_MESSAGE } from '../_lib/disposableE
 import { checkMailDomain, UNDELIVERABLE_EMAIL_MESSAGE } from '../_lib/mailDomain.js';
 import { noteSignupRefusal } from '../_lib/signupLog.js';
 import { canonicalInbox } from '../_lib/emailCanonical.js';
-import { ipDailyCapReached, noteBusinessCreated, inboxCapReached, IP_DAILY_MESSAGE, INBOX_LIMIT_MESSAGE } from '../_lib/signupCaps.js';
+import { ipDailyCapReached, noteBusinessCreated, inboxCapReached, IP_DAILY_MESSAGE } from '../_lib/signupCaps.js';
 
 // Two-letter country of the request, from the hosting network's header
 // (Vercel sets x-vercel-ip-country; Cloudflare cf-ipcountry). null when
@@ -39,11 +39,9 @@ import { requireSameOrigin } from '../_lib/security.js';
 import { requireGate, getLaunchMode, signupBypass } from '../_lib/earlyAccess.js';
 import { createToken, KIND_VERIFY, appUrl } from '../_lib/tokens.js';
 import { sendEmail, emailShell } from '../_lib/email.js';
-import { renderWelcome } from '../_lib/welcome-content.js';
-import { isOperatorAccount } from '../_lib/admin.js';
 import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION, acceptablePrivacyVersion, acceptableTermsVersion, HIPAA_CONFIRMATION_VERSION } from '../_lib/legal.js';
 import { recordReferralSignup } from '../_lib/referrals.js';
-import { badRequest, created, methodNotAllowed, serverError } from '../_lib/json.js';
+import { badRequest, methodNotAllowed, serverError } from '../_lib/json.js';
 import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
 import { parseSignupConsent, recordSignupConsent, ACCOUNT_EMAILS_REQUIRED_MESSAGE } from '../_lib/emailConsent.js';
 
@@ -209,31 +207,31 @@ export default async function handler(req, res) {
 
     // Case-insensitive: an older row stored as "Irene@x.com" still owns
     // "irene@x.com".
-    // Confirm-first (the website and current app builds send confirmFirst):
-    // the answer is "check your email" whatever was typed, and the truth
-    // goes to the inbox, so sign-up cannot be used to test which addresses
-    // have an Ivy account (api/_lib/signupTicket.js). iPhone app versions
-    // from before this do not send the flag and are answered the way they
-    // expect, with the "already has an account" answer capped per network.
-    // Only they are: the older answer (signed in at once, before the
-    // address is confirmed) is kept for requests that come from the app
-    // and nothing else. The website and the current app always send the
-    // flag, so any other request without it is treated as if it had it.
-    // The app's marker is a header anyone can copy, so this narrows the
-    // older path rather than closing it; what an unconfirmed account is
-    // kept from doing is what closes it (restore.js, operator-pass.js,
-    // clientPortal.js, the invite endpoints).
-    const confirmFirst = body.confirmFirst === true || !isNativeClient(req);
+    // Confirm first, always. The answer is "check your email" whatever was
+    // typed, and the truth goes to the inbox, so sign-up cannot be used to
+    // test which addresses have an Ivy account (api/_lib/signupTicket.js),
+    // and nobody is signed in to an account on an address they have not
+    // shown is theirs.
+    //
+    // iPhone app versions up to 1.0.7 do not know this flow: they expect
+    // to be signed in by this very answer. They used to be, and the only
+    // thing that marked a request as coming from one of them was a header
+    // anyone can copy, so that older answer was open to anyone. It is gone.
+    // Those versions show the words of a refused request on the sign-up
+    // screen, so they are sent the same "check your email" news that way
+    // (checkEmail below): the person opens the link, comes back to the
+    // app and signs in. The words are the same whether or not the address
+    // already had an account.
+    const olderApp = body.confirmFirst !== true && isNativeClient(req);
+    const checkEmail = (ticket) => (olderApp
+      ? res.status(409).json({ error: OLDER_APP_CHECK_EMAIL_MESSAGE, code: 'confirm_email', checkEmail: true })
+      : res.status(202).json({ checkEmail: true, ticket }));
     const existing = await sql`SELECT id, email, name, deleted_at, confirm_required, email_verified_at FROM users WHERE LOWER(email) = ${emailKey}`;
     const live = existing.rows.find((row) => !row.deleted_at);
     // Hashed before the branch so an existing address takes as long to
     // answer as a new one.
     const password_hash = await hashPassword(password);
-    if (live && !confirmFirst) {
-      if (await enforce(req, res, [{ key: `signup-taken:ip:${ip}`, max: 5, windowSeconds: 60 * 60 }])) return;
-      return badRequest(res, ACCOUNT_EXISTS_MESSAGE, { code: 'email_taken' });
-    }
-    if (live && confirmFirst) {
+    if (live) {
       const unfinished = live.confirm_required && !live.email_verified_at;
       if (!unfinished) {
         // A real account. Tell its owner, by email, at most a few times a
@@ -254,19 +252,19 @@ export default async function handler(req, res) {
             }),
           }).catch((e) => console.error('[signup] existing-account email failed:', e?.message));
         }
-        return res.status(202).json({ checkEmail: true, ticket: makeDecoyTicket() });
+        return checkEmail(makeDecoyTicket());
       }
       // An earlier sign-up for this address that was never finished. The
       // newest attempt replaces it (its details and password are the ones
       // that count, and the older email's link stops working). Capped so
       // it cannot be used to keep cancelling someone's sign-up.
       const quota = await rateLimit({ key: `signup-redo:${emailKey}`, max: 5, windowSeconds: 24 * 60 * 60 });
-      if (!quota.allowed) return res.status(202).json({ checkEmail: true, ticket: makeDecoyTicket() });
+      if (!quota.allowed) return checkEmail(makeDecoyTicket());
       await sql`DELETE FROM users WHERE id = ${live.id} AND confirm_required = TRUE AND email_verified_at IS NULL`;
     }
     // The same person finishing a sign-up they had started: not a new account
     // as far as the day's cap goes.
-    const redoOfUnfinished = !!(live && confirmFirst);
+    const redoOfUnfinished = !!live;
     for (const row of existing.rows) {
       // Self-heal: a soft-deleted row squatting on an unmangled email
       // (deletion paths mangle the address to free it, but a legacy or
@@ -287,10 +285,6 @@ export default async function handler(req, res) {
       const cap = await inboxCapReached(emailKey);
       if (cap.reached) {
         await noteSignupRefusal('same_inbox');
-        if (!confirmFirst) {
-          if (await enforce(req, res, [{ key: `signup-taken:ip:${ip}`, max: 5, windowSeconds: 60 * 60 }])) return;
-          return badRequest(res, INBOX_LIMIT_MESSAGE, { code: 'inbox_limit' });
-        }
         const quota = await rateLimit({ key: `signup-inbox-mail:${inbox}`, max: 2, windowSeconds: 24 * 60 * 60 });
         if (quota.allowed) {
           await sendEmail({
@@ -307,7 +301,7 @@ export default async function handler(req, res) {
             }),
           }).catch((e) => console.error('[signup] inbox-limit email failed:', e?.message));
         }
-        return res.status(202).json({ checkEmail: true, ticket: makeDecoyTicket() });
+        return checkEmail(makeDecoyTicket());
       }
     }
 
@@ -329,15 +323,14 @@ export default async function handler(req, res) {
           ${emailKey}, ${password_hash}, ${cleanName},
           ${termsVersionAccepted}, NOW(),
           ${privacyVersionAccepted}, NOW(),
-          ${confirmFirst ? null : new Date().toISOString()}, NOW(), ${signupCountry}, ${role}, ${confirmFirst}, ${Number.isFinite(human.ageMs) ? human.ageMs : null},
+          NULL, NOW(), ${signupCountry}, ${role}, TRUE, ${Number.isFinite(human.ageMs) ? human.ageMs : null},
           ${inbox}
         )
         RETURNING id, email, name, created_at, email_verified_at
       `;
     } catch (insErr) {
       if (isUniqueViolation(insErr)) {
-        if (confirmFirst) return res.status(202).json({ checkEmail: true, ticket: makeDecoyTicket() });
-        return badRequest(res, ACCOUNT_EXISTS_MESSAGE, { code: 'email_taken' });
+        return checkEmail(makeDecoyTicket());
       }
       throw insErr;
     }
@@ -471,101 +464,29 @@ export default async function handler(req, res) {
       }
     }
 
-    // Confirm-first: no session yet. One email with the link that finishes
-    // the account; the welcome email follows once it is opened
-    // (api/auth/verify-email.js).
-    if (confirmFirst) {
-      try {
-        const raw = await createToken({ userId: user.id, kind: KIND_VERIFY, ttlMinutes: VERIFY_TTL_MIN });
-        await sendEmail({
-          to: emailKey,
-          subject: 'Finish creating your Ivy account',
-          html: emailShell({
-            heading: 'One tap to finish',
-            body: `<p>${user.name ? `Hi ${escapeHtml(firstName(user.name))},` : 'Hi,'}</p>
-                   <p>Tap the button below to confirm this is your email and finish creating your Ivy account.</p>
-                   <p>This link expires in 24 hours.</p>`,
-            ctaText: 'Finish creating my account',
-            ctaUrl: `${appUrl()}/verify-email?token=${encodeURIComponent(raw)}`,
-            footer: 'If you did not ask for an Ivy account, you can ignore this email and nothing will be created.',
-          }),
-        });
-      } catch (mailErr) {
-        // The account exists but cannot be finished without the link. The
-        // screen offers "Send it again", which redoes the sign-up.
-        console.error('[signup] confirmation email failed:', mailErr?.message);
-      }
-      return res.status(202).json({ checkEmail: true, ticket: makeSignupTicket(user.id) });
-    }
-
-    const sessionToken = signSession(user.id);
-    setSessionCookie(res, sessionToken);
-
-    // Send the verification + welcome emails in parallel so we wait
-    // ~max(t1, t2) instead of t1 + t2 - Resend's API can take 1-3s
-    // each on a cold path, and back-to-back awaits used to push the
-    // function over Vercel's 10s timeout, killing the second send
-    // mid-flight. Promise.allSettled ensures one failure doesn't
-    // cancel the other; the response carries which (if any) failed
-    // so the frontend can show "verification email couldn't be sent -
-    // resend it from your account" instead of silently swallowing.
-    const verifyTokenP = createToken({
-      userId: user.id, kind: KIND_VERIFY, ttlMinutes: VERIFY_TTL_MIN,
-    });
-    const verifyEmailP = verifyTokenP.then((raw) => {
-      const link = `${appUrl()}/verify-email?token=${encodeURIComponent(raw)}`;
-      return sendEmail({
+    // No session yet. One email with the link that finishes the account;
+    // the welcome email follows once it is opened (api/auth/verify-email.js).
+    try {
+      const raw = await createToken({ userId: user.id, kind: KIND_VERIFY, ttlMinutes: VERIFY_TTL_MIN });
+      await sendEmail({
         to: emailKey,
-        subject: 'Confirm your email for Ivy',
+        subject: 'Finish creating your Ivy account',
         html: emailShell({
-          heading: 'Confirm your email',
-          body: `<p>${user.name ? `Hi ${escapeHtml(user.name)},` : 'Hi,'}</p>
-                 <p>Tap the button below to confirm this is your email. It keeps your account secure and unlocks email notifications.</p>
+          heading: 'One tap to finish',
+          body: `<p>${user.name ? `Hi ${escapeHtml(firstName(user.name))},` : 'Hi,'}</p>
+                 <p>Tap the button below to confirm this is your email and finish creating your Ivy account.</p>
                  <p>This link expires in 24 hours.</p>`,
-          ctaText: 'Confirm my email',
-          ctaUrl: link,
-          footer: `If you didn't create an Ivy account, you can ignore this email.`,
+          ctaText: 'Finish creating my account',
+          ctaUrl: `${appUrl()}/verify-email?token=${encodeURIComponent(raw)}`,
+          footer: 'If you did not ask for an Ivy account, you can ignore this email and nothing will be created.',
         }),
       });
-    });
-
-    const welcomeOut = renderWelcome({
-      name: firstName(cleanName),
-      appUrl: appUrl(),
-      variant: role === 'client' ? 'client' : 'owner',
-    });
-    const welcomeEmailP = sendEmail({
-      to: emailKey, subject: welcomeOut.subject, html: welcomeOut.html,
-    });
-
-    const [verifyResult, welcomeResult] = await Promise.allSettled([
-      verifyEmailP, welcomeEmailP,
-    ]);
-    const emailErrors = {};
-    if (verifyResult.status === 'rejected') {
-      console.error('[signup] verification email failed:', verifyResult.reason?.message);
-      emailErrors.verification = verifyResult.reason?.message || 'send failed';
+    } catch (mailErr) {
+      // The account exists but cannot be finished without the link. The
+      // screen offers "Send it again", which redoes the sign-up.
+      console.error('[signup] confirmation email failed:', mailErr?.message);
     }
-    if (welcomeResult.status === 'rejected') {
-      console.error('[signup] welcome email failed:', welcomeResult.reason?.message);
-      emailErrors.welcome = welcomeResult.reason?.message || 'send failed';
-    }
-
-    const responsePayload = {
-      // Same field as login returns. Never true here: an operator's
-      // address counts only once it is confirmed.
-      user: { ...user, isSuperAdmin: isOperatorAccount(user) },
-      role,
-      // Surface email send errors to the client. Frontend can show a
-      // banner ("we couldn't send your verification email - resend it
-      // from your account page") instead of pretending everything
-      // worked. Empty object means both succeeded.
-      emailErrors: Object.keys(emailErrors).length ? emailErrors : undefined,
-    };
-    // Native shells get the JWT in the body - see auth/login.js for the
-    // explanation; same constraint applies here.
-    if (isNativeClient(req)) responsePayload.token = sessionToken;
-    return created(res, responsePayload);
+    return checkEmail(makeSignupTicket(user.id));
   } catch (err) {
     return serverError(res, err);
   }
