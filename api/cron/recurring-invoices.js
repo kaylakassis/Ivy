@@ -65,12 +65,16 @@ async function handler(req, res) {
           // used to keep billing its clients all that time). The joins are
           // inner on purpose: no owner, a deleted owner, or data already
           // purged all mean "not running".
+          // The zone comes through pg_timezone_names (z.name): a stored
+          // name this database does not know would fail the batch for every
+          // business, so that one is treated as UTC.
           `SELECT ri.id FROM recurring_invoices ri
             JOIN workspaces w ON w.id = ri.workspace_id AND w.data_purged_at IS NULL
             JOIN users u ON u.id = w.owner_id AND u.deleted_at IS NULL
             LEFT JOIN calendar_settings cs ON cs.workspace_id = ri.workspace_id
+            LEFT JOIN pg_timezone_names z ON z.name = cs.timezone
             WHERE ri.status = 'active'
-              AND ri.next_run_at <= (NOW() AT TIME ZONE COALESCE(cs.timezone, 'UTC'))::date
+              AND ri.next_run_at <= (NOW() AT TIME ZONE COALESCE(z.name, 'UTC'))::date
               ${shardFilter}
             ORDER BY ri.next_run_at ASC
             LIMIT ${BATCH_SIZE}`,

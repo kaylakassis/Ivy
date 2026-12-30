@@ -19,6 +19,9 @@
 // pages whose crop box doesn't start at 0,0. Text and images are rotated
 // with the page so they read upright for the viewer.
 //
+// A PDF whose bytes no longer match the fingerprint taken when it was
+// attached is refused (code 'source_pdf_changed'), see below.
+//
 // Failures are surfaced (caller logs + falls back to no final PDF)
 // rather than blocking completion - the canonical record is still the
 // document_signers rows + completion_hash.
@@ -46,6 +49,17 @@ export async function stampCompletedPdf({ pdfUrl, pdfBytes, fields, signers, doc
   }
   const sourceBytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
   const sourceHash = crypto.createHash('sha256').update(sourceBytes).digest('hex');
+  // The file must still be the one the server read and fingerprinted when
+  // the owner attached it (documents.source_pdf_sha256). If the bytes at
+  // that address are different now, signatures are never put on them: the
+  // signers agreed to the other file. Documents from before the
+  // fingerprint existed have nothing to compare and are stamped as before.
+  const expectedHash = String(doc?.source_pdf_sha256 || '').trim().toLowerCase();
+  if (expectedHash && expectedHash !== sourceHash) {
+    const err = new Error('the PDF is not the file that was sent for signing');
+    err.code = 'source_pdf_changed';
+    throw err;
+  }
   const pdf = await PDFDocument.load(sourceBytes, { ignoreEncryption: true, updateMetadata: false });
   const helv = await pdf.embedFont(StandardFonts.Helvetica);
   const helvBold = await pdf.embedFont(StandardFonts.HelveticaBold);

@@ -29,6 +29,7 @@ import AssistantChecksTab from './AssistantChecksTab.jsx';
 import { confirmAction, showNotice } from '../../lib/confirm.js';
 
 import { labelled } from '../../lib/labelled.js';
+import { isIvyWebPage } from '../../lib/publicUrl.js';
 const TABS = [
   { id: 'overview',   label: 'Overview',   icon: 'Trending' },
   { id: 'readiness',  label: 'Readiness',  icon: 'Check' },
@@ -303,7 +304,7 @@ function BugDetail({ report, onTriage }) {
       <div>
         <Row k="From"        v={report.userEmail || '(deleted user)'}/>
         <Row k="Submitted"   v={new Date(report.createdAt).toLocaleString()}/>
-        <Row k="On page"     v={report.url ? <a href={report.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)' }}>{report.url}</a> : '-'}/>
+        <Row k="On page"     v={report.url ? (isIvyWebPage(report.url) ? <a href={report.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)' }}>{report.url}</a> : report.url) : '-'}/>
         <Row k="Viewport"    v={report.viewport}/>
         <Row k="App version" v={report.appVersion ? <code>{report.appVersion}</code> : '-'}/>
         <Row k="User agent"  v={report.userAgent}/>

@@ -19,6 +19,7 @@
 // normalized URL string on success.
 import dns from 'node:dns';
 import net from 'node:net';
+import { isOwnBlobHost } from './blobScope.js';
 
 // ── IPv4 ────────────────────────────────────────────────────────────────
 // Parses dotted-decimal plus the legacy forms some parsers still accept
@@ -188,19 +189,19 @@ export async function assertPublicHttpsUrl(raw, { lookup = dns.promises.lookup, 
   return u.toString();
 }
 
-// Files we uploaded ourselves live on the platform blob store. Anything
-// else is refused before we fetch it.
-const BLOB_HOST_RE = /^[a-z0-9][a-z0-9-]*\.(?:public\.)?blob\.vercel-storage\.com$/i;
+// Files we uploaded ourselves live in this app's own blob store
+// (api/_lib/blobScope.js isOwnBlobHost). Anything else, a file in some
+// other Blob store included, is refused before we fetch it.
 export function isPlatformBlobUrl(raw) {
   try {
     const u = new URL(String(raw));
-    return u.protocol === 'https:' && !u.username && !u.password && BLOB_HOST_RE.test(u.hostname);
+    return u.protocol === 'https:' && !u.username && !u.password && isOwnBlobHost(u.hostname);
   } catch {
     return false;
   }
 }
 export function assertPlatformBlobUrl(raw, { what = 'file URL' } = {}) {
   const u = parseHttpsUrl(raw, what);
-  if (!BLOB_HOST_RE.test(u.hostname)) throw new Error(`${what} must point at an uploaded file`);
+  if (!isOwnBlobHost(u.hostname)) throw new Error(`${what} must point at an uploaded file`);
   return u.toString();
 }

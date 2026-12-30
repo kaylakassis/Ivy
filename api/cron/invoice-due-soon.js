@@ -53,12 +53,15 @@ async function handler(req, res) {
              GREATEST(0, EXTRACT(DAY FROM i.due_date::timestamp - NOW())::int) AS days_until_due
            FROM invoices i
            LEFT JOIN calendar_settings cs ON cs.workspace_id = i.workspace_id
+           -- z.name, never cs.timezone itself: a stored zone this database does
+           -- not know would fail the whole batch. That business counts as UTC.
+           LEFT JOIN pg_timezone_names z ON z.name = cs.timezone
            WHERE i.status = 'sent'
              AND i.payment_processing_at IS NULL
              AND i.archived_at IS NULL
              AND i.due_date IS NOT NULL
-             AND i.due_date >= (NOW() AT TIME ZONE COALESCE(cs.timezone, 'UTC'))::date
-             AND i.due_date <= (NOW() AT TIME ZONE COALESCE(cs.timezone, 'UTC'))::date + ($1::int)
+             AND i.due_date >= (NOW() AT TIME ZONE COALESCE(z.name, 'UTC'))::date
+             AND i.due_date <= (NOW() AT TIME ZONE COALESCE(z.name, 'UTC'))::date + ($1::int)
              AND i.client_email IS NOT NULL
              AND i.due_soon_reminder_sent_at IS NULL
              ${shardFilter}

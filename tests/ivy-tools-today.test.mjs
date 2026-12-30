@@ -172,10 +172,11 @@ async function run() {
     await sql`UPDATE bookings SET cancelled_at = NOW() WHERE id = ${cancelled.id}`;
     await refused('use_package_session', { booking_id: cancelled.id }, /cancelled booking/, 'cancelled booking refused');
 
-    const pk = await executeIvyTool('create_package', { name: `Dup ${S}`, session_count: 5, price: 200, service_ids: [A.svc, A.svc, A.svc.toUpperCase()] }, ctx);
+    // create_package waits for the owner's Approve; these are approved runs.
+    const pk = await runApprovedTool('create_package', { name: `Dup ${S}`, session_count: 5, price: 200, service_ids: [A.svc, A.svc, A.svc.toUpperCase()] }, ctx);
     const row = pk.package ? await one(sql`SELECT service_ids FROM packages WHERE id = ${pk.package.id}`) : null;
     assert(row && row.service_ids.length === 1, `create_package with a repeated service id works (${pk.error || 'ok'})`);
-    const pkB = await executeIvyTool('create_package', { name: 'Steal', session_count: 5, price: 1, service_ids: [A.svc] }, B.ctx);
+    const pkB = await runApprovedTool('create_package', { name: 'Steal', session_count: 5, price: 1, service_ids: [A.svc] }, B.ctx);
     assert(/not in this workspace/.test(pkB.error || ''), "create_package refuses another business's service");
   }
 

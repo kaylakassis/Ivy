@@ -871,6 +871,14 @@ async function maybeStampFinalPdf(doc) {
     return bytes;
   } catch (err) {
     console.error('[sign] signed PDF build failed:', err.message);
+    if (err?.code === 'source_pdf_changed') {
+      // The uploaded file was swapped after it was sent: no signed copy is
+      // made from it, and the document's own history says why.
+      await appendActivity(doc.id, {
+        kind: 'file_changed',
+        text: 'No signed copy was made: the PDF is not the same file that was sent for signing.',
+      }).catch(() => {});
+    }
     return null;
   }
 }

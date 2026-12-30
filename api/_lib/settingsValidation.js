@@ -138,9 +138,9 @@ export function validateBusinessBasics(fields) {
   }
   if ('timezone' in f) {
     const tz = f.timezone == null || f.timezone === '' ? null : String(f.timezone).trim();
-    // Intl-only here (this validator is sync); the async validateTimezone
-    // above additionally checks pg_timezone_names — the schema backfill
-    // resets any PG-unknown name to UTC so crons can't break either way.
+    // Intl-only here (this validator is sync). A caller that SAVES the
+    // result must also await validateTimezone above, which checks
+    // pg_timezone_names (api/_lib/ivyTools.js update_settings does).
     if (tz && !isValidTimeZone(tz)) return { error: `"${tz}" is not a valid IANA timezone (e.g. America/New_York)` };
     patch.timezone = tz;
   }

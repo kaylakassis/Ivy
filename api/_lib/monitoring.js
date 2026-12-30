@@ -17,6 +17,7 @@
 import crypto from 'crypto';
 import { redact, redactObject } from './logRedact.js';
 import { sendCrashReport } from './crashReport.js';
+import { scrubUrl } from '../../src/lib/scrubUrl.js';
 
 // Expected refusals, not faults: never reported. A match anywhere in the
 // error's message, or in "Name: message", leaves it out.
@@ -87,7 +88,7 @@ export function reportError(err, { req, extra, workspaceId, userId } = {}) {
   console.error('[monitoring]', redact(err?.message || String(err)), {
     requestId: reqId,
     method: req?.method,
-    url: redact(req?.url),
+    url: redact(scrubUrl(req?.url)),
     workspaceId, userId,
     ...redactObject(extra || {}),
   });
@@ -105,7 +106,9 @@ export function reportError(err, { req, extra, workspaceId, userId } = {}) {
   if (req) {
     contexts.request = {
       method: req.method,
-      url: req.url,
+      // Without the secret part of a link (/api/sign/<token>, ?token=...):
+      // the error service is a third party and keeps what it is sent.
+      url: scrubUrl(req.url),
       userAgent: req.headers?.['user-agent'],
     };
   }

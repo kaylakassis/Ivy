@@ -36,7 +36,7 @@ function signupCountryOf(req) {
   return /^[A-Z]{2}$/.test(raw) && raw !== 'XX' ? raw : null;
 }
 import { requireSameOrigin } from '../_lib/security.js';
-import { requireGate, getLaunchMode, hasBypassCookie } from '../_lib/earlyAccess.js';
+import { requireGate, getLaunchMode, signupBypass } from '../_lib/earlyAccess.js';
 import { createToken, KIND_VERIFY, appUrl } from '../_lib/tokens.js';
 import { sendEmail, emailShell } from '../_lib/email.js';
 import { renderWelcome } from '../_lib/welcome-content.js';
@@ -80,7 +80,9 @@ export default async function handler(req, res) {
   // visitor entered the beta-bypass password (which sets the ea_pass
   // cookie). Beta testers + select users sail through to normal signup +
   // onboarding; everyone else is steered to the waitlist landing page.
-  if (await getLaunchMode() === 'waitlist' && !(await hasBypassCookie(req))) {
+  const waitlisted = await getLaunchMode() === 'waitlist';
+  const bypass = waitlisted ? await signupBypass(req) : null;
+  if (waitlisted && !bypass) {
     res.status(403).json({
       error: 'Signups open at launch. Join the waitlist to get notified.',
       code:  'waitlist_only',
@@ -101,6 +103,15 @@ export default async function handler(req, res) {
     // everything below works on the normalised key.
     const emailKey = normalizeAccountEmail(email);
     if (!validEmail(emailKey)) return badRequest(res, 'Invalid email');
+    // A personal waitlist invite lets in the address it was sent to and no
+    // other (api/_lib/earlyAccess.js signupBypass).
+    if (bypass?.via === 'invite' && normalizeAccountEmail(bypass.email) !== emailKey) {
+      res.status(403).json({
+        error: `This invite was sent to ${bypass.email}. Sign up with that email address, or ask for a new invite.`,
+        code:  'invite_other_email',
+      });
+      return;
+    }
     const pwCheck = validatePassword(password);
     if (!pwCheck.ok) return badRequest(res, pwCheck.error);
     // Name is required so we can address the user in emails + show

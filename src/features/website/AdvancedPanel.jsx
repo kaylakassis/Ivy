@@ -258,8 +258,11 @@ function FormsTab({ site, set }) {
 }
 
 // ---------- Redirects ----------
-// Stored as { from: 'old-page' (no leading slash), to: '/new-page' or a
-// full web address }. The owner picks the new page from a list.
+// Stored as { from: 'old-page' (no leading slash), to: '/new-page' }. The
+// owner picks the new page from a list. A rule can only lead to a page of
+// the same site: the server no longer keeps or follows one that names
+// another website (api/_lib/publicSite.js internalRedirectTarget), so a
+// rule saved that way before shows a note asking for a page instead.
 const CUSTOM_TO = '__custom';
 function RedirectsTab({ site, set }) {
   const rows = site.redirects || [];
@@ -298,18 +301,18 @@ function RedirectsTab({ site, set }) {
               </button>
             </div>
             <Field label="Send to">
-              <select value={toMode} aria-label="Send to"
-                onChange={(e) => update(i, { to: e.target.value === CUSTOM_TO ? 'https://' : e.target.value })}
+              <select value={toMode === CUSTOM_TO ? '' : toMode} aria-label="Send to"
+                onChange={(e) => update(i, { to: e.target.value })}
                 style={inputS}>
                 <option value="">Choose a page…</option>
                 <option value="/">Home page</option>
                 {pages.map((p) => <option key={p.id || p.slug} value={pageValue(p.slug)}>{p.title || p.slug}</option>)}
-                <option value={CUSTOM_TO}>A web address</option>
               </select>
             </Field>
             {toMode === CUSTOM_TO && (
-              <input type="url" value={to} onChange={(e) => update(i, { to: e.target.value })}
-                placeholder="Paste the web address" aria-label="Web address" style={inputS}/>
+              <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>
+                This one pointed somewhere that is not a page on your site, so it no longer works. Choose a page above, or remove it.
+              </div>
             )}
           </div>
         );

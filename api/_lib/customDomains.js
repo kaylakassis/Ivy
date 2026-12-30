@@ -79,3 +79,50 @@ export async function checkCustomDomainForWorkspace(input, workspaceId) {
   }
   return { domain };
 }
+
+// ── Which business a host may show ──────────────────────────────────────
+// Every connected domain points at the same app, so without a check any
+// domain answered for any business: theirdomain.com/site/<someone else>
+// and theirdomain.com/book/<someone else> showed another business's pages
+// under a name its owner never agreed to. On a connected domain only the
+// business that verified it is shown. Ivy's own hosts (the reserved roots
+// above, plus the configured app host) show every business as before.
+function ownAppHosts() {
+  const out = new Set();
+  for (const v of [process.env.APP_URL, process.env.PUBLIC_HOST, process.env.VERCEL_URL]) {
+    const h = String(v || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '');
+    if (h) out.add(h);
+  }
+  return out;
+}
+
+export function requestHost(req) {
+  const raw = req?.headers?.['x-forwarded-host'] || req?.headers?.host || '';
+  return String(raw).split(',')[0].trim().toLowerCase().replace(/:\d+$/, '').replace(/\.+$/, '');
+}
+
+export function isPlatformRequestHost(host) {
+  const h = String(host || '').toLowerCase();
+  // No host (a direct function call), an IP literal, or one of ours.
+  if (!h || /^[\d.]+$/.test(h) || h.startsWith('[')) return true;
+  return isReservedDomain(h) || ownAppHosts().has(h);
+}
+
+// True when the page of `workspaceId` may be served on this request's
+// host: always on Ivy's own hosts; on any other host only for the business
+// that verified that domain (bare and www count as one, as in
+// api/_lib/publicSite.js).
+export async function hostShowsWorkspace(req, workspaceId) {
+  const host = requestHost(req);
+  if (isPlatformRequestHost(host)) return true;
+  if (!workspaceId) return false;
+  const bare = host.replace(/^www\./, '');
+  const variants = Array.from(new Set([host, bare, `www.${bare}`]));
+  const { rows } = await sql`
+    SELECT 1 FROM websites
+     WHERE lower(custom_domain) = ANY(${variants})
+       AND domain_status = 'verified'
+       AND workspace_id = ${workspaceId}
+     LIMIT 1`;
+  return rows.length > 0;
+}

@@ -48,12 +48,26 @@ export async function forgetMemory(workspaceId, id) {
 
 // Forget by a matching phrase (case-insensitive substring), workspace-scoped.
 // Returns how many were removed.
+// The phrase is matched as written (a % or _ in it is not a wildcard), so
+// what is removed is exactly what memoriesMatching listed on the approval
+// card.
 export async function forgetMemoryMatching(workspaceId, query) {
   const q = String(query || '').trim();
   if (!q) return 0;
   const r = await sql`
     DELETE FROM ivy_memory
-     WHERE workspace_id = ${workspaceId} AND content ILIKE ${'%' + q + '%'}
+     WHERE workspace_id = ${workspaceId} AND POSITION(LOWER(${q}) IN LOWER(content)) > 0
      RETURNING id`;
   return r.rows.length;
+}
+
+// The notes forgetMemoryMatching would remove, newest first.
+export async function memoriesMatching(workspaceId, query) {
+  const q = String(query || '').trim();
+  if (!q || !workspaceId) return [];
+  const { rows } = await sql`
+    SELECT content FROM ivy_memory
+     WHERE workspace_id = ${workspaceId} AND POSITION(LOWER(${q}) IN LOWER(content)) > 0
+     ORDER BY created_at DESC`;
+  return rows.map((r) => String(r.content || ''));
 }

@@ -9,10 +9,12 @@
 //
 // The document row is re-read on every request: a deleted document, a
 // signed copy that no longer exists, or a stored address outside the
-// platform blob store all answer 404. Private blobs are streamed through
-// this function; public-store files (unguessable addresses) are reached
-// with a no-store redirect, so the storage address is never kept in any
-// API response, page, or email.
+// platform blob store all answer 404. Every file is streamed through this
+// function, private or public store alike. Public-store files used to be
+// reached with a redirect, which handed the browser (and its history, and
+// anything the link was pasted into) the file's permanent storage address:
+// a link that never expires, for a document whose own link lasts a day.
+// The storage address now never leaves the server.
 //
 // Static sibling of [id].js so Vercel routes /api/documents/file here.
 import { get } from '@vercel/blob';
@@ -85,8 +87,32 @@ export default async function handler(req, res) {
       return res.end();
     }
 
-    res.statusCode = 302;
-    res.setHeader('Location', url);
+    // Public store: fetch the bytes here and pass them on. A byte range the
+    // viewer asks for is passed through (206), so a large PDF can still be
+    // read in parts. Only a 200 or 206 from storage is ever relayed.
+    const asked = typeof req.headers?.range === 'string' ? req.headers.range.trim() : '';
+    const range = /^bytes=\d*-\d*$/.test(asked) && asked !== 'bytes=-' ? asked : null;
+    const upstream = await fetch(url, {
+      method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+      headers: { 'Accept-Encoding': 'identity', ...(range ? { Range: range } : {}) },
+      redirect: 'error',
+    });
+    if (upstream.status !== 200 && upstream.status !== 206) return notFound(res, 'File not found');
+    res.statusCode = upstream.status;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const head = (name) => upstream.headers?.get?.(name) || '';
+    if (!head('content-encoding') && /^\d+$/.test(head('content-length'))) res.setHeader('Content-Length', head('content-length'));
+    if (upstream.status === 206 && head('content-range')) res.setHeader('Content-Range', head('content-range'));
+    if (req.method === 'HEAD') return res.end();
+    if (!upstream.body?.getReader) return res.end(Buffer.from(await upstream.arrayBuffer()));
+    const reader = upstream.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      res.write(Buffer.from(value));
+    }
     return res.end();
   } catch (err) {
     return serverError(res, err);

@@ -9,7 +9,7 @@
 // lesson travels as an outline row (id, type, title, module, unlocksAt)
 // with no body, file, media, video id, images or attachments.
 import { sql } from './db.js';
-import { blobPathnameForWorkspace } from './blobScope.js';
+import { blobPathnameForWorkspace, isOwnBlobUrl } from './blobScope.js';
 import { parseYouTubeId, serializeItem } from './programs.js';
 
 export const MAX_IMAGES = 10;
@@ -84,6 +84,23 @@ export function ownBlobUrl(url, workspaceId) {
   if (!/^https:\/\//i.test(s) || s.length > 1000) return null;
   return blobPathnameForWorkspace(s, workspaceId) ? s : null;
 }
+// A lesson's PDF. The old check looked for the storage host's name
+// anywhere in the address, so "https://any.site/x.blob.vercel-storage.com/"
+// passed and "Open PDF" could lead a member to any website. It must be a
+// file in Ivy's own storage: under this workspace's folder, or (PDFs
+// uploaded by iPhone builds from before folders existed, which still open
+// and still save) outside every ws/ and user/ folder.
+function lessonPdfUrl(url, workspaceId) {
+  const own = ownBlobUrl(url, workspaceId);
+  if (own) return own;
+  const s = String(url || '').trim();
+  if (s.length > 1000 || !isOwnBlobUrl(s)) return null;
+  let pathname;
+  try { pathname = decodeURIComponent(new URL(s).pathname).replace(/^\/+/, ''); } catch { return null; }
+  if (!pathname || pathname.includes('\0') || pathname.split('/').some((seg) => seg === '..' || seg === '')) return null;
+  if (/^(?:ws|user)(?:\/|$)/.test(pathname)) return null;
+  return s;
+}
 const cleanName = (n, fallback) => String(n || fallback).replace(/[\r\n\t]/g, ' ').trim().slice(0, 200) || fallback;
 
 function cleanFileList(list, workspaceId, max, label, kind) {
@@ -110,8 +127,8 @@ export function cleanLesson(body, type, workspaceId) {
     video_provider: null, video_ref: null, media_url: null, media_name: null, images: [], attachments: [], is_preview: !!body.isPreview,
   };
   if (type === 'pdf') {
-    const url = String(body.fileUrl || '');
-    if (!/^https:\/\/[^ ]+\.(public\.blob\.vercel-storage\.com|blob\.vercel-storage\.com)\//.test(url)) return { error: 'Upload the PDF first.' };
+    const url = lessonPdfUrl(body.fileUrl, workspaceId);
+    if (!url) return { error: 'Upload the PDF first.' };
     out.file_url = url; out.file_name = cleanName(body.fileName, 'document.pdf');
   }
   if (type === 'video') {

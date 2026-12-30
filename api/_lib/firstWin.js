@@ -30,7 +30,7 @@ import { appUrl } from './tokens.js';
 import { notifyOwnerSafe } from './push.js';
 import { invalidateCalendarSettings, VALID_HANDLE } from './calendar.js';
 import { workspaceToday } from './businessDay.js';
-import { validateAvailability } from './settingsValidation.js';
+import { validateAvailability, validateTimezone } from './settingsValidation.js';
 import { addressNameRefusal } from './ivyAddress.js';
 
 const DEFAULT_BIZ_NAME = 'My business';
@@ -278,10 +278,13 @@ export async function prepareFirstWin(workspaceId, answers = {}) {
     }
   }
   if (typeof a.timezone === 'string' && a.timezone.trim()) {
-    try {
-      new Intl.DateTimeFormat('en-US', { timeZone: a.timezone.trim() });
-      await sql`UPDATE calendar_settings SET timezone = ${a.timezone.trim()}, updated_at = NOW() WHERE workspace_id = ${workspaceId}`;
-    } catch { /* not a real zone: leave it */ }
+    // The full check (the database must know the name too): a zone only
+    // this server recognises broke the reminder and invoice jobs for every
+    // business in the same batch. Not a real zone: leave it.
+    const tz = await validateTimezone(a.timezone.trim()).catch(() => ({ error: 'unchecked' }));
+    if (!tz.error) {
+      await sql`UPDATE calendar_settings SET timezone = ${tz.value}, updated_at = NOW() WHERE workspace_id = ${workspaceId}`;
+    }
   }
   const svcAnswer = a.service && typeof a.service === 'object' ? a.service : null;
   if (svcAnswer && String(svcAnswer.name || '').trim()) {

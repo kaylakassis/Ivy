@@ -16,6 +16,7 @@
 // else stays server-side.
 import React from 'react';
 import * as Sentry from '@sentry/react';
+import { scrubEvent, scrubBreadcrumb } from './scrubUrl.js';
 
 let _ready = false;
 
@@ -40,6 +41,13 @@ export function initMonitoring() {
         'Loading chunk',
         'Loading CSS chunk',
       ],
+      // Many of our links are the key itself (/sign/<token>, ?token=...).
+      // They are taken out of the page address, every recorded request and
+      // click, and the error text before anything leaves the browser
+      // (src/lib/scrubUrl.js).
+      beforeSend: scrubEvent,
+      beforeSendTransaction: scrubEvent,
+      beforeBreadcrumb: scrubBreadcrumb,
     });
     _ready = true;
   } catch (err) {

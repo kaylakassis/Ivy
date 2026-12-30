@@ -51,14 +51,18 @@ export function setInviteCookie(res, token) {
   );
 }
 // Valid invite cookie whose waitlist row still exists (deleting the row in
-// Admin revokes the invite).
-export async function hasInviteCookie(req) {
+// Admin revokes the invite). Returns the address the invite was sent to,
+// or null.
+async function inviteCookieEmail(req) {
   const data = verifyInviteToken(parseCookie(req, INVITE_COOKIE));
-  if (!data) return false;
+  if (!data) return null;
   try {
     const { rows } = await sql`SELECT 1 FROM waitlist_signups WHERE id = ${data.id} AND LOWER(email) = ${data.email} LIMIT 1`;
-    return rows.length > 0;
-  } catch { return false; }
+    return rows.length > 0 ? data.email : null;
+  } catch { return null; }
+}
+export async function hasInviteCookie(req) {
+  return (await inviteCookieEmail(req)) !== null;
 }
 
 // One-shot loader. The settings row is created by the schema migration,
@@ -131,6 +135,32 @@ export async function hasBypassCookie(req) {
   } catch {
     return false;
   }
+}
+
+// What lets THIS sign-up past the waitlist, for api/auth/signup.js:
+//   { via: 'password' }            the shared beta password: any address
+//   { via: 'invite', email }       a personal invite: that address only
+//   null                           nothing: the waitlist applies
+// A personal invite used to open the gate for any number of accounts on
+// any addresses, for as long as its cookie lasted. It now lets in the one
+// address it was sent to. That address can retry as often as it needs
+// (a failed first attempt, a confirmation email that never arrived): the
+// sign-up itself keeps one account per address, so nothing is gained by
+// repeating it, and the waitlist row is marked converted when the account
+// is confirmed (api/_lib/signupPerks.js).
+export async function signupBypass(req) {
+  const settings = await getGateSettings();
+  if (settings.passwordHash) {
+    const cookieVal = parseCookie(req, COOKIE_NAME);
+    const expected = signCookieValue(settings.passwordHash);
+    if (cookieVal && cookieVal.length === expected.length) {
+      try {
+        if (crypto.timingSafeEqual(Buffer.from(cookieVal, 'hex'), Buffer.from(expected, 'hex'))) return { via: 'password' };
+      } catch { /* not a valid cookie: fall through to the invite */ }
+    }
+  }
+  const email = await inviteCookieEmail(req);
+  return email ? { via: 'invite', email } : null;
 }
 
 // Validate a beta-bypass password attempt and, on success, return the
