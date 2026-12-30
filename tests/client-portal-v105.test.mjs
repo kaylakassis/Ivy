@@ -222,6 +222,9 @@ async function run() {
   assert(r.statusCode === 405, 'GET not allowed');
 
   console.log('\n[7] /api/me/profile photoUrl checks');
+  // The profile goes to the businesses the person shares it with
+  // (tests/portal-profile-sharing.test.mjs); this person shares with both.
+  await call(profileHandler, { method: 'PATCH', cookie: me.cookie, body: { shareWith: [myA, myB] } });
   const patch = (photoUrl, who = me) => call(profileHandler, { method: 'PATCH', cookie: who.cookie, body: { photoUrl } });
   const mineUrl = `https://abc.public.blob.vercel-storage.com/user/${me.id}/photo-x1.jpg`;
   r = await patch(mineUrl);
