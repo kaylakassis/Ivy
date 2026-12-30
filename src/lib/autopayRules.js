@@ -103,7 +103,17 @@ const SKIP_WORDS = {
   partly_paid: 'part of it was already paid',
   nothing_due: 'nothing is left to pay',
   client_missing: 'the client is no longer on file',
+  too_soon: 'the card was already charged for this billing period',
+  schedule_changed: 'the schedule is different from what the client approved',
 };
+
+// The shortest gap between two automatic charges on one approval. A little
+// under the cadence so a normal cycle (February, a job that runs an hour
+// early) is never refused, and far more than "several in one night".
+const MIN_DAYS_BETWEEN_CHARGES = { weekly: 5, biweekly: 11, monthly: 25, quarterly: 80, yearly: 330 };
+export function minDaysBetweenCharges(cadence) {
+  return MIN_DAYS_BETWEEN_CHARGES[cadence] || MIN_DAYS_BETWEEN_CHARGES.monthly;
+}
 export function skipWords(code) {
   return SKIP_WORDS[code] || 'autopay could not run';
 }

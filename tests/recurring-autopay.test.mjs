@@ -168,7 +168,12 @@ async function run() {
   const seriesSq = await mkSeries(wsSq, clientSq, 'Square series');
   await sql`UPDATE recurring_invoices SET next_run_at = CURRENT_DATE + 20 WHERE id = ${seriesSq}`;
   const notes = async (uid, title) => (await sql`SELECT title, body FROM notifications WHERE user_id = ${uid} AND title = ${title} ORDER BY created_at DESC`).rows;
-  const makeDue = (sid) => sql`UPDATE recurring_invoices SET next_run_at = CURRENT_DATE - 1 WHERE id = ${sid}`;
+  // Every invoice this file issues stands for a LATER billing period. An
+  // approval allows one automatic charge per period (see
+  // tests/autopay-one-charge-per-period.test.mjs), so a new cycle here
+  // also moves the approval's last use back by more than a month.
+  const nextPeriod = () => sql`UPDATE autopay_agreements SET period_claimed_at = period_claimed_at - INTERVAL '40 days' WHERE workspace_id = ${wsA} AND period_claimed_at IS NOT NULL`;
+  const makeDue = async (sid) => { await nextPeriod(); await sql`UPDATE recurring_invoices SET next_run_at = CURRENT_DATE - 1 WHERE id = ${sid}`; };
   const invoicesOf = async (sid) => (await sql`SELECT * FROM invoices WHERE recurring_invoice_id = ${sid} ORDER BY created_at ASC`).rows;
 
   console.log('\n[1] owner turns autopay on -> request email; limits');
@@ -276,7 +281,7 @@ async function run() {
 
   // Helper: an invoice in this series as the cron would mint it.
   let n = 0;
-  const mkInv = async (extra = {}) => (await sql`
+  const mkInv = async (extra = {}) => (await nextPeriod(), await sql`
     INSERT INTO invoices (workspace_id, number, client_id, client_name, client_email, items, tax_rate, discount, status, currency, recurring_invoice_id, gift_card_credit_cents, archived_at, paid_amount)
     VALUES (${extra.ws || wsA}, ${`AP-${tag}-${++n}`}, ${extra.clientId === undefined ? clientA : extra.clientId}, 'Casey Client', ${clientEmail}, ${extra.items || items}::jsonb, ${extra.taxRate ?? 10}, ${extra.discount ?? 0},
             ${extra.status || 'draft'}, 'USD', ${extra.series === undefined ? seriesA : extra.series}, ${extra.gift || 0}, ${extra.archived ? new Date().toISOString() : null}, ${extra.paid ?? null})

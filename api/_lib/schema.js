@@ -4710,6 +4710,15 @@ DROP TRIGGER IF EXISTS autopay_consent_immutable_trg ON autopay_agreements;
 CREATE TRIGGER autopay_consent_immutable_trg
   BEFORE UPDATE ON autopay_agreements
   FOR EACH ROW EXECUTE FUNCTION autopay_consent_immutable();
+-- One automatic charge per approved billing period. The first attempt on
+-- an invoice takes the approval's slot for that period (api/_lib/autopay.js
+-- claimPeriod); a second invoice of the same series inside the period is
+-- sent to pay by link instead. Without this an owner could move the
+-- schedule into the past and have every missed invoice charged in one
+-- night. These two are bookkeeping, not consent, so the trigger above
+-- does not guard them.
+ALTER TABLE autopay_agreements ADD COLUMN IF NOT EXISTS period_claimed_at TIMESTAMPTZ;
+ALTER TABLE autopay_agreements ADD COLUMN IF NOT EXISTS period_invoice_id UUID;
 -- Per-invoice autopay state. autopay_status: 'charging' (claimed, Stripe
 -- call in flight), 'succeeded', 'processing', 'retry_scheduled', 'failed',
 -- 'skipped' (series has autopay but this invoice could not use it; the
