@@ -7,6 +7,7 @@ import { sql } from '../../_lib/db.js';
 import { enforce, getClientIp } from '../../_lib/rate-limit.js';
 import { serializeProgram, isUuid } from '../../_lib/programs.js';
 import { loadModules, loadLessons, courseOrder, serializeLesson } from '../../_lib/programCourse.js';
+import { withCourseFileLinks } from '../../_lib/courseMedia.js';
 import { methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
 import { refusedOnThisHost } from '../../_lib/customDomains.js';
 import { loadWorkspaceAccess, archivedPayload } from '../../_lib/businessAccess.js';
@@ -41,7 +42,9 @@ export default async function handler(req, res) {
       modules: modules.map((m) => ({ id: m.id, title: m.title, description: m.description || '', lessons: items.filter((i) => i.module_id === m.id).length })),
       previews: items.filter((i) => i.is_preview).map((i) => {
         // Only what a preview needs to play; never the lesson's position in a drip plan.
-        const l = serializeLesson(i);
+        // Files go out as expiring links, never as storage addresses
+        // (api/_lib/courseMedia.js).
+        const l = withCourseFileLinks(serializeLesson(i));
         return { id: l.id, type: l.type, title: l.title, body: l.body, fileUrl: l.fileUrl, fileName: l.fileName, youtubeId: l.youtubeId,
           videoProvider: l.videoProvider, videoEmbedUrl: l.videoEmbedUrl, mediaUrl: l.mediaUrl, mediaName: l.mediaName, images: l.images, attachments: l.attachments };
       }),

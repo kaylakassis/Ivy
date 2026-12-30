@@ -11,6 +11,7 @@
 import { sql } from './db.js';
 import { blobPathnameForWorkspace, isOwnBlobUrl } from './blobScope.js';
 import { parseYouTubeId, serializeItem } from './programs.js';
+import { withCourseFileLinks } from './courseMedia.js';
 
 export const MAX_IMAGES = 10;
 export const MAX_ATTACHMENTS = 5;
@@ -90,7 +91,7 @@ export function ownBlobUrl(url, workspaceId) {
 // file in Ivy's own storage: under this workspace's folder, or (PDFs
 // uploaded by iPhone builds from before folders existed, which still open
 // and still save) outside every ws/ and user/ folder.
-function lessonPdfUrl(url, workspaceId) {
+export function lessonPdfUrl(url, workspaceId) {
   const own = ownBlobUrl(url, workspaceId);
   if (own) return own;
   const s = String(url || '').trim();
@@ -333,7 +334,11 @@ export function buildCourse({ program, modules, items, role, enrollment = null, 
     if (!modId && topLockedUntil) {
       return lessonOutline(it, { moduleId: null, locked: true, unlocksAt: topLockedUntil.toISOString(), completed: false });
     }
-    return { ...serializeLesson(it), moduleId: modId, completed: completed.has(it.id) };
+    // A member is handed expiring links to the lesson's files, never the
+    // storage addresses themselves (api/_lib/courseMedia.js). The owner's
+    // editor keeps the addresses of the owner's own files.
+    const full = owner ? serializeLesson(it) : withCourseFileLinks(serializeLesson(it));
+    return { ...full, moduleId: modId, completed: completed.has(it.id) };
   });
   const total = lessons.length;
   const done = lessons.filter((l) => l.completed).length;
