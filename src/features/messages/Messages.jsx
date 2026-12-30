@@ -650,13 +650,24 @@ function Bubble({ message, onReport }) {
         wordBreak: 'break-word', whiteSpace: 'pre-wrap',
       }}>
         {audioAtt && <AudioPlayer url={audioAtt.url} mine={mine} durationMs={audioAtt.durationMs}/>}
+        {/* Typed into the public contact form by someone who was not signed
+            in. Anyone can type any email address there, so it is never shown
+            as plainly "from the client". */}
+        {message.unverified && (
+          <div style={{
+            marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid var(--border)',
+            fontSize: 11.5, lineHeight: 1.4, color: 'var(--muted)',
+          }}>
+            From your public contact form. Ivy could not confirm who wrote this.
+          </div>
+        )}
         {message.text && (
           <div style={{
             marginTop: audioAtt ? 6 : 0,
             fontSize: audioAtt ? 13 : 14,
             opacity: audioAtt ? 0.92 : 1,
           }}>
-            {message.text}
+            {message.unverified ? (message.rawText ?? message.text) : message.text}
           </div>
         )}
         {message.meta?.channel === 'sms' && (

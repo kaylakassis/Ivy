@@ -20,8 +20,37 @@ export function serializeThread(row) {
   };
 }
 
+// The public contact form (api/calendar/public/contact.js) needs no
+// sign-in: anyone can type any email address into it. A message that came
+// in that way sits in the conversation of whoever owns that address, so it
+// must never read as something they sent from their own account.
+//   - `unverified: true` and `rawText` (the words as typed) are for current
+//     screens, which show their own label.
+//   - `text` carries the notice itself, so an app build already on
+//     someone's phone, which only knows `text`, shows it too.
+// The sender's network address in `meta` stays on the server.
+export const PUBLIC_FORM_NOTICE = 'Sent through the public contact form. Not confirmed as written by this person.';
+export const PUBLIC_FORM_PREVIEW_PREFIX = 'Contact form: ';
+export function isPublicFormMessage(row) {
+  return row?.kind === 'public-contact';
+}
+
 export function serializeMessage(row) {
   if (!row) return null;
+  if (isPublicFormMessage(row)) {
+    return {
+      id:           row.id,
+      threadId:     row.thread_id,
+      sender:       row.sender,
+      text:         `${PUBLIC_FORM_NOTICE}\n\n${row.text || ''}`,
+      rawText:      row.text || '',
+      unverified:   true,
+      attachments:  row.attachments || [],
+      kind:         row.kind,
+      meta:         { source: 'public-contact' },
+      createdAt:    row.created_at,
+    };
+  }
   return {
     id:           row.id,
     threadId:     row.thread_id,

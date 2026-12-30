@@ -27,6 +27,7 @@ import { ensureSchemaApplied } from '../../_lib/ensureSchema.js';
 import { fireClientCreatedWorkflows } from '../../_lib/workflows.js';
 import { notifyLeadInstantReply } from '../../_lib/leadNotify.js';
 import { loadWorkspaceAccess, archivedForbidden } from '../../_lib/businessAccess.js';
+import { PUBLIC_FORM_PREVIEW_PREFIX } from '../../_lib/messages.js';
 
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -70,8 +71,13 @@ export default async function handler(req, res) {
     let clientId = null;
     let isNewLead = false;
     let clientStage = null;
+    // Someone the business already knows as more than a contact-form
+    // enquiry: a signed-up client, or one the owner added or who booked.
+    // This form cannot tell whether the person typing is them, so the
+    // owner is told exactly that instead of "Casey messaged you".
+    let knownClientName = null;
     const existing = await sql`
-      SELECT id, name, email, stage FROM clients
+      SELECT id, name, email, stage, user_id, source FROM clients
        WHERE workspace_id = ${workspaceId}
          AND lower(email) = ${email}
        LIMIT 1
@@ -79,6 +85,10 @@ export default async function handler(req, res) {
     if (existing.rows.length > 0) {
       clientId = existing.rows[0].id;
       clientStage = existing.rows[0].stage;
+      const ex = existing.rows[0];
+      if (ex.user_id || ex.stage !== 'lead' || ex.source !== 'public-contact') {
+        knownClientName = ex.name || ex.email || 'a client';
+      }
       // Backfill the name if we had nothing on file (saves the owner
       // a tap later). Defense-in-depth: re-include workspace_id on
       // the UPDATE so the public-contact flow can never write to a
@@ -126,15 +136,16 @@ export default async function handler(req, res) {
     `;
     const threadId = tIns.rows[0].id;
 
-    // Insert the message. sender='client'. kind='public-contact' so
-    // the owner can tell prospect-inbox messages from claimed-portal-
-    // client messages at a glance.
+    // Insert the message. kind='public-contact' is what marks it as typed
+    // into this form by someone who was not signed in: serializeMessage
+    // (api/_lib/messages.js) turns that into the "not confirmed" notice in
+    // both inboxes. Never store one of these without it.
     await sql`
       INSERT INTO messages (thread_id, sender, text, kind, meta)
       VALUES (${threadId}, 'client', ${text}, 'public-contact',
               ${JSON.stringify({ ip, source: 'public-contact' })}::jsonb)
     `;
-    const preview = text.slice(0, 200);
+    const preview = `${PUBLIC_FORM_PREVIEW_PREFIX}${text}`.slice(0, 200);
     await sql`
       UPDATE message_threads SET
         last_message_at      = NOW(),
@@ -148,8 +159,8 @@ export default async function handler(req, res) {
       workspaceId,
       type: 'messages',
       payload: {
-        title: `New message from ${name}`,
-        body: preview,
+        title: knownClientName ? 'Contact form message, sender not confirmed' : `New message from ${name}`,
+        body: knownClientName ? `With the email address of ${knownClientName}. ${text}`.slice(0, 200) : preview,
         url: `/messages?threadId=${threadId}`,
         tag: `prospect-${threadId}`,
       },
@@ -165,19 +176,27 @@ export default async function handler(req, res) {
       if (ownerEmail) {
         await sendEmailToUser({ userId: owner.rows[0].id, type: 'messages',
           to: ownerEmail,
-          subject: `New message from ${name}: question about booking`,
+          subject: knownClientName
+            ? `Contact form message with the email address of ${knownClientName}`
+            : `New message from ${name}: question about booking`,
           // Set replyTo to the prospect - owner can hit Reply in their
           // mail client to respond directly without opening the app.
           replyTo: email,
           html: emailShell({
-            heading: 'A prospect just messaged you',
+            heading: knownClientName ? 'A message from your contact form' : 'A prospect just messaged you',
             body: `<p>Hi ${escapeHtml((owner.rows[0]?.name || '').split(/\s+/)[0] || '')},</p>
-              <p><strong>${escapeHtml(name)}</strong> &lt;${escapeHtml(email)}&gt; sent you a message before booking:</p>
+              ${knownClientName
+                ? `<p>Someone used your public contact form with the email address of your client <strong>${escapeHtml(knownClientName)}</strong> &lt;${escapeHtml(email)}&gt;. The form needs no sign-in, so Ivy cannot confirm who wrote this:</p>`
+                : `<p><strong>${escapeHtml(name)}</strong> &lt;${escapeHtml(email)}&gt; sent you a message before booking:</p>`}
               <blockquote style="margin:16px 0;padding:12px 16px;border-left:3px solid #C7BFA8;background:#F6F5F1;border-radius:6px;font-size:14px;line-height:1.55;color:#3F3D38;white-space:pre-wrap;">${escapeHtml(text)}</blockquote>
-              <p>This conversation is now in your Messages inbox under <strong>${escapeHtml(name)}</strong> - replying there sends them an email.</p>`,
+              ${knownClientName
+                ? `<p>It is in your Messages inbox under <strong>${escapeHtml(knownClientName)}</strong>, marked as coming from the contact form. If it asks for something that matters, check with them before you act on it.</p>`
+                : `<p>This conversation is now in your Messages inbox under <strong>${escapeHtml(name)}</strong> - replying there sends them an email.</p>`}`,
             ctaText: 'Open conversation',
             ctaUrl: `${appUrl()}/messages?threadId=${threadId}`,
-            footer: `Replying to this email goes straight to ${escapeHtml(name)}. The conversation is also tracked in your Ivy Messages inbox.`,
+            footer: knownClientName
+              ? `Replying to this email goes to ${escapeHtml(email)}, the address you have on file for ${escapeHtml(knownClientName)}.`
+              : `Replying to this email goes straight to ${escapeHtml(name)}. The conversation is also tracked in your Ivy Messages inbox.`,
             branding,
           }),
         });
