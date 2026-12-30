@@ -23,6 +23,7 @@ import { useAuth } from '../../lib/auth.jsx';
 import { isNative } from '../../lib/platform.js';
 import { uploadUserFile } from '../../lib/blobUpload.js';
 import { BlockedCard, ReportsCard, clientModeration } from '../../components/Moderation.jsx';
+import SignOutEverywhere from '../account/SignOutEverywhere.jsx';
 import TwoFactor from '../account/TwoFactor.jsx';
 import { useClientPortal } from './clientContext.jsx';
 import { SectionTitle, Sheet, ErrorNote, actionBtn } from './portalUi.jsx';
@@ -243,6 +244,7 @@ export default function ClientProfile() {
             <Link to="/forgot-password" className="btn btn-outline" style={actionBtn}>Reset password</Link>
           </div>
           <TwoFactor bare/>
+          <SignOutEverywhere/>
         </div>
       </section>
 
@@ -530,6 +532,7 @@ function DeleteAccountSheet({ email, onClose }) {
   const nav = useNavigate();
   const { signOut } = useAuth();
   const [confirm, setConfirm] = useState('');
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const matches = confirm.trim().toLowerCase() === (email || '').toLowerCase();
@@ -538,7 +541,7 @@ function DeleteAccountSheet({ email, onClose }) {
     if (!matches) { setErr("That email doesn't match."); return; }
     setBusy(true); setErr(null);
     try {
-      await api.post('/account/delete', { confirmEmail: confirm.trim() });
+      await api.post('/account/delete', { confirmEmail: confirm.trim(), password });
       try { await signOut(); } catch { /* already signed out server side */ }
       nav('/signin', { replace: true });
     } catch (ex) {
@@ -559,10 +562,15 @@ function DeleteAccountSheet({ email, onClose }) {
           <input type="email" className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)}
             autoComplete="off" required style={inputStyle}/>
         </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: 'var(--fg-2)' }}>
+          Your password
+          <input type="password" className="input" value={password} onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password" required style={inputStyle}/>
+        </label>
         <ErrorNote>{err}</ErrorNote>
         <div style={{ display: 'flex', gap: 10 }}>
           <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy} style={{ ...actionBtn, flex: 1 }}>Keep account</button>
-          <button type="submit" className="btn btn-primary" disabled={busy || !matches}
+          <button type="submit" className="btn btn-primary" disabled={busy || !matches || !password}
             style={{ ...actionBtn, flex: 1, background: 'var(--danger)', borderColor: 'var(--danger)', color: 'var(--danger-ink, #fff)' }}>
             {busy ? 'Deleting…' : 'Delete'}
           </button>

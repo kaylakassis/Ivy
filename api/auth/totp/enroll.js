@@ -22,12 +22,17 @@
 // cookie) could switch 2-step off with one request, no password and no
 // alert, then bind their own authenticator and lock the owner out.
 //
-// When 2-step is already on (authenticator app or email codes; the backup
-// codes are shared between them), starting a new setup also needs the
-// current password, the same as turning it off (disable.js):
+// Starting a setup needs the current password, the same as turning 2-step
+// off (disable.js):
 //   body: { password }
+// That used to apply only when 2-step was already on. The first setup did
+// not ask, so a borrowed session could bind its own authenticator app and
+// lock the owner out for good (a password reset ends at the code step too).
+// An iPhone app from before this sends no password the first time and has
+// no field for one, so a first setup without a password is accepted only
+// from a session that signed in within the last 10 minutes.
 import { sql } from '../../_lib/db.js';
-import { requireUser, verifyPassword, refuseImpersonated } from '../../_lib/auth.js';
+import { requireUser, verifyPassword, refuseImpersonated, signedInWithin } from '../../_lib/auth.js';
 import { requireSameOrigin } from '../../_lib/security.js';
 import { readBody } from '../../_lib/body.js';
 import { enforce } from '../../_lib/rate-limit.js';
@@ -54,22 +59,29 @@ export default async function handler(req, res) {
       return badRequest(res, 'Confirm your email address first, using the link we emailed you. Then come back and turn this on.');
     }
 
-    // 2-step already on: confirm the password before preparing a
-    // replacement. A signed-in session alone is not enough.
+    // Confirm the password before preparing a setup. A signed-in session
+    // alone is not enough, except a first setup from a session that signed
+    // in moments ago (see the top of this file).
     const { rows } = await sql`
       SELECT password_hash, totp_enrolled_at, mfa_email_enabled_at FROM users WHERE id = ${user.id}
     `;
     const current = rows[0] || {};
     const alreadyOn = !!(current.totp_enrolled_at || current.mfa_email_enabled_at);
-    if (alreadyOn) {
+    const body = await readBody(req).catch(() => ({}));
+    const password = String(body?.password || '');
+    if (alreadyOn || password || !signedInWithin(req)) {
+      if (!password && !alreadyOn) {
+        return res.status(400).json({
+          error: 'Enter your password to set up an authenticator app. If there is nowhere to type it, sign out, sign in again, and set it up within 10 minutes.',
+          code: 'password_required',
+        });
+      }
       // Five tries per 15 minutes per account, so this cannot be used to
       // guess the password. (Five a minute was 7,200 guesses a day.)
       const blocked = await enforce(req, res, [
         { key: `totp:enroll:${user.id}`, max: 5, windowSeconds: 15 * 60 },
       ]);
       if (blocked) return;
-      const body = await readBody(req).catch(() => ({}));
-      const password = String(body?.password || '');
       if (!password) {
         return res.status(400).json({
           error: 'Enter your password to change 2-step verification.',

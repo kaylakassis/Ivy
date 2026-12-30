@@ -95,7 +95,7 @@ async function run() {
   r = makeRes();
   await signupHandler(req({
     body: { email: noWlEmail, password: 'a-sufficiently-long-password', name: 'No WL', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION },
-    headers: { cookie: `ea_pass=${bypass.cookieValue}` },
+    headers: { cookie: `ea_pass=${bypass.cookieValue}`, 'x-client-platform': 'ios' },   // sign-up without confirmFirst: the older app
   }), r);
   assert(r.statusCode === 200 || r.statusCode === 201, 'signup succeeds with bypass cookie');
   assert((await sql`SELECT COUNT(*)::int n FROM users WHERE email = ${noWlEmail}`).rows[0].n === 1, 'user created via bypass');
@@ -108,7 +108,7 @@ async function run() {
   // Now sign up with the waitlisted email (still in waitlist mode, using bypass).
   await signupHandler(req({
     body: { email: wlEmail, password: 'a-sufficiently-long-password', name: 'WL Tester', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION },
-    headers: { cookie: `ea_pass=${bypass.cookieValue}` },
+    headers: { cookie: `ea_pass=${bypass.cookieValue}`, 'x-client-platform': 'ios' },   // sign-up without confirmFirst: the older app
   }), makeRes());
   ws = (await sql`SELECT w.waitlist_discount_at FROM workspaces w JOIN users u ON u.id = w.owner_id WHERE u.email = ${wlEmail}`).rows[0];
   assert(ws && ws.waitlist_discount_at === null, 'not stamped at sign-up: the email is not confirmed yet');

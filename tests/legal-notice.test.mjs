@@ -48,6 +48,9 @@ async function mkUser(tag, { terms = '2026-11-19', privacy = '2026-11-19', verif
     VALUES (${email}, 'x', ${`${tag} Person`}, ${terms}, NOW(), ${privacy}, ${verified ? new Date().toISOString() : null}, ${deleted ? new Date().toISOString() : null}, ${tester}, ${type}, ${JSON.stringify(prefs)}::jsonb)
     RETURNING id`).rows[0].id;
   made.push(id);
+  // An operator is an account on the SUPER_ADMIN_EMAIL allowlist; the
+  // user_type label alone opens nothing (api/_lib/admin.js).
+  if (type === 'super_admin') process.env.SUPER_ADMIN_EMAIL = [process.env.SUPER_ADMIN_EMAIL, email].filter(Boolean).join(',');
   return { id, email };
 }
 const mailTo = (email) => sent.filter((m) => [].concat(m.to || []).includes(email));

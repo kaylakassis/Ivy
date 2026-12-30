@@ -129,7 +129,7 @@ async function handler(req, res) {
       return res.status(500).json({ error: 'RevenueCat webhook not configured' });
     }
     if (!bearerOk(req.headers.authorization, secret)) {
-      await recordWebhookFailure({ source: 'revenuecat', eventType: SIGNATURE_FAILURE, message: 'Invalid webhook authorization' });
+      await recordWebhookFailure({ source: 'revenuecat', eventType: SIGNATURE_FAILURE, message: 'Invalid webhook authorization', req });
       return res.status(401).json({ error: 'Invalid webhook authorization' });
     }
 

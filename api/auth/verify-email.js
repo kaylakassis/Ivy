@@ -29,7 +29,7 @@ import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { enforce, getClientIp } from '../_lib/rate-limit.js';
 import { findValidToken, consumeToken, KIND_VERIFY } from '../_lib/tokens.js';
-import { invalidateUserCache, signSession, setSessionCookie, isNativeClient, readSession, verifyPassword } from '../_lib/auth.js';
+import { invalidateUserCache, signSession, setSessionCookie, isNativeClient, readSession, verifyPassword, sessionEnded } from '../_lib/auth.js';
 import { recordAudit } from '../_lib/audit.js';
 import { readSignupTicket } from '../_lib/signupTicket.js';
 import { clearRateLimit, loginFailKeys } from '../_lib/rate-limit.js';
@@ -106,7 +106,7 @@ export default async function handler(req, res) {
     if (!user.email_verified_at && !sameDevice) {
       const session = readSession(req);
       const signedInHere = !!session && session.sub === user.id && !session.imp
-        && !(passwordChangedAt && session.iat && session.iat * 1000 < new Date(passwordChangedAt).getTime());
+        && !sessionEnded(session, passwordChangedAt);
       if (!signedInHere) {
         const typed = typeof password === 'string' ? password : '';
         if (!typed) {

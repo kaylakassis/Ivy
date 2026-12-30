@@ -36,8 +36,10 @@ const mailTo = (addr) => mail.filter((m) => [].concat(m.to).includes(addr));
 function mkRes() { return { statusCode: 200, headers: {}, body: undefined, status(c) { this.statusCode = c; return this; }, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, getHeader(k) { return this.headers[k.toLowerCase()]; }, json(o) { this.body = o; return this; }, end(s) { this.body = s ?? this.body; return this; } }; }
 let ipN = 0;
 const freshIp = () => `198.18.${Math.floor(++ipN / 200) + 7}.${(ipN % 200) + 1}`;
+// Without the flag a sign-up is only answered the older way for the iPhone
+// app builds that predate it, so those requests say they come from the app.
 async function signup(email, { mode = 'owner', ip = freshIp(), confirmFirst = true, cookie } = {}) {
-  const req = { method: 'POST', url: '/test', query: {}, headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'content-type': 'application/json', 'x-real-ip': ip, ...(cookie ? { cookie } : {}) },
+  const req = { method: 'POST', url: '/test', query: {}, headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'content-type': 'application/json', 'x-real-ip': ip, ...(cookie ? { cookie } : {}), ...(confirmFirst ? {} : { 'x-client-platform': 'ios' }) },
     body: { email, password: 'Sup3r-long-passphrase!', name: 'Test Person', mode, acceptedTermsVersion: TV, acceptedPrivacyVersion: PV, acceptedAccountEmails: true, confirmFirst } };
   const res = mkRes(); res.req = req; await signupHandler(req, res); return res;
 }

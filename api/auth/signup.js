@@ -40,7 +40,7 @@ import { requireGate, getLaunchMode, hasBypassCookie } from '../_lib/earlyAccess
 import { createToken, KIND_VERIFY, appUrl } from '../_lib/tokens.js';
 import { sendEmail, emailShell } from '../_lib/email.js';
 import { renderWelcome } from '../_lib/welcome-content.js';
-import { emailIsSuperAdmin } from '../_lib/admin.js';
+import { isOperatorAccount } from '../_lib/admin.js';
 import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION, acceptablePrivacyVersion, acceptableTermsVersion, HIPAA_CONFIRMATION_VERSION } from '../_lib/legal.js';
 import { recordReferralSignup } from '../_lib/referrals.js';
 import { badRequest, created, methodNotAllowed, serverError } from '../_lib/json.js';
@@ -204,7 +204,15 @@ export default async function handler(req, res) {
     // have an Ivy account (api/_lib/signupTicket.js). iPhone app versions
     // from before this do not send the flag and are answered the way they
     // expect, with the "already has an account" answer capped per network.
-    const confirmFirst = body.confirmFirst === true;
+    // Only they are: the older answer (signed in at once, before the
+    // address is confirmed) is kept for requests that come from the app
+    // and nothing else. The website and the current app always send the
+    // flag, so any other request without it is treated as if it had it.
+    // The app's marker is a header anyone can copy, so this narrows the
+    // older path rather than closing it; what an unconfirmed account is
+    // kept from doing is what closes it (restore.js, operator-pass.js,
+    // clientPortal.js, the invite endpoints).
+    const confirmFirst = body.confirmFirst === true || !isNativeClient(req);
     const existing = await sql`SELECT id, email, name, deleted_at, confirm_required, email_verified_at FROM users WHERE LOWER(email) = ${emailKey}`;
     const live = existing.rows.find((row) => !row.deleted_at);
     // Hashed before the branch so an existing address takes as long to
@@ -533,9 +541,9 @@ export default async function handler(req, res) {
     }
 
     const responsePayload = {
-      // Decorate with isSuperAdmin so the sidebar shows the Admin tab on
-      // first paint when the signing-up email matches SUPER_ADMIN_EMAIL.
-      user: { ...user, isSuperAdmin: emailIsSuperAdmin(user.email) || user.user_type === 'super_admin' },
+      // Same field as login returns. Never true here: an operator's
+      // address counts only once it is confirmed.
+      user: { ...user, isSuperAdmin: isOperatorAccount(user) },
       role,
       // Surface email send errors to the client. Frontend can show a
       // banner ("we couldn't send your verification email - resend it

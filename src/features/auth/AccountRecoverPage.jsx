@@ -38,7 +38,9 @@ export default function AccountRecoverPage() {
         }
         if (r.alreadyRestored && !r.restored) { setState('already'); return; }
         setRestored(r.user || null);
-        setState('done');
+        // An account whose email was never confirmed is restored but not
+        // signed in: we emailed a link to choose a new password instead.
+        setState(r.passwordReset ? 'choose-password' : 'done');
       } catch (ex) {
         if (cancelled) return;
         setErr(ex.message || 'Could not restore your account.');
@@ -88,6 +90,21 @@ export default function AccountRecoverPage() {
             <button type="button" className="btn btn-primary" onClick={() => nav('/', { replace: true })}>
               Go to my dashboard
             </button>
+          </>
+        )}
+
+        {state === 'choose-password' && (
+          <>
+            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Icons.Check size={20} sw={2}/> Your account is restored
+            </h1>
+            <p style={{ margin: 0, fontSize: 14, color: 'var(--fg-2)', lineHeight: 1.55 }}>
+              One more step. We emailed{restored?.email ? <> <strong>{restored.email}</strong></> : ' you'} a link to choose a new password. Open it and you will be signed in.
+            </p>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', lineHeight: 1.55 }}>
+              The link works for 60 minutes. If it does not arrive, use <Link to="/forgot-password" style={{ color: 'var(--accent)' }}>Forgot password</Link> to get another.
+            </p>
+            <Link to="/signin" className="btn btn-outline">Go to sign in</Link>
           </>
         )}
 

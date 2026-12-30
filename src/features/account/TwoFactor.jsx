@@ -13,7 +13,8 @@
 //
 // Sign-in is never changed until a code has been confirmed, and turning
 // anything off needs the current password, so a stolen session can't. So
-// does adding an app while email codes are on (it replaces the backup codes).
+// does adding an authenticator app, the first time included: an app bound
+// by someone else would lock the owner out.
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { api } from '../../lib/api.js';
@@ -109,16 +110,15 @@ export default function TwoFactor({ bare = false }) {
   };
 
   // ── Authenticator app ──
-  // With 2-step already on (email codes), adding an app replaces the backup
-  // codes, so the server asks for the password first, the same as turning
-  // a method off. Nothing about sign-in changes until the app's code is
-  // accepted.
+  // Adding an app asks for the password first, the same as turning a method
+  // off (the server requires it). Nothing about sign-in changes until the
+  // app's code is accepted.
   const startApp = async (e) => {
     e?.preventDefault?.();
-    if (anyOn && mode !== 'app-password') { open('app-password'); return; }
+    if (mode !== 'app-password') { open('app-password'); return; }
     setErr(''); setDone(''); setBusy(true);
     try {
-      const r = await api.post('/auth/totp/enroll', anyOn ? { password } : {});
+      const r = await api.post('/auth/totp/enroll', { password });
       setPassword('');
       setSetup(r); setMode('app-setup');
     } catch (e2) { setErr(e2.message || 'Could not start setup.'); }

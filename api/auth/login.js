@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { sql, warmupDb, isConnectionError } from '../_lib/db.js';
 import { verifyPassword, signSession, setSessionCookie, validEmail, isNativeClient, normalizeAccountEmail } from '../_lib/auth.js';
 import { beginMfaStep, hasTwoStep } from '../_lib/mfaEmail.js';
-import { emailIsSuperAdmin } from '../_lib/admin.js';
+import { isOperatorAccount } from '../_lib/admin.js';
 import { readBody } from '../_lib/body.js';
 import { countRecent, recordAttempt, reserveAttempt, releaseAttempt, clearRateLimit, isAdminBypass, getClientIp, loginFailKeys } from '../_lib/rate-limit.js';
 import { requireSameOrigin } from '../_lib/security.js';
@@ -202,7 +202,7 @@ export default async function handler(req, res) {
     // avoids the "refresh once and Admin appears" papercut.
     const { password_hash, confirm_required: _confirmRequired, ...safe } = user;
     const payload = {
-      user: { ...safe, isSuperAdmin: emailIsSuperAdmin(safe.email) || safe.user_type === 'super_admin' },
+      user: { ...safe, isSuperAdmin: isOperatorAccount(safe) },
     };
     // Native shells (iOS/Android) can't read the HttpOnly cookie across
     // the WebView↔API origin gap. Return the raw JWT so they can stash

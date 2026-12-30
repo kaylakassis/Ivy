@@ -112,7 +112,7 @@ async function run() {
     console.log('\n[3] sign-up accepts the previous policy version and records it exactly');
     assert(PRIOR_PRIVACY_VERSIONS.length > 0 && !PRIOR_PRIVACY_VERSIONS.includes(CURRENT_PRIVACY_VERSION), 'a prior version is listed');
     const oldEmail = `oldapp-${S}@example.com`;
-    r = await call(signupHandler, { method: 'POST', body: { email: oldEmail, password: 'a-good-password-123', name: 'Old App', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: PRIOR_PRIVACY_VERSIONS[0] } });
+    r = await call(signupHandler, { method: 'POST', headers: { 'x-client-platform': 'ios' }, body: { email: oldEmail, password: 'a-good-password-123', name: 'Old App', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: PRIOR_PRIVACY_VERSIONS[0] } });
     assert(r.statusCode === 200 || r.statusCode === 201, `sign-up from the App Store build succeeds (${r.statusCode})`);
     const oldU = (await sql`SELECT id, privacy_version FROM users WHERE email = ${oldEmail}`).rows[0];
     if (oldU) userIds.push(oldU.id);

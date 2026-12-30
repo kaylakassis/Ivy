@@ -233,6 +233,9 @@ async function main() {
   assert(res.statusCode === 401, `signed out: 401 (${res.statusCode})`);
   res = mkRes(); await adminPartner({ ...authReq(null, 'POST', {}, '/api/admin/accountability-partner'), headers: { ...authReq(null).headers, 'x-admin-secret': process.env.ADMIN_SECRET } }, res);
   assert(res.statusCode === 405, 'read only');
+  // An operator is an account on the SUPER_ADMIN_EMAIL allowlist; the
+  // user_type label alone opens nothing (api/_lib/admin.js).
+  process.env.SUPER_ADMIN_EMAIL = [process.env.SUPER_ADMIN_EMAIL, `${TAG}-admin@example.com`].filter(Boolean).join(',');
   const admin = (await sql`INSERT INTO users (email, password_hash, name, email_verified_at, user_type) VALUES (${`${TAG}-admin@example.com`}, 'x', 'Admin', NOW(), 'super_admin') RETURNING id`).rows[0].id;
   res = mkRes(); await adminPartner(authReq(admin, 'GET', null, '/api/admin/accountability-partner'), res);
   assert(res.statusCode === 200 && res.body.reach && res.body.sends.days.length === 30, 'super-admin: 200 with the numbers');

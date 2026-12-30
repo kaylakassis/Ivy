@@ -54,16 +54,20 @@ function mkRes() {
     end(s) { if (s !== undefined) this.body = s; return this; },
   };
 }
-function mkReq({ method = 'POST', body = {}, query = {}, cookie, origin = 'http://localhost:3000' } = {}) {
+function mkReq({ method = 'POST', body = {}, query = {}, cookie, origin = 'http://localhost:3000', headers = {} } = {}) {
   return {
     method, url: '/test', query, body,
     headers: {
       'content-type': 'application/json', host: 'localhost:3000', 'x-forwarded-for': nextIp(),
-      ...(origin ? { origin } : {}), ...(cookie ? { cookie } : {}),
+      ...(origin ? { origin } : {}), ...(cookie ? { cookie } : {}), ...headers,
     },
   };
 }
-const call = async (h, opts) => { const r = mkRes(); await h(mkReq(opts), r); return r; };
+// Sign-up without `confirmFirst` (signed in at once) is only answered that
+// way for the iPhone app builds that predate it, so these requests say they
+// come from the app (api/auth/signup.js).
+const OLD_APP = { 'x-client-platform': 'ios' };
+const call = async (h, opts) => { const r = mkRes(); await h(mkReq(h === signupHandler ? { ...opts, headers: OLD_APP } : opts), r); return r; };
 const cookieFor = (id) => `ivy_session=${signSession(id)}`;
 const PW = 'sufficiently-long-pass-123';
 const base = (email, extra = {}) => ({

@@ -21,7 +21,7 @@
 // their own business) and when the token is unknown / used / expired.
 import { sql } from '../_lib/db.js';
 import {
-  readSession, hashPassword, signSession, setSessionCookie, isNativeClient, invalidateUserCache,
+  liveSessionUserId, hashPassword, signSession, setSessionCookie, isNativeClient, invalidateUserCache,
   normalizeAccountEmail, isUniqueViolation,
 } from '../_lib/auth.js';
 import { validatePassword } from '../_lib/passwordPolicy.js';
@@ -58,21 +58,24 @@ export default async function handler(req, res) {
     const existing = await sql`
       SELECT id, email, name FROM users WHERE LOWER(email) = ${email} AND deleted_at IS NULL LIMIT 1
     `;
-    const session = readSession(req);
+    // Who is signed in here, by the same rules as everywhere else: a
+    // session ended by a password change or "sign out everywhere" (or one
+    // for a deleted account) is nobody, and must not accept an invite.
+    const signedInAs = await liveSessionUserId(req);
     let userId;
     let created = false;
     let sessionToken = null;
 
     if (existing.rows.length > 0) {
       const account = existing.rows[0];
-      if (!session?.sub) {
+      if (!signedInAs) {
         return res.status(401).json({
           error: 'sign-in-required',
           message: 'This email already has an Ivy account. Sign in to accept the invite.',
           email,
         });
       }
-      if (session.sub !== account.id) {
+      if (signedInAs !== account.id) {
         return res.status(403).json({
           error: 'wrong-account',
           message: `This invite was sent to ${email}. Sign out and sign in with that account.`,
@@ -83,7 +86,7 @@ export default async function handler(req, res) {
     } else {
       // Signed in as someone else while holding an invite for a brand-new
       // email: don't silently create a second account under their nose.
-      if (session?.sub) {
+      if (signedInAs) {
         return res.status(403).json({
           error: 'wrong-account',
           message: `This invite was sent to ${email}. Sign out, then open the link again to create that sign-in.`,

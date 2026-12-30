@@ -69,6 +69,9 @@ const PUBLIC = {
   'api/auth/dev-login.js': ['limit', 'signed', 'token'],
   'api/auth/forgot-password.js': ['limit', 'signed', 'token', 'sameorigin'],
   'api/auth/logout.js': ['sameorigin'],
+  // The emailed invite link is the proof; a session is only looked at to
+  // tell "already signed in as this helper" from "someone else".
+  'api/helper/accept.js': ['limit', 'token', 'sameorigin'],
   'api/auth/mfa/send-code.js': ['token', 'sameorigin'],
   'api/auth/signup-status.js': ['limit', 'sameorigin'],
   'api/early-access/invite.js': ['limit', 'token', 'sameorigin'],

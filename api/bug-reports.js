@@ -8,7 +8,7 @@
 // identification intact for follow-up.
 //
 // On submit we also fire-and-forget a notification email to every
-// configured super-admin (SUPER_ADMIN_EMAIL + user_type='super_admin')
+// configured super-admin (SUPER_ADMIN_EMAIL)
 // so a fresh report doesn't require manually refreshing /admin/bugs.
 //
 // Admin reads happen at /api/admin/bug-reports.
@@ -85,18 +85,20 @@ export default async function handler(req, res) {
   }
 }
 
-// Look up super-admin emails from BOTH sources we use elsewhere:
-//   • SUPER_ADMIN_EMAIL env (operator allowlist)
-//   • users with user_type='super_admin' (DB-promoted)
-// Dedup + lowercase before sending.
+// The operators are whoever is on SUPER_ADMIN_EMAIL right now (already
+// lowercased and deduplicated). Accounts labelled user_type='super_admin'
+// used to be added as well; that label outlives being taken off the list
+// (api/_lib/admin.js), so a former operator kept receiving these reports.
 async function resolveAdminRecipients() {
-  const envEmails = superAdminEmails();
-  let dbEmails = [];
+  const listed = Array.from(superAdminEmails());
+  if (listed.length > 0) return listed;
+  // No list configured at all: the label is then the only way an operator
+  // was ever named (api/_lib/admin.js noAllowlistConfigured), so they
+  // keep getting the reports.
   try {
     const r = await sql`SELECT email FROM users WHERE user_type = 'super_admin' AND deleted_at IS NULL`;
-    dbEmails = r.rows.map((x) => String(x.email || '').toLowerCase().trim()).filter(Boolean);
-  } catch { /* ignore */ }
-  return Array.from(new Set([...envEmails, ...dbEmails]));
+    return Array.from(new Set(r.rows.map((x) => String(x.email || '').toLowerCase().trim()).filter(Boolean)));
+  } catch { return []; }
 }
 
 function escapeHtml(s) {
@@ -127,7 +129,7 @@ async function notifyAdminOfBug({ id, severity, title, body, url, reporterEmail,
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 6px;font-size:13px;line-height:1.7;">${detailRows}</table>`,
     ctaText: 'Open in admin',
     ctaUrl: `${appUrl()}/admin?tab=bugs`,
-    footer: `You're getting this because your email is on SUPER_ADMIN_EMAIL or your account is user_type='super_admin'.<br/>Ivy`,
+    footer: `You're getting this because your email is on SUPER_ADMIN_EMAIL.<br/>Ivy`,
   });
   await sendEmail({
     to,

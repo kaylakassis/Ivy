@@ -11,22 +11,32 @@
 //      free again. If the address is already taken (rare: another signup
 //      grabbed it during the window), we keep the mangled form and just
 //      restore - the owner can then change their email from /account.
-//   3. Clears deleted_at, burns the token.
+//   3. Clears deleted_at, burns the token, and ends every session the
+//      account had before it was deleted (they would otherwise come back
+//      to life with the account).
 //   4. Signs the user in by setting the session cookie, so they land in a
 //      working app from the email click.
 //   5. Fires a "your account was restored" security-style confirmation
 //      (best-effort).
 //
+// An account whose email was NEVER confirmed is restored but nobody is
+// signed in (step 4 is skipped). Anyone can make an account on an address
+// they do not own and then delete it; the "Keep my account" email goes to
+// the real owner of the address, and one click used to sign that person in
+// to an account whose password the stranger chose and still knows. Instead
+// the address gets a link to choose a new password (the same link "Forgot
+// password" sends), which signs them in and locks the stranger out.
+//
 // Public endpoint: no requireUser. The token is the proof.
 import { sql } from '../_lib/db.js';
 import {
-  signSession, setSessionCookie, isNativeClient, invalidateUserCache, isUniqueViolation,
+  signSessionAfter, setSessionCookie, isNativeClient, invalidateUserCache, isUniqueViolation,
 } from '../_lib/auth.js';
 import { beginMfaStep, hasTwoStep } from '../_lib/mfaEmail.js';
 import { readBody } from '../_lib/body.js';
 import { enforce, getClientIp } from '../_lib/rate-limit.js';
 import { requireSameOrigin } from '../_lib/security.js';
-import { findValidToken, consumeToken, invalidateUserTokens, KIND_RECOVER } from '../_lib/tokens.js';
+import { findValidToken, consumeToken, invalidateUserTokens, createToken, appUrl, KIND_RECOVER, KIND_RESET } from '../_lib/tokens.js';
 import { sendEmail, emailShell } from '../_lib/email.js';
 import { recordAudit } from '../_lib/audit.js';
 import { reportError } from '../_lib/monitoring.js';
@@ -67,7 +77,7 @@ export default async function handler(req, res) {
     // Load the soft-deleted row. requireUser would reject it (deleted_at),
     // but we're operating on a token + raw SQL so we can see it.
     const { rows } = await sql`
-      SELECT id, email, name, deleted_at, totp_enrolled_at, mfa_email_enabled_at FROM users WHERE id = ${valid.userId}
+      SELECT id, email, name, deleted_at, email_verified_at, totp_enrolled_at, mfa_email_enabled_at FROM users WHERE id = ${valid.userId}
     `;
     const u = rows[0];
     if (!u) {
@@ -105,19 +115,25 @@ export default async function handler(req, res) {
     // The clash check above and this write are not atomic: a signup that
     // takes the address in between trips the unique email index. Keep the
     // mangled form then, exactly as if the clash had been seen first.
+    // password_changed_at moves to now: a session from before the deletion
+    // (a copy of one, or the one held by whoever deleted the account) does
+    // not come back with it.
     const restoreRow = (email) => sql`
       UPDATE users SET
         deleted_at = NULL,
         email = ${email},
+        password_changed_at = NOW(),
         updated_at = NOW()
       WHERE id = ${u.id}
+      RETURNING password_changed_at
     `;
+    let restoredRow;
     try {
-      await restoreRow(finalEmail);
+      restoredRow = await restoreRow(finalEmail);
     } catch (restoreErr) {
       if (finalEmail === u.email || !isUniqueViolation(restoreErr)) throw restoreErr;
       finalEmail = u.email;
-      await restoreRow(finalEmail);
+      restoredRow = await restoreRow(finalEmail);
     }
     // Recurring invoices stood still while the account was deleted. Left as
     // they are, the next daily run would mint every missed period at once
@@ -141,11 +157,18 @@ export default async function handler(req, res) {
       meta: { restored_email: finalEmail, was_mangled: finalEmail !== u.email },
     });
 
+    const payload = { restored: true, user: { id: u.id, email: finalEmail, name: u.name } };
+
+    // Never confirmed: restored, but no session (see the top of this file).
+    // The address gets a link to choose a new password instead.
+    if (!u.email_verified_at) {
+      await sendChoosePassword({ userId: u.id, email: finalEmail, name: u.name });
+      return ok(res, { ...payload, signedIn: false, passwordReset: true });
+    }
+
     // Best-effort confirmation that we did the restore. Mirrors the style
     // of the security-alert family.
     sendRestoreConfirmation({ email: finalEmail, name: u.name }).catch(() => {});
-
-    const payload = { restored: true, user: { id: u.id, email: finalEmail, name: u.name } };
 
     // Sign them in so the redirect lands on a working app. A 2FA account
     // gets the code step instead (same as login and password reset).
@@ -153,7 +176,7 @@ export default async function handler(req, res) {
       Object.assign(payload, await beginMfaStep(req, res, u));
       return ok(res, payload);
     }
-    const sessionToken = signSession(u.id);
+    const sessionToken = signSessionAfter(u.id, restoredRow.rows[0]?.password_changed_at);
     setSessionCookie(res, sessionToken);
     if (isNativeClient(req)) payload.token = sessionToken;
     return ok(res, payload);
@@ -173,6 +196,35 @@ function restoreEmail(email, userId) {
   const domain = email.slice(at);
   if (local.endsWith(tag)) return local.slice(0, -tag.length) + domain;
   return email;
+}
+
+// The restore email for an account whose address was never confirmed: the
+// account is back, and this link (a normal password reset link) is the way
+// in. Best-effort; "Forgot password" on the sign-in page sends another.
+const CHOOSE_PASSWORD_TTL_MIN = 60;
+async function sendChoosePassword({ userId, email, name }) {
+  if (!email) return;
+  const fn = (name || '').split(/\s+/)[0] || 'there';
+  try {
+    const raw = await createToken({ userId, kind: KIND_RESET, ttlMinutes: CHOOSE_PASSWORD_TTL_MIN });
+    await sendEmail({
+      to: email,
+      subject: 'Your Ivy account is restored. Choose a new password to sign in',
+      html: emailShell({
+        heading: 'One more step',
+        preheader: 'Choose a new password to sign in.',
+        body: `<p>Hi ${escapeHtml(fn)},</p>
+          <p>Your Ivy account is restored and nothing was lost.</p>
+          <p>This email address was never confirmed for the account, so to make sure only you can get in, choose a new password before you sign in. Doing so also signs the account out everywhere else.</p>
+          <p>This link works for ${CHOOSE_PASSWORD_TTL_MIN} minutes. After that, use "Forgot password" on the sign-in page to get a new one.</p>`,
+        ctaText: 'Choose a new password',
+        ctaUrl: `${appUrl()}/reset-password?token=${encodeURIComponent(raw)}`,
+        footer: 'If you did not ask to restore an Ivy account, you can ignore this email.',
+      }),
+    });
+  } catch (err) {
+    console.error('[account/restore] choose-password email failed:', err.message);
+  }
 }
 
 async function sendRestoreConfirmation({ email, name }) {

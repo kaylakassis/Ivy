@@ -8,6 +8,7 @@ import { Icons } from '../../components/Icons.jsx';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { useHelper } from './helperContext.jsx';
+import SignOutEverywhere from '../account/SignOutEverywhere.jsx';
 import TwoFactor from '../account/TwoFactor.jsx';
 import PushDeviceCard from '../../components/PushDeviceCard.jsx';
 
@@ -16,7 +17,7 @@ export default function HelperAccount() {
     <div className="page-pad" style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 600 }}>
       <ProfileCard/>
       <PasswordCard/>
-      <div className="card" style={{ padding: 18 }}><TwoFactor bare/></div>
+      <div className="card" style={{ padding: 18 }}><TwoFactor bare/><SignOutEverywhere/></div>
       <PushDeviceCard audience="helper"/>
       <NotificationsCard/>
       <SignOutCard/>
@@ -160,12 +161,13 @@ function DeleteCard() {
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState('');
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const go = async () => {
     setBusy(true); setErr(null);
     try {
-      await api.post('/account/delete', { confirmEmail: confirm.trim() });
+      await api.post('/account/delete', { confirmEmail: confirm.trim(), password });
       await signOut().catch(() => {});
       nav('/signin', { replace: true });
     } catch (e) { setErr(e.message || 'Could not delete'); setBusy(false); }
@@ -180,11 +182,13 @@ function DeleteCard() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ fontSize: 13 }}>Type <strong>{user?.email}</strong> to confirm.</div>
           <input value={confirm} onChange={(e) => setConfirm(e.target.value)} className="input" placeholder={user?.email} style={{ fontSize: 14 }}/>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="input" autoComplete="current-password"
+            placeholder="Your password" aria-label="Your password" style={{ fontSize: 14 }}/>
           {err && <div style={{ fontSize: 12.5, color: 'var(--danger)' }}>{err}</div>}
           <div style={{ display: 'flex', gap: 8 }}>
             <button className="btn btn-outline" onClick={() => setOpen(false)} disabled={busy}>Cancel</button>
             <button className="btn btn-primary" style={{ background: 'var(--danger)', borderColor: 'var(--danger)' }}
-              disabled={busy || confirm.trim().toLowerCase() !== (user?.email || '').toLowerCase()} onClick={go}>
+              disabled={busy || !password || confirm.trim().toLowerCase() !== (user?.email || '').toLowerCase()} onClick={go}>
               {busy ? 'Deleting…' : 'Delete'}
             </button>
           </div>

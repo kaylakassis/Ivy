@@ -51,7 +51,9 @@ async function main() {
   assert(/HttpOnly/i.test(set) && /Secure/i.test(set) && /SameSite=Lax/i.test(set) && new RegExp(`Path=${OP_PATH}`).test(set) && new RegExp(`Max-Age=${OP_TTL_SECONDS}`).test(set),
     'it is not readable by page scripts, only travels over a secure connection, only to the Admin files, and expires in hours');
   r = await call(passHandler, { userId: typed.id });
-  assert(r.statusCode === 204 && cookieOf(r), 'an operator by account type gets one too');
+  // Was: "an operator by account type gets one too". The user_type label
+  // no longer makes anyone an operator; only the allowlist does.
+  assert(r.statusCode === 404 && !cookieOf(r), 'an account that only carries the super_admin label, and is not on the list, does not');
   r = await call(passHandler, { userId: owner.id });
   assert(r.statusCode === 404 && !cookieOf(r), 'a normal business account gets "not found" and no cookie');
   r = await call(passHandler, {});

@@ -49,6 +49,9 @@ async function mkUser(tag, { admin = false } = {}) {
   const r = await sql`INSERT INTO users (email, password_hash, name, email_verified_at, user_type)
     VALUES (${`pace-${tag}-${S}@example.com`}, 'x', ${`Pace ${tag}`}, NOW(), ${admin ? 'super_admin' : 'regular'}) RETURNING id`;
   userIds.push(r.rows[0].id);
+  // An operator is an account on the SUPER_ADMIN_EMAIL allowlist; the
+  // user_type label alone opens nothing (api/_lib/admin.js).
+  if (admin) process.env.SUPER_ADMIN_EMAIL = [process.env.SUPER_ADMIN_EMAIL, `pace-${tag}-${S}@example.com`].filter(Boolean).join(',');
   return { id: r.rows[0].id, token: signSession(r.rows[0].id) };
 }
 const save = (u) => call(walkthrough, { token: u.token, body: { completed: true } });

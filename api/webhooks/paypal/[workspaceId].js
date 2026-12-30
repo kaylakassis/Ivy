@@ -35,7 +35,7 @@ async function handler(req, res) {
       // Confirmed signature mismatch → 400; verify-infra/config failure → 500
       // so PayPal retries instead of dropping an authentic event.
       const mismatch = /signature mismatch/i.test(e.message || '');
-      await recordWebhookFailure({ source: 'paypal', eventType: mismatch ? SIGNATURE_FAILURE : 'verification_error', message: e.message });
+      await recordWebhookFailure({ source: 'paypal', eventType: mismatch ? SIGNATURE_FAILURE : 'verification_error', message: e.message, req });
       return res.status(mismatch ? 400 : 500).json({ error: e.message });
     }
     eventType = event?.event_type || null;

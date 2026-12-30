@@ -27,6 +27,10 @@ function makeRes() {
     json(o) { this.body = o; return this; }, end(s) { this.body = s ?? this.body; return this; }, write() {} };
 }
 let ipN = 0;
+// Sign-up without `confirmFirst` (signed in at once) is only answered that
+// way for the iPhone app builds that predate it, so these requests say they
+// come from the app (api/auth/signup.js).
+const OLD_APP = { 'x-client-platform': 'ios' };
 function req({ method = 'POST', body = {}, headers = {}, query = {} } = {}) {
   ipN++;
   return { method, url: '/test', query, body, headers: { 'content-type': 'application/json', origin: 'http://localhost:3000', host: 'localhost:3000', 'x-forwarded-for': `203.0.113.${ipN % 250}`, ...headers } };
@@ -103,7 +107,7 @@ async function run() {
   assert(await hasBypassCookie(req({ headers: { cookie: `ea_invite=${encodeURIComponent(inviteCookie)}` } })) === true, 'invite cookie counts as a bypass');
 
   r = makeRes();
-  await signupHandler(req({ body: signupBody, headers: { cookie: `ea_invite=${encodeURIComponent(inviteCookie)}` } }), r);
+  await signupHandler(req({ body: signupBody, headers: { cookie: `ea_invite=${encodeURIComponent(inviteCookie)}`, ...OLD_APP } }), r);
   assert(r.statusCode === 200 || r.statusCode === 201, `signup succeeds with the invite (${r.statusCode})`);
   row = (await sql`SELECT status FROM waitlist_signups WHERE LOWER(email) = ${email}`).rows[0];
   assert(row.status !== 'converted', 'not converted (no discount) until the email is confirmed');
@@ -126,7 +130,7 @@ async function run() {
   assert(await hasBypassCookie(req({ headers: { cookie: `ea_invite=${encodeURIComponent(t2)}` } })) === false, 'deleted row → invite no longer works');
   await setLaunchMode('open');
   r = makeRes();
-  await signupHandler(req({ body: { ...signupBody, email: `open-${S}@example.com`, name: 'Open User' } }), r);
+  await signupHandler(req({ body: { ...signupBody, email: `open-${S}@example.com`, name: 'Open User' }, headers: OLD_APP }), r);
   assert(r.statusCode === 200 || r.statusCode === 201, 'open mode: anyone can sign up again');
 
   await sql`DELETE FROM users WHERE id = ${admin.rows[0].id}`;

@@ -35,9 +35,31 @@ export async function verifyPassword(pw, hash) {
 // within the hour instead of living for a month.
 export const IMPERSONATION_MAX_AGE = 60 * 60; // 1 hour
 
+// `ims` is when the session was signed, in milliseconds. The standard `iat`
+// is in whole seconds, which is too coarse to say whether a session was
+// signed just before or just after the account's sessions were ended
+// (sessionEnded below).
 export function signSession(userId, extraClaims = {}, { expiresIn } = {}) {
   const ttl = Number.isFinite(expiresIn) && expiresIn > 0 ? Math.floor(expiresIn) : MAX_AGE;
-  return jwt.sign({ sub: userId, ...extraClaims }, secret(), { expiresIn: `${ttl}s`, algorithm: 'HS256' });
+  const ims = Number.isFinite(extraClaims.iat) ? extraClaims.iat * 1000 : Date.now();
+  return jwt.sign({ sub: userId, ims, ...extraClaims }, secret(), { expiresIn: `${ttl}s`, algorithm: 'HS256' });
+}
+
+// When a session was signed, in milliseconds. Sessions from before `ims`
+// existed only have `iat`: the start of the second they were signed in.
+export function sessionSignedAt(session) {
+  if (Number.isFinite(session?.ims)) return session.ims;
+  return Number.isFinite(session?.iat) ? session.iat * 1000 : null;
+}
+
+// Stateless revocation: true when the session was signed before `stamp`
+// (users.password_changed_at, moved to "now" by a password reset, an
+// account restore and "Sign out everywhere"). The one rule every place
+// that checks a session applies.
+export function sessionEnded(session, stamp) {
+  if (!stamp) return false;
+  const signedAt = sessionSignedAt(session);
+  return signedAt !== null && signedAt < new Date(stamp).getTime();
 }
 
 // Impersonation is for looking, not for changing the things that lock an
@@ -226,6 +248,60 @@ export function invalidateUserCache(userId) {
   if (userId) hotCacheInvalidate(`user:${userId}`);
 }
 
+// Ends every session this account has, on every device: a session signed
+// before users.password_changed_at is refused everywhere a session is
+// checked (requireUser below, liveSessionUserId, the admin and checkout
+// checks). Used by "Sign out everywhere" and by account restore. Returns
+// the stamp, for signSessionAfter.
+export async function endAllSessions(userId) {
+  const { rows } = await sql`
+    UPDATE users SET password_changed_at = NOW(), updated_at = NOW()
+     WHERE id = ${userId}
+    RETURNING password_changed_at
+  `;
+  invalidateUserCache(userId);
+  return rows[0]?.password_changed_at || null;
+}
+
+// The one session that follows such a stamp in the same request: the
+// person who just reset their password or restored their account. The
+// stamp is the database's clock and the signing time is this server's; if
+// the two differ by a few milliseconds the new session must still count as
+// signed after the stamp. (The stamp used to be set a whole second in the
+// past for this, which left a copied session from that second alive.)
+export function signSessionAfter(userId, stamp) {
+  const ms = stamp ? new Date(stamp).getTime() : NaN;
+  return signSession(userId, Number.isFinite(ms) ? { ims: Math.max(Date.now(), ms) } : {});
+}
+
+// The account a request is signed in as, or null. The same rules as
+// requireUser (the account exists, is not deleted, and the session is not
+// from before the last password change or "sign out everywhere"), for the
+// few public endpoints that only need to know who is asking and must not
+// answer 401 themselves.
+export async function liveSessionUserId(req) {
+  const session = readSession(req);
+  if (!session?.sub) return null;
+  const { rows } = await sql`SELECT id, deleted_at, password_changed_at FROM users WHERE id = ${session.sub}`;
+  const row = rows[0];
+  if (!row || row.deleted_at) return null;
+  if (sessionEnded(session, row.password_changed_at)) return null;
+  return row.id;
+}
+
+// True when this session was signed in (password, plus the 2-step code if
+// the account has one) within the last `seconds`. Deleting the account and
+// adding an authenticator app ask for the password; an iPhone app from
+// before that has no field to type it in, so a sign-in this recent is
+// accepted in its place. A session copied or left open earlier is not.
+export const RECENT_SIGN_IN_SECONDS = 10 * 60;
+export function signedInWithin(req, seconds = RECENT_SIGN_IN_SECONDS) {
+  const session = readSession(req);
+  const signedAt = sessionSignedAt(session);
+  if (signedAt === null || session.imp) return false;
+  return Date.now() - signedAt <= seconds * 1000;
+}
+
 // Returns the current user row, or sends 401 and returns null.
 export async function requireUser(req, res) {
   // Lazy import to avoid a circular dep - auth.js is imported very early.
@@ -267,10 +343,8 @@ export async function requireUser(req, res) {
   // Stateless JWT revocation: a JWT issued before the user's
   // password_changed_at stamp is invalid. Lets reset-password.js
   // force-logout every existing session for that user without a
-  // server-side session table. session.iat is in SECONDS since epoch
-  // (jsonwebtoken default); password_changed_at is a timestamp.
-  const pcAt = row.password_changed_at;
-  if (pcAt && session.iat && (session.iat * 1000) < new Date(pcAt).getTime()) {
+  // server-side session table (sessionEnded above).
+  if (sessionEnded(session, row.password_changed_at)) {
     res.status(401).json({ error: 'Session expired - please sign in again' });
     return null;
   }
@@ -379,8 +453,11 @@ export async function ensureWorkspace(userId) {
   }
 }
 
+// Length first: the pattern below takes time that grows with the square of
+// the input when it does not match, so a very long "email" used to hold a
+// server for seconds. 254 characters is the longest valid address.
 export function validEmail(e) {
-  return typeof e === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+  return typeof e === 'string' && e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 }
 
 // The one form an account email is stored and looked up in: trimmed and

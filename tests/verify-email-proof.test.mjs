@@ -58,8 +58,8 @@ function mkRes() {
 }
 let ipN = 1;
 const nextIp = () => `198.51.103.${(ipN++ % 250) + 1}`;
-async function call(handler, body, { ip = nextIp(), cookie, method = 'POST' } = {}) {
-  const req = { method, url: '/api/auth/x', query: {}, body, headers: { host: HOST, origin: `https://${HOST}`, 'x-real-ip': ip, 'content-type': 'application/json', ...(cookie ? { cookie } : {}) } };
+async function call(handler, body, { ip = nextIp(), cookie, method = 'POST', headers = {} } = {}) {
+  const req = { method, url: '/api/auth/x', query: {}, body, headers: { host: HOST, origin: `https://${HOST}`, 'x-real-ip': ip, 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...headers } };
   const res = mkRes(); res.req = req;
   await handler(req, res);
   return res;
@@ -133,7 +133,7 @@ async function main() {
   console.log('\n[3] the same from an older app, which is signed in before confirming');
   const olga = addr('olga');
   const olgaClient = await mkClient(olga);
-  const rOld = await call(signupHandler, form(olga, STRANGER_PW));          // no confirmFirst flag
+  const rOld = await call(signupHandler, form(olga, STRANGER_PW), { headers: { 'x-client-platform': 'ios' } });   // no confirmFirst flag: only the app is answered this way
   const strangerCookie = sessionCookie(rOld);
   assert(rOld.statusCode === 201 && !!strangerCookie, 'the stranger is signed in to an unconfirmed account');
   const olgaLink = linkToken(mailTo(olga).find((m) => /verify-email\?token=/.test(m.html || '')));
@@ -178,7 +178,7 @@ async function main() {
   assert(mailTo(pam).some((m) => !/Finish creating/.test(m.subject)), 'the welcome email goes out');
   // (c) signed in to the account here (an older app, or "send it again" from inside)
   const sid = addr('sid');
-  const rSid = await call(signupHandler, form(sid, HER_PW));
+  const rSid = await call(signupHandler, form(sid, HER_PW), { headers: { 'x-client-platform': 'ios' } });
   const sidUser = await userOf(sid);
   const sidLink = linkToken(mailTo(sid).find((m) => /verify-email\?token=/.test(m.html || '')));
   v = await call(verifyHandler, { token: sidLink }, { cookie: `ivy_session=${signSession(cleanupUsers[0])}` });

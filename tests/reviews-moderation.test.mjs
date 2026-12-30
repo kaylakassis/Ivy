@@ -68,7 +68,10 @@ async function run() {
   assert(res.statusCode === 400, 'double-appeal is rejected (400)');
 
   console.log('\n[6] support (super-admin) sees the appeal and can approve → hide');
-  await sql`UPDATE users SET user_type = 'super_admin' WHERE id = ${uid}`;
+  // An operator is an account on the SUPER_ADMIN_EMAIL allowlist; the
+  // user_type label alone opens nothing (api/_lib/admin.js).
+  const promoted = await sql`UPDATE users SET user_type = 'super_admin', email_verified_at = COALESCE(email_verified_at, NOW()) WHERE id = ${uid} RETURNING email`;
+  process.env.SUPER_ADMIN_EMAIL = [process.env.SUPER_ADMIN_EMAIL, promoted.rows[0].email].filter(Boolean).join(',');
   res = mockRes();
   await adminAppealsHandler({ method: 'GET', headers: hdr(cookie), query: {} }, res);
   assert(res.body?.appeals?.some((a) => a.id === rev.id), 'appeal appears in the super-admin queue');

@@ -2,7 +2,7 @@
 // Verifies the reset token, sets a new password, signs the user in.
 import { sql } from '../_lib/db.js';
 import {
-  hashPassword, signSession, setSessionCookie, invalidateUserCache, isNativeClient,
+  hashPassword, signSessionAfter, setSessionCookie, invalidateUserCache, isNativeClient,
 } from '../_lib/auth.js';
 import { beginMfaStep, hasTwoStep } from '../_lib/mfaEmail.js';
 import { validatePassword } from '../_lib/passwordPolicy.js';
@@ -43,13 +43,14 @@ export default async function handler(req, res) {
     // issued before this moment - defends against an attacker who
     // already stole a session cookie (the password reset itself was
     // a proof-of-email-control, not a proof of session uniqueness).
-    // Brief 1-second offset to NOW() so the freshly-signed cookie
-    // below (which embeds iat at the same NOW()) still validates;
-    // older sessions are decisively past.
-    await sql`
+    // Stamped at NOW() exactly. It used to be a second in the past so the
+    // cookie signed below would still validate, which also left alive any
+    // session signed in that second; the new cookie is dated just after
+    // the stamp instead (signSessionAfter).
+    const stamped = await sql`
       UPDATE users SET
         password_hash = ${password_hash},
-        password_changed_at = NOW() - INTERVAL '1 second',
+        password_changed_at = NOW(),
         -- The reset link went to the inbox, so opening it proves the
         -- address. That finishes a confirm-first sign-up that was waiting
         -- on its own link (accounts already confirmed are unchanged).
@@ -57,6 +58,7 @@ export default async function handler(req, res) {
         confirm_required = FALSE,
         updated_at = NOW()
       WHERE id = ${valid.userId}
+      RETURNING password_changed_at
     `;
 
     // Bust the cached user row so requireUser sees the new
@@ -81,7 +83,7 @@ export default async function handler(req, res) {
     }
 
     // Sign them in immediately - they just proved control of the email.
-    const sessionToken = signSession(valid.userId);
+    const sessionToken = signSessionAfter(valid.userId, stamped.rows[0]?.password_changed_at);
     setSessionCookie(res, sessionToken);
     const { totp_enrolled_at: _t, mfa_email_enabled_at: _m, ...user } = rows[0];
     const payload = { user };
