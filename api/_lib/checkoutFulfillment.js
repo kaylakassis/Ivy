@@ -24,6 +24,7 @@ import { releaseProgramHolds, keepProgramHolds } from './programHolds.js';
 import { reportError } from './monitoring.js';
 import { notifyPurchaseRefunded, clientContact } from './purchaseRefundNotify.js';
 import { tryConsumeQuota, dailyCapsFor } from './usageCounters.js';
+import { decrementStock } from './products.js';
 
 function fmtMoney(n) {
   return '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -248,12 +249,28 @@ export async function markOrderPaidFromPI({ workspaceId, pi }) {
   }
   const o = upd.rows[0];
   const items = Array.isArray(o.items) ? o.items : [];
+  // Stock is TAKEN here, per product, with a guarded update that only
+  // succeeds while enough is left (decrementStock). It used to be
+  // subtracted and clamped at zero, so two people who both paid for the
+  // last unit were both told it was theirs and the count just read 0.
+  // Now the second payment finds nothing to take: the order is still
+  // recorded as paid (the money did arrive), and the owner is told which
+  // items could not be taken from stock so they can refund or restock.
+  const wanted = new Map();
   for (const it of items) {
-    await sql`
-      UPDATE products SET stock_qty = GREATEST(0, stock_qty - ${Number(it.qty || 0)})
-       WHERE id = ${it.productId} AND workspace_id = ${workspaceId}
-         AND track_stock = TRUE
-    `;
+    const qty = Math.max(0, Math.ceil(Number(it.qty) || 0));
+    if (!it.productId || qty === 0) continue;
+    const cur = wanted.get(it.productId) || { name: it.name, qty: 0 };
+    cur.qty += qty;
+    wanted.set(it.productId, cur);
+  }
+  const short = [];
+  for (const [productId, w] of wanted) {
+    const tracked = (await sql`
+      SELECT 1 FROM products WHERE id = ${productId} AND workspace_id = ${workspaceId} AND track_stock = TRUE
+    `).rows.length > 0;
+    if (!tracked) continue;   // deleted since, or stock is not counted
+    if (!(await decrementStock({ workspaceId, productId, qty: w.qty }))) short.push(w);
   }
   notifyOwnerSafe({
     workspaceId, type: 'payments',
@@ -264,7 +281,44 @@ export async function markOrderPaidFromPI({ workspaceId, pi }) {
       tag: `order-paid-${orderId}`,
     },
   });
-  return { applied: 'order-paid' };
+  if (short.length > 0) await tellOwnerOrderShort({ workspaceId, orderId, order: o, short });
+  return { applied: 'order-paid', ...(short.length ? { outOfStock: short.length } : {}) };
+}
+
+// A paid order that stock could not cover (someone else paid for the last
+// one first). Push and email: the owner has to act on it.
+async function tellOwnerOrderShort({ workspaceId, orderId, order, short }) {
+  const list = short.map((s) => `${s.qty} x ${String(s.name || 'an item').slice(0, 80)}`).join(', ');
+  const who = String(order.customer_name || 'A customer').slice(0, 80);
+  notifyOwnerSafe({
+    workspaceId, type: 'payments',
+    payload: {
+      title: 'Paid order, not enough stock',
+      body: `${who} paid for ${list}, but there was not enough left in stock. Refund them or restock.`,
+      url: '/finance',
+      tag: `order-short-${orderId}`,
+    },
+  });
+  try {
+    const owner = (await sql`
+      SELECT u.id, u.email FROM workspaces w JOIN users u ON u.id = w.owner_id
+       WHERE w.id = ${workspaceId} AND u.deleted_at IS NULL LIMIT 1
+    `).rows[0];
+    if (!owner?.email) return;
+    await sendEmailToUser({
+      userId: owner.id, type: 'payments', to: owner.email,
+      subject: `A paid order could not be filled from stock (${who})`,
+      html: emailShell({
+        heading: 'A paid order needs your attention',
+        body: `<p>${escapeHtml(who)}${order.customer_email ? ` (${escapeHtml(order.customer_email)})` : ''} paid ${escapeHtml(fmtMoney(order.total))} for an order, but there was not enough left in stock for: <strong>${escapeHtml(list)}</strong>.</p>
+          <p>This happens when someone else pays for the last one a moment earlier. The stock count was not changed for these items. Please refund the customer from your payment account, or restock and send the order.</p>`,
+        ctaText: 'Open Money',
+        ctaUrl: `${appUrl()}/finance`,
+      }),
+    });
+  } catch (err) {
+    console.warn('[shop] out-of-stock notice failed:', err.message);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────

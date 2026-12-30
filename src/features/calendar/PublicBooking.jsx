@@ -26,6 +26,7 @@ import { useTweaks } from '../../lib/tweaks.js';
 import { useEmbedResize } from '../../lib/embedResize.js';
 import { tzDisplay, browserTimeZone } from '../../lib/timezones.js';
 import { haptic } from '../../lib/celebrate.js';
+import { primeFormToken, getFormToken, HONEYPOT_FIELD } from '../../lib/formToken.js';
 import ArchivedBusinessCard, { isArchivedError } from '../../components/ArchivedBusiness.jsx';
 import { fmtDateISO, minToHM, parseISO, startOfToday, slotsForDate } from './utils.js';
 import {
@@ -86,6 +87,10 @@ export default function PublicBooking({ embedded = false }) {
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [smsOptIn, setSmsOptIn] = useState(false);
+  // The person check (src/lib/formToken.js): a field nobody sees or fills,
+  // and a clock that starts when the page opens.
+  const [hp, setHp] = useState('');
+  useEffect(() => { primeFormToken(); }, []);
   // 1.0.6 waitlist preferences: one exact day (the default) or flexible
   // (preferred weekdays + a time window).
   const [wlFlexible, setWlFlexible] = useState(false);
@@ -643,8 +648,12 @@ export default function PublicBooking({ embedded = false }) {
         .filter((a) => selectedAddOns.has(a.id))
         .reduce((s, a) => s + Number(a.durationMinutes || 0), 0);
       const effectiveEnd = slot.start + (svc?.durationMinutes || 0) + addOnDurDelta;
+      // null when it could not be fetched: the booking is still sent.
+      const formToken = await getFormToken();
 
       const r = await api.post('/calendar/public/' + encodeURIComponent(slug), {
+        formToken: formToken || undefined,
+        [HONEYPOT_FIELD]: hp,
         serviceId: svc.id,
         date: slot.dateISO,
         startMin: slot.start,
@@ -1013,6 +1022,11 @@ export default function PublicBooking({ embedded = false }) {
                 <button type="button" className="pb-link-btn" onClick={notYou}>Not you?</button>
               </div>
             )}
+            <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', top: 'auto', width: 1, height: 1, overflow: 'hidden' }}>
+              <label>Leave this empty
+                <input type="text" name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" value={hp} onChange={(e) => setHp(e.target.value)}/>
+              </label>
+            </div>
             {!usingPackage && <>
             <Field label="Your name">
               <input className="pb-input" value={name} onChange={(e) => setName(e.target.value)}

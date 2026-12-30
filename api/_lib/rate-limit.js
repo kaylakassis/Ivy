@@ -271,6 +271,18 @@ export async function enforce(req, res, limits) {
   return false;
 }
 
+// A counter that every visitor of one business shares (its booking page,
+// its site form) must never be what refuses a visitor: a handful of
+// addresses can use it up and then nobody else gets in. So it is only a
+// signal. This counts the request and answers true once the shared number
+// has been reached in the window; the caller then tightens what each
+// single address may do, or holds back what the counter was protecting,
+// and carries on serving everyone else. It does not refuse anything.
+export async function sharedLimitReached({ key, max, windowSeconds }) {
+  const r = await rateLimit({ key, max, windowSeconds });
+  return !r.allowed;
+}
+
 // Lazy import to avoid the rate limiter pulling in admin.js (which
 // imports auth.js → rate-limit.js circular).
 export async function isAdminBypass(req) {

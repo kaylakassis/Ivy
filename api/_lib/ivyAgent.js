@@ -70,6 +70,8 @@ export async function detectSuggestions(workspaceId) {
   const ld = (await sql`
     SELECT COUNT(*)::int AS n FROM clients c
      WHERE c.workspace_id = ${workspaceId} AND c.stage = 'lead'
+       -- Not a checkout nobody has paid for yet (api/_lib/checkoutClients.js).
+       AND c.checkout_pending_at IS NULL
        AND c.created_at < NOW() - INTERVAL '20 hours'
        AND NOT EXISTS (
          SELECT 1 FROM message_threads mt JOIN messages m ON m.thread_id = mt.id

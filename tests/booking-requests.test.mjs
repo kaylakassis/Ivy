@@ -148,8 +148,11 @@ async function mkClient(label, biz, { card = true } = {}) {
   return { userId: u, clientId: c, email, name: `Casey ${label}`, cookie: `ivy_session=${signSession(u)}` };
 }
 const bk = (id) => sql`SELECT * FROM bookings WHERE id = ${id}`.then((r) => r.rows[0]);
+// The client asks from their own signed-in account. A request that only
+// TYPES a client's email never charges that client's saved card at
+// approval (tests/public-booking-typed-email.test.mjs covers that case).
 async function request(biz, client, { date, startMin = 600, serviceId = biz.svcReq, notes = null } = {}) {
-  return call(publicCalendarHandler, req({ method: 'POST', query: { slug: biz.slug }, body: {
+  return call(publicCalendarHandler, req({ method: 'POST', cookie: client.cookie, query: { slug: biz.slug }, body: {
     serviceId, date, startMin, endMin: startMin + 60, clientName: client.name, clientEmail: client.email, notes,
     clientPhone: '+15555550199', smsConsent: true,
   } }));

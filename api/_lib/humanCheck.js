@@ -56,3 +56,23 @@ export function checkHuman(req, body, now = Date.now()) {
   // How long the form was open: kept with the sign-up for Admin > New sign-ups.
   return { ok: true, ageMs: Math.round(age) };
 }
+
+// The same check for public forms that pages already open in a browser
+// and older app builds also post to (the booking page). A caller that
+// sends no token is not refused, because those cannot send one; it comes
+// back as { ok: true, verified: false } and the endpoint gives it a
+// smaller allowance instead. A filled hidden field, or a token that is
+// forged, too fresh or too old, is refused exactly as above. With the
+// check not configured everyone is { ok: true, verified: true }.
+export function checkHumanOptional(req, body, now = Date.now()) {
+  const off = !secret() || process.env.SIGNUP_HUMAN_CHECK === 'off';
+  const token = body && typeof body.formToken === 'string' ? body.formToken : '';
+  if (!token && !off) {
+    if (body && typeof body[HONEYPOT_FIELD] === 'string' && body[HONEYPOT_FIELD].trim() !== '') {
+      return { ok: false, code: 'human_check', message: HUMAN_CHECK_MESSAGE };
+    }
+    return { ok: true, verified: false };
+  }
+  const r = checkHuman(req, body, now);
+  return r.ok ? { ...r, verified: true } : r;
+}

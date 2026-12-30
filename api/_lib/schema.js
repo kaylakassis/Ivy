@@ -938,6 +938,14 @@ ALTER TABLE clients ADD COLUMN IF NOT EXISTS payment_method_exp_month INT;
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS payment_method_exp_year INT;
 CREATE INDEX IF NOT EXISTS idx_clients_stripe_customer
   ON clients(stripe_customer_id) WHERE stripe_customer_id IS NOT NULL;
+-- A client record made by a public checkout (package, membership, program,
+-- shop) before any money arrived (api/_lib/checkoutClients.js). The stamp
+-- is cleared when the checkout is completed. A record still stamped after
+-- a few days, with nothing else attached to it, was an abandoned (or junk)
+-- checkout and the nightly sweep removes it (api/cron/db-prune.js).
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS checkout_pending_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_clients_checkout_pending
+  ON clients(workspace_id, checkout_pending_at) WHERE checkout_pending_at IS NOT NULL;
 
 -- Profile fields. Owners can attach a profile photo + a list of files
 -- per client (e.g. trainer before/after photos, intake-form scans,
@@ -4138,6 +4146,10 @@ CREATE TABLE IF NOT EXISTS program_checkout_holds (
 );
 CREATE INDEX IF NOT EXISTS idx_program_checkout_holds_limit ON program_checkout_holds(kind, limit_id, expires_at);
 CREATE INDEX IF NOT EXISTS idx_program_checkout_holds_client ON program_checkout_holds(client_id);
+-- Who is holding: a short hash of the network address the checkout was
+-- opened from, so one address cannot hold every place of a program by
+-- typing a different email each time (api/_lib/programHolds.js).
+ALTER TABLE program_checkout_holds ADD COLUMN IF NOT EXISTS holder_key TEXT;
 -- What the buyer used: the coupon, how much it took off, and whether a
 -- subscription is still in its free trial (a trial has paid nothing).
 ALTER TABLE program_enrollments ADD COLUMN IF NOT EXISTS coupon_id UUID REFERENCES program_coupons(id) ON DELETE SET NULL;
@@ -5737,6 +5749,15 @@ ALTER TABLE bookings ADD COLUMN IF NOT EXISTS booked_via TEXT;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS rebook_link_sent_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_bookings_workspace_booked_via
   ON bookings(workspace_id, created_at DESC) WHERE booked_via IS NOT NULL;
+-- Who made a booking that came in through the public booking page:
+-- TRUE = the client's own signed-in account, FALSE = someone who only typed
+-- the client's email. NULL = not made on the public page (the owner, the
+-- client portal, an import) or made before this was recorded. A fee is
+-- never charged to a card on file for a FALSE booking unless that card was
+-- entered for this very booking (api/_lib/bookingFees.js): the page that
+-- saved it is card_setup_session, or the deposit payment itself.
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS booker_verified BOOLEAN;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS card_setup_session TEXT;
 -- One row per workspace per kind. OFF by default; the template counts as
 -- approved when the owner saves it (template_approved_at).
 CREATE TABLE IF NOT EXISTS client_automations (

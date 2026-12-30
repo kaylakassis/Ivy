@@ -14,7 +14,12 @@
 import { sql, warmupDbOnce } from '../../_lib/db.js';
 import { findClientByEmail } from '../../_lib/clientResolve.js';
 import { readBody } from '../../_lib/body.js';
-import { enforce, getClientIp } from '../../_lib/rate-limit.js';
+import { createHash } from 'node:crypto';
+import {
+  enforce, getClientIp, networkOfIp, sharedLimitReached, claimCooldown,
+} from '../../_lib/rate-limit.js';
+import { checkHumanOptional } from '../../_lib/humanCheck.js';
+import { notifyOwnerSafe } from '../../_lib/push.js';
 import { publicReviewerName } from '../../_lib/reviews.js';
 import { guardVisit, missKey } from '../../_lib/activityWatch.js';
 import { buyerIsSignedInAs } from '../../_lib/checkoutIdentity.js';
@@ -26,7 +31,7 @@ import {
   slotEpochMs, publicLocationLabel,
 } from '../../_lib/calendar.js';
 import { findActiveByCode, redeemAtomic } from '../../_lib/giftCards.js';
-import { validEmail, requireUser } from '../../_lib/auth.js';
+import { validEmail, requireUser, readSession } from '../../_lib/auth.js';
 import { myClientIds } from '../../_lib/clientPortal.js';
 import {
   consumeCredit, restoreCredit, packageBlockCode, sendPackageRefusal, refusalForFailedConsume,
@@ -61,6 +66,49 @@ import {
 } from '../../_lib/json.js';
 import { hostShowsWorkspace } from '../../_lib/customDomains.js';
 
+// What one visitor may do. `net` is the visitor's network (one IPv4
+// address, or the /64 an IPv6 customer is handed), so sending each request
+// from a different address of the same connection changes nothing.
+//
+// The numbers every visitor of one business shares (readsBusyAt, busyAt) never refuse
+// anybody: three or four addresses could use them up and close the page
+// to everyone else. Past them the page is "busy" and each single network
+// gets a smaller allowance of its own at that business, which a real
+// visitor never reaches and which leaves everyone else untouched.
+export const BOOKING_LIMITS = {
+  readsPerNet: 60, readsBusyAt: 240, readsPerNetWhenBusy: 20, readsWindow: 600,
+  // Bookings an hour: anyone; then callers we know nothing about (no
+  // person check from the page, not signed in), by the hour and the day.
+  perNet: 10, unknownPerNet: 3, unknownPerNetDay: 6,
+  busyAt: 30, perNetWhenBusy: 3, unknownPerNetWhenBusy: 1,
+  // The one number that does refuse: bookings an hour at one business from
+  // people who are not signed in, counted only once the page is busy and
+  // only for requests the allowances above let through. A handful of
+  // addresses cannot get near it (it takes dozens, all hour), and without
+  // it a large flood could fill a calendar without end. Signed-in clients
+  // can still book past it.
+  floodAt: 120,
+  // Bookings in one typed email address's name (each one emails it).
+  perEmail: 10, perEmailDay: 20,
+};
+
+// Once a day at most: tell the owner their page is unusually busy, so
+// bookings nobody real made do not sit unnoticed in the calendar.
+async function tellOwnerPageIsBusy(workspaceId) {
+  try {
+    const c = await claimCooldown(`book:busy-alert:${workspaceId}`, 24 * 3600);
+    if (!c.claimed) return;
+    notifyOwnerSafe({
+      workspaceId, type: 'bookings',
+      payload: {
+        title: 'Your booking page is unusually busy',
+        body: `More than ${BOOKING_LIMITS.busyAt} booking attempts came in during the last hour. Have a look at your calendar and cancel any booking you do not recognise.`,
+        url: '/calendar', tag: 'booking-page-busy',
+      },
+    });
+  } catch { /* the booking itself must not fail over a notice */ }
+}
+
 export default async function handler(req, res) {
   if (!requireSameOrigin(req, res)) return;
   // Public endpoint never goes through requireUser (which warms the DB
@@ -89,11 +137,12 @@ async function getCalendar(req, res) {
     // bulk reads need a cap. The numbers are generous enough that a
     // real visitor refreshing the page never hits them.
     const ip = getClientIp(req);
-    const blocked = await enforce(req, res, [
-      { key: `bookget:ip:${ip}`,     max:  60, windowSeconds: 600 },
-      { key: `bookget:slug:${slug}`, max: 240, windowSeconds: 600 },
-    ]);
-    if (blocked) return;
+    const L = BOOKING_LIMITS;
+    if (await enforce(req, res, [{ key: `bookget:ip:${ip}`, max: L.readsPerNet, windowSeconds: L.readsWindow }])) return;
+    // The page's own total is a signal, not a gate (BOOKING_LIMITS): past
+    // it, only a network that keeps re-reading THIS page is slowed.
+    if (await sharedLimitReached({ key: `bookget:slug:${slug}`, max: L.readsBusyAt, windowSeconds: L.readsWindow })
+      && await enforce(req, res, [{ key: `bookget:busy:${networkOfIp(ip)}|${slug}`, max: L.readsPerNetWhenBusy, windowSeconds: L.readsWindow }])) return;
 
     const settings = await sql`
       SELECT cs.* FROM calendar_settings cs
@@ -326,13 +375,37 @@ async function createBooking(req, res) {
     const slug = (req.query.slug || '').toString().toLowerCase();
     const body = await readBody(req);
 
-    // Light rate limit: anyone can hit this without auth.
-    const ip = getClientIp(req);
+    // Anyone can call this without an account, so who is calling decides
+    // how much they may do (BOOKING_LIMITS).
+    //
+    // The person check (api/_lib/humanCheck.js): the page sends a signed
+    // "opened at" token and a hidden field nobody fills. A filled field or
+    // a bad token is a script and is refused. NO token is not refused: app
+    // builds already on people's phones and pages left open in a browser
+    // cannot send one. Such a caller is "unknown" unless it is signed in,
+    // and gets a much smaller allowance instead.
+    const human = checkHumanOptional(req, body);
+    if (!human.ok) return badRequest(res, human.message, { code: human.code });
+    const L = BOOKING_LIMITS;
+    const net = networkOfIp(getClientIp(req));
+    const unknown = !human.verified && !readSession(req)?.sub;
     const blocked = await enforce(req, res, [
-      { key: `book:ip:${ip}`,    max: 10, windowSeconds: 60 * 60 },
-      { key: `book:slug:${slug}`, max: 30, windowSeconds: 60 * 60 },
+      { key: `book:ip:${net}`, max: L.perNet, windowSeconds: 60 * 60 },
+      ...(unknown ? [
+        { key: `book:unknown:${net}`, max: L.unknownPerNet, windowSeconds: 60 * 60 },
+        { key: `book:unknown-day:${net}`, max: L.unknownPerNetDay, windowSeconds: 24 * 60 * 60 },
+      ] : []),
     ]);
     if (blocked) return;
+    // The business's own total never refuses a visitor. Past it, each
+    // network gets a small allowance of its own at this business.
+    const busy = await sharedLimitReached({ key: `book:slug:${slug}`, max: L.busyAt, windowSeconds: 60 * 60 });
+    if (busy && await enforce(req, res, [{
+      key: `book:busy:${net}|${slug}`, max: unknown ? L.unknownPerNetWhenBusy : L.perNetWhenBusy, windowSeconds: 60 * 60,
+    }])) return;
+    // The ceiling for a flood from very many addresses (BOOKING_LIMITS.floodAt).
+    if (busy && !readSession(req)?.sub
+      && await enforce(req, res, [{ key: `book:flood:${slug}`, max: L.floodAt, windowSeconds: 60 * 60 }])) return;
 
     // Resolve workspace by slug.
     const settingsRows = await sql`
@@ -348,6 +421,7 @@ async function createBooking(req, res) {
     // Archived business: no new bookings or waitlist joins.
     const access = await loadWorkspaceAccess(workspaceId);
     if (!access.active) return archivedForbidden(res);
+    if (busy) await tellOwnerPageIsBusy(workspaceId);
     const minNoticeHours = Math.max(0, Number(settingsRows.rows[0].min_notice_hours ?? 24));
     const slotFitService = !!settingsRows.rows[0].slot_fit_service;
     const bufferMinutes = Math.max(0, Number(settingsRows.rows[0].buffer_minutes || 0));
@@ -445,6 +519,22 @@ async function createBooking(req, res) {
 
     if (!clientName) return badRequest(res, 'Your name is required');
     if (!validEmail(clientEmail)) return badRequest(res, 'A valid email is required');
+
+    // Is the caller signed in as the person this booking is for? A typed
+    // email proves nothing (api/_lib/checkoutIdentity.js). It decides what
+    // the booking may touch on that client's record, their card on file
+    // included (bookings.booker_verified).
+    const signedIn = await buyerIsSignedInAs(req, clientEmail);
+    const bookerVerified = !!pkgRow || signedIn;
+    // Every booking emails the address it was made for. Cap how many can
+    // be made in one address's name by people who are not that person.
+    if (!bookerVerified) {
+      const emailKey = createHash('sha256').update(clientEmail).digest('hex').slice(0, 32);
+      if (await enforce(req, res, [
+        { key: `book:to:${emailKey}`, max: L.perEmail, windowSeconds: 60 * 60 },
+        { key: `book:to-day:${emailKey}`, max: L.perEmailDay, windowSeconds: 24 * 60 * 60 },
+      ])) return;
+    }
 
     // Verify service belongs to this workspace and duration matches.
     // Reject bookings on 'only_me' services (drafts the owner shouldn't
@@ -687,10 +777,14 @@ async function createBooking(req, res) {
       // Anyone who knows a client's email can submit this form, so a
       // booking only ever FILLS blanks on the existing record: a phone,
       // address or consent the owner already holds is never replaced.
-      // SMS consent is stamped only when the record has no phone yet or
-      // the submitted phone is the one on file - consent given for some
-      // other number does not cover the stored one. The submitted phone
-      // still rides on the booking row (client_phone) for its reminders.
+      // A phone number and text consent are filled ONLY for the client's
+      // own signed-in account. Filled from a typed email, a stranger's
+      // number became the client's number: the business's texts to that
+      // client went to the stranger, and the stranger's replies arrived
+      // as the client. Signed in, consent is stamped only when the record
+      // has no phone yet or the submitted phone is the one on file -
+      // consent given for some other number does not cover the stored one.
+      // The submitted phone still rides on the booking row (client_phone).
       // Every SET expression reads the pre-update row, so `phone` below
       // is the stored value. A client who texted STOP (sms_stopped_at) is
       // never opted back in by this public form: only their own START
@@ -699,9 +793,9 @@ async function createBooking(req, res) {
       await sql`
         UPDATE clients SET
           last_seen_at   = NOW(),
-          phone          = COALESCE(phone, ${clientPhone}),
+          phone          = CASE WHEN ${signedIn}::boolean THEN COALESCE(phone, ${clientPhone}) ELSE phone END,
           sms_consent_at = CASE
-            WHEN ${smsConsent}::boolean AND sms_consent_at IS NULL AND sms_stopped_at IS NULL
+            WHEN ${signedIn}::boolean AND ${smsConsent}::boolean AND sms_consent_at IS NULL AND sms_stopped_at IS NULL
                  AND (phone IS NULL OR phone = ${clientPhone}) THEN NOW()
             ELSE sms_consent_at END,
           address        = COALESCE(address, ${newAddress})
@@ -767,7 +861,7 @@ async function createBooking(req, res) {
           date, start_min, end_min, notes, deposit_required, location_address,
           video_room_url, custom_field_values, add_on_ids, booking_total,
           gift_card_credit_cents, source, client_package_id, package_use_mode,
-          requested_at, request_expires_at, shop_id, booked_via
+          requested_at, request_expires_at, shop_id, booked_via, booker_verified
         )
         VALUES (
           ${workspaceId}, ${serviceId}, ${clientId}, ${clientName}, ${clientEmail}, ${clientPhone},
@@ -783,7 +877,8 @@ async function createBooking(req, res) {
           ${request ? request.requestedAt.toISOString() : null},
           ${request ? request.requestExpiresAt.toISOString() : null},
           ${viaShop ? viaShop.id : null},
-          ${rebookToken && rebookToken.workspaceId === workspaceId ? 'rebook' : null}
+          ${rebookToken && rebookToken.workspaceId === workspaceId ? 'rebook' : null},
+          ${bookerVerified}
         )
         RETURNING *
       `;
@@ -934,6 +1029,11 @@ async function createBooking(req, res) {
         cancelUrl: `${appUrl()}/book/${encodeURIComponent(slug)}?card=skipped`,
       }).catch(() => null);
       cardSetupUrl = setup?.url || null;
+      // The page this booking's own card comes from: the only card a fee
+      // may later go on when the booker was not signed in (bookingFees.js).
+      if (setup?.sessionId) {
+        await sql`UPDATE bookings SET card_setup_session = ${setup.sessionId} WHERE id = ${b.id} AND workspace_id = ${workspaceId}`.catch(() => {});
+      }
     }
     // Side effects (thread + emails). Don't await - the public booker
     // should see "confirmed!" without waiting on Resend round-trips. Each is

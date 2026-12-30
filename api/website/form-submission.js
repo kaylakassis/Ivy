@@ -21,7 +21,7 @@ import { sql } from '../_lib/db.js';
 import { readBody } from '../_lib/body.js';
 import { badRequest, methodNotAllowed, ok, serverError } from '../_lib/json.js';
 import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
-import { enforce, getClientIp } from '../_lib/rate-limit.js';
+import { enforce, getClientIp, networkOfIp, sharedLimitReached, claimCooldown } from '../_lib/rate-limit.js';
 import { sendEmail, sendEmailToUser, emailShell } from '../_lib/email.js';
 import { notifyLeadInstantReply, extractLeadContact } from '../_lib/leadNotify.js';
 import { fetchWithTimeout } from '../_lib/fetchTimeout.js';
@@ -37,7 +37,20 @@ import { oneEmailAddress } from '../../src/lib/oneEmail.js';
 // without this a site's form could be made to send mail (to the address
 // set in Editor, Forms, and the automatic reply) as fast as it was called.
 // A busy solo business sees a handful of enquiries a day.
-export const SITE_FORM_LIMITS = { perHour: 60, perDay: 300 };
+//
+// Past these numbers the form does NOT turn visitors away: a dozen
+// addresses could use the numbers up and nobody else could reach the
+// business. Instead the submission is saved and nothing is sent for it on
+// its own (no email or webhook, no automatic reply, no new lead, no
+// notification). The owner gets the held ones together in ONE summary
+// email an hour at most, so a real enquiry among them still arrives, and
+// each single network gets perNetWhenBusy an hour. heldPerDay is the one
+// number that does refuse: how many held submissions a site saves in a
+// day. With one an hour per network a handful of addresses cannot get
+// near it; it stops a very large flood from filling the database.
+export const SITE_FORM_LIMITS = { perHour: 60, perDay: 300, perNetWhenBusy: 1, heldPerDay: 2000, summaryRows: 100 };
+export const FORM_HELD_REASON = 'Held: this form got an unusual number of submissions. Waiting for the next summary email.';
+export const FORM_SUMMARY_REASON = 'Held: this form got an unusual number of submissions. Sent to you in a summary email.';
 
 // SSRF guard for owner-configured form-webhook delivery. This endpoint is
 // PUBLIC (any visitor triggers it), so a delivery URL pointing at the cloud
@@ -89,9 +102,13 @@ export default async function handler(req, res) {
     const access = await loadWorkspaceAccess(site.workspace_id);
     if (!access.active) return archivedForbidden(res);
 
-    if (await enforce(req, res, [
-      { key: `form:site:${site.id}`, max: SITE_FORM_LIMITS.perHour, windowSeconds: 3600 },
-      { key: `form:site-day:${site.id}`, max: SITE_FORM_LIMITS.perDay, windowSeconds: 86400 },
+    // Both counters are always counted (no short-circuit).
+    const overHour = await sharedLimitReached({ key: `form:site:${site.id}`, max: SITE_FORM_LIMITS.perHour, windowSeconds: 3600 });
+    const overDay = await sharedLimitReached({ key: `form:site-day:${site.id}`, max: SITE_FORM_LIMITS.perDay, windowSeconds: 86400 });
+    const held = overHour || overDay;
+    if (held && await enforce(req, res, [
+      { key: `form:busy:${networkOfIp(ip)}|${site.id}`, max: SITE_FORM_LIMITS.perNetWhenBusy, windowSeconds: 3600 },
+      { key: `form:flood:${site.id}`, max: SITE_FORM_LIMITS.heldPerDay, windowSeconds: 86400 },
     ])) return;
 
     // Record the submission first - that way even if the destination
@@ -102,6 +119,21 @@ export default async function handler(req, res) {
       RETURNING id
     `;
     const submissionId = inserted.rows[0].id;
+
+    if (held) {
+      await sql`
+        UPDATE website_form_submissions SET delivered = FALSE, delivery_err = ${FORM_HELD_REASON}
+        WHERE id = ${submissionId}
+      `;
+      await sendHeldSummary(site);
+      return ok(res, { received: true, delivered: false });
+    }
+    // Calm again: anything still waiting from a busy spell goes out now.
+    const waiting = await sql`
+      SELECT 1 FROM website_form_submissions
+       WHERE website_id = ${site.id} AND delivery_err = ${FORM_HELD_REASON} LIMIT 1
+    `;
+    if (waiting.rows.length > 0) await sendHeldSummary(site);
 
     // Look up the destination for this formId. If none is configured,
     // fall back to "email the workspace owner". That way a site that's
@@ -207,6 +239,53 @@ export default async function handler(req, res) {
     return ok(res, { received: true, delivered });
   } catch (err) {
     return serverError(res, err);
+  }
+}
+
+// The held submissions, together, to the owner's account email: once an
+// hour at most per site (the first one goes out at once). Best-effort: a
+// failure leaves them waiting for the next try.
+async function sendHeldSummary(site) {
+  try {
+    const c = await claimCooldown(`form:held-summary:${site.id}`, 3600);
+    if (!c.claimed) return;
+    const held = await sql`
+      SELECT id, form_id, payload, submitted_at FROM website_form_submissions
+       WHERE website_id = ${site.id} AND delivery_err = ${FORM_HELD_REASON}
+       ORDER BY submitted_at ASC
+    `;
+    if (held.rows.length === 0) return;
+    const owner = await sql`
+      SELECT u.id, u.email FROM workspaces w JOIN users u ON u.id = w.owner_id
+       WHERE w.id = ${site.workspace_id} AND u.deleted_at IS NULL LIMIT 1
+    `;
+    if (!owner.rows[0]?.email) return;
+    const shown = held.rows.slice(0, SITE_FORM_LIMITS.summaryRows);
+    const more = held.rows.length - shown.length;
+    const blocks = shown.map((r) => {
+      const fields = Object.entries(r.payload || {}).map(([k, v]) => `<strong>${escapeHtml(String(k).slice(0, 60))}:</strong> ${escapeHtml(String(typeof v === 'string' ? v : JSON.stringify(v)).slice(0, 600))}`).join('<br>');
+      return `<div style="margin:0 0 14px;padding:10px 12px;border:1px solid #E5E2DA;border-radius:8px;font-size:13px;line-height:1.5">
+        <div style="color:#85827B;font-size:12px">${escapeHtml(r.form_id)} form, ${escapeHtml(new Date(r.submitted_at).toUTCString())}</div>${fields}</div>`;
+    }).join('');
+    const html = emailShell({
+      heading: 'Your website form is unusually busy',
+      body: `<p>The form on <strong>${escapeHtml(site.business_name || site.handle)}</strong> got far more submissions than usual, so they are not being emailed one by one and no automatic reply is sent. Here ${shown.length === 1 ? 'is the one' : `are the ${shown.length}`} held since the last summary. Some may not be from real people.</p>
+        ${blocks}${more > 0 ? `<p>${more} more came in and are not shown.</p>` : ''}
+        <p>This lifts by itself when it calms down.</p>`,
+    });
+    const r = await sendEmailToUser({
+      userId: owner.rows[0].id, type: 'messages', to: owner.rows[0].email,
+      subject: `${held.rows.length} held form submission${held.rows.length === 1 ? '' : 's'} - ${site.business_name || site.handle}`, html,
+    });
+    // Not sent because of a failure or the daily email allowance: they
+    // stay waiting for the next summary.
+    if (r?.ok === false || r?.reason === 'workspace-quota-exceeded') return;
+    await sql.query(
+      'UPDATE website_form_submissions SET delivered = $3, delivery_err = $2 WHERE id = ANY($1::uuid[])',
+      [held.rows.map((x) => x.id), r?.sent ? FORM_SUMMARY_REASON : 'Owner turned off message emails', !!r?.sent],
+    );
+  } catch (err) {
+    console.error(`[form-submission] held summary failed (${site.handle}):`, err.message);
   }
 }
 

@@ -8,7 +8,7 @@
 // On checkout success, the workspace's webhook (subscription mode)
 // creates the client_memberships row + links to a Stripe customer.
 import { sql } from '../_lib/db.js';
-import { findClientByEmail } from '../_lib/clientResolve.js';
+import { checkoutClient, tooManyCheckouts } from '../_lib/checkoutClients.js';
 import { readBody } from '../_lib/body.js';
 import { enforce, getClientIp } from '../_lib/rate-limit.js';
 import { validEmail } from '../_lib/auth.js';
@@ -76,24 +76,15 @@ export default async function handler(req, res) {
     // Find-or-create a clients-row + Stripe customer for the buyer
     // BEFORE we mint Checkout, so the webhook can stitch the
     // resulting subscription back to a known client_id.
-    let clientId = null;
-    let stripeCustomerId = null;
     // Capitals do not matter: a client the owner typed in as
     // Jane@Example.com must not become a second client row (and a second
     // Stripe customer) here. Every checkout picks the same record when a
-    // business has more than one for an address (findClientByEmail).
-    const existing = await findClientByEmail(workspaceId, buyerEmail);
-    if (existing) {
-      clientId = existing.id;
-      stripeCustomerId = existing.stripe_customer_id;
-    } else {
-      const ins = await sql`
-        INSERT INTO clients (workspace_id, name, email, stage, source)
-        VALUES (${workspaceId}, ${buyerName}, ${buyerEmail}, 'lead', 'membership')
-        RETURNING id
-      `;
-      clientId = ins.rows[0].id;
-    }
+    // business has more than one for an address. A record made here is
+    // marked unpaid and bounded (api/_lib/checkoutClients.js).
+    const cc = await checkoutClient({ req, workspaceId, name: buyerName, email: buyerEmail, source: 'membership' });
+    if (cc.limited) return tooManyCheckouts(res, cc.retryAfterSeconds);
+    const clientId = cc.clientId;
+    let stripeCustomerId = cc.existing?.stripe_customer_id || null;
     // The client's Stripe customer rides along only when the request
     // proves it comes from that person's own signed-in account
     // (api/_lib/checkoutIdentity.js). A typed email proves nothing, and a

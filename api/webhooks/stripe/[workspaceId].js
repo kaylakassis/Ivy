@@ -9,6 +9,7 @@
 // would break verification.
 import { sql } from '../../_lib/db.js';
 import { resolveMergedClientId, findClientByEmail } from '../../_lib/clientResolve.js';
+import { checkoutCompleted } from '../../_lib/checkoutClients.js';
 import { readRawBody } from '../../_lib/body.js';
 import { decrypt } from '../../_lib/secrets.js';
 import { verifyWebhookSignature, fetchPaymentMethod, setDefaultPaymentMethod, hideCardFromCheckout } from '../../_lib/stripe.js';
@@ -270,6 +271,9 @@ async function handler(req, res) {
     if (eventWorkspaceId && eventWorkspaceId !== workspaceId) {
       return res.status(400).json({ error: 'workspace mismatch' });
     }
+    // The buyer finished a checkout: their client record is no longer an
+    // unpaid one the nightly sweep may remove (checkoutClients.js).
+    await checkoutCompleted({ workspaceId, session });
 
     // Setup mode: client portal "save a card" flow. After Stripe
     // confirms the SetupIntent, fetch the resulting PaymentMethod
