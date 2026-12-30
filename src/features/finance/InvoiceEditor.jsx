@@ -290,6 +290,17 @@ export default function InvoiceEditor({ invoice, onClose: onCloseNow, onSave, on
               </div>
             </div>
           )}
+          {invoice.source === 'membership' && (
+            <div data-testid="membership-note" style={{
+              padding: '10px 14px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--border)',
+              fontSize: 12.5, color: 'var(--fg-2)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
+            }}>
+              <Icons.Repeat size={13}/>
+              <span style={{ flex: '1 1 200px', lineHeight: 1.5 }}>
+                This is a membership payment, recorded automatically when the member was charged. Refunding it does not cancel the membership.
+              </span>
+            </div>
+          )}
           {invoice.fromRecurring && (
             <div data-testid="recurring-note" style={{
               padding: '10px 14px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--border)',

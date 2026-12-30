@@ -486,12 +486,19 @@ export function parseWebhookEvent(event) {
   }
   if (event.event_type === 'PAYMENT.SALE.COMPLETED' && event.resource?.billing_agreement_id) {
     const r = event.resource;
+    // The sale repeats the subscription's custom_id as `custom`, so a
+    // payment that arrives before the activation can still find its
+    // membership.
+    let metadata = {};
+    try { if (r.custom) metadata = JSON.parse(r.custom); } catch { /* ignore */ }
     return {
+      metadata,
       type:           'subscription.renewed',
       subscriptionId: r.billing_agreement_id,
       subStatus:      'active',
       amountCents:    r.amount?.total ? Math.round(Number(r.amount.total) * 100) : 0,
       currency:       (r.amount?.currency || 'USD').toUpperCase(),
+      paidAt:         r.create_time || null,
       providerData:   { saleId: r.id },
     };
   }

@@ -150,7 +150,10 @@ export async function applySubscriptionState({ workspaceId, sub, stripeContext }
 
   const status = mapSubStatus(sub.status);
   const cancelAtPeriodEnd = !!sub.cancel_at_period_end;
-  const cpeMs = sub.current_period_end ? sub.current_period_end * 1000 : null;
+  // Stripe moved the billing period off the subscription and onto its
+  // item in the 2025 API versions; read whichever this account sends.
+  const cpeSec = Number(sub.current_period_end) || Number(sub.items?.data?.[0]?.current_period_end) || null;
+  const cpeMs = cpeSec ? cpeSec * 1000 : null;
   const cpeIso = cpeMs ? new Date(cpeMs).toISOString() : null;
   const cancelledAt = (status === 'cancelled') ? new Date().toISOString() : null;
   const priceId = extractSubPriceId(sub);

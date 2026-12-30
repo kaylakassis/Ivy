@@ -818,9 +818,10 @@ export async function fetchStripeCustomer({ secretKey, stripeAccount, customerId
 // cron - paginates via starting_after cursor. status=all so we pick
 // up trialing/past_due/cancelled too (their state may have drifted
 // since the last webhook).
-export async function listStripeSubscriptions({ secretKey, stripeAccount, startingAfter, limit = 100 }) {
+export async function listStripeSubscriptions({ secretKey, stripeAccount, startingAfter, limit = 100, expand = [] }) {
   const params = new URLSearchParams({ limit: String(limit), status: 'all' });
   if (startingAfter) params.set('starting_after', startingAfter);
+  for (const e of expand) params.append('expand[]', e);
   return stripeFetch(`/subscriptions?${params.toString()}`, { secretKey, stripeAccount });
 }
 

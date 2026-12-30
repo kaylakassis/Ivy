@@ -107,7 +107,8 @@ export async function rewardKpis(workspaceId) {
 // For each non-custom active rule, compute every client's progress against
 // that rule from real workspace data:
 //   visit    → count of completed (non-cancelled, on/before today) bookings
-//   spend    → sum of paid invoice totals (incl. tax, less discount)
+//   spend    → sum of paid invoice totals (incl. tax, less discount),
+//              not counting recorded membership payments
 //   referral → count of clients whose referred_by_client_id points at them
 //
 // A reward is "earned" once `current >= threshold`. Each crossing of a multiple
@@ -143,6 +144,11 @@ function progressQueryForType(type) {
       FROM clients c
       LEFT JOIN invoices i
         ON i.client_id = c.id AND i.workspace_id = c.workspace_id
+       -- Membership payments are recorded as paid invoices for revenue
+       -- (membershipRevenue.js). They never earned spend rewards before
+       -- and still do not: recording a member's past payments must not
+       -- hand out rewards nobody set up.
+       AND i.source IS DISTINCT FROM 'membership'
       WHERE c.workspace_id = $1
       GROUP BY c.id
     `;

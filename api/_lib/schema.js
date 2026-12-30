@@ -2023,6 +2023,25 @@ ALTER TABLE client_memberships ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL D
 CREATE UNIQUE INDEX IF NOT EXISTS idx_client_memberships_paypal_sub
   ON client_memberships(paypal_subscription_id) WHERE paypal_subscription_id IS NOT NULL;
 
+-- Membership payments as revenue (api/_lib/membershipRevenue.js). Every
+-- revenue figure reads paid invoices, and a membership payment never made
+-- one, so membership money was missing from all of them. Each payment the
+-- payment provider takes for a membership is now recorded as a paid
+-- invoice: source 'membership', source_id the provider's own id for that
+-- payment (a Stripe invoice id, or 'paypal:<sale id>'). The unique index is
+-- what makes recording safe to repeat: two webhooks, a retry and the
+-- backfill all land on the one row.
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS source TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS source_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_source
+  ON invoices (workspace_id, source, source_id) WHERE source IS NOT NULL AND source_id IS NOT NULL;
+-- How far this membership's payments have been read from Stripe. NULL
+-- means never: the membership-revenue cron picks those up, which is how
+-- payments from before this existed get recorded.
+ALTER TABLE client_memberships ADD COLUMN IF NOT EXISTS revenue_synced_to TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_client_memberships_revenue_unsynced
+  ON client_memberships (created_at) WHERE revenue_synced_to IS NULL AND stripe_subscription_id IS NOT NULL;
+
 -- Recurring invoices. Each row defines a template + schedule that
 -- the daily cron uses to mint a fresh invoices row at every interval.
 -- The template's items / tax / discount / notes get copied snapshot-

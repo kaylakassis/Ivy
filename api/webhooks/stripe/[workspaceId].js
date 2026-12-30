@@ -14,6 +14,7 @@ import { decrypt } from '../../_lib/secrets.js';
 import { verifyWebhookSignature, fetchPaymentMethod, setDefaultPaymentMethod, hideCardFromCheckout } from '../../_lib/stripe.js';
 import { loadStripeCreds } from '../../_lib/stripeCreds.js';
 import { applySubscriptionState } from '../../_lib/memberships.js';
+import { recordStripeMembershipPayment, recordLatestMembershipInvoice } from '../../_lib/membershipRevenue.js';
 import { applyProgramSubscription, revokeProgramPurchaseForRefund } from '../../_lib/programs.js';
 import { releaseProgramHolds } from '../../_lib/programHolds.js';
 import {
@@ -119,7 +120,26 @@ async function handler(req, res) {
         stripeContext = { secretKey: c.secretKey, stripeAccount: c.stripeAccount };
       } catch { /* no creds available - fall back to pure-DB matching */ }
       const result = await applySubscriptionState({ workspaceId, sub, stripeContext });
-      return ok(res, { received: true, applied: 'membership-state', result });
+      // The payment behind this change counts as revenue
+      // (api/_lib/membershipRevenue.js); same as the platform webhook.
+      // Never fails the state change: the daily reconcile records
+      // anything this misses.
+      let payment = null;
+      if (result === 'ok' || result === 'created' || result === 'retiered') {
+        try { payment = await recordLatestMembershipInvoice({ workspaceId, sub, creds: stripeContext || null }); }
+        catch (e) { console.warn('[stripe webhook] membership payment not recorded yet:', e.message); }
+      }
+      return ok(res, { received: true, applied: 'membership-state', result, payment });
+    }
+
+    // A subscription invoice was paid: a membership's first payment or a
+    // renewal, recorded as a paid invoice so it counts as revenue. Both
+    // events arrive for one payment; the second finds it recorded.
+    if (event.type === 'invoice.paid' || event.type === 'invoice.payment_succeeded') {
+      const result = await recordStripeMembershipPayment({
+        workspaceId, invoice: event.data?.object || {}, creds: workspaceCreds || null,
+      });
+      return ok(res, { received: true, applied: 'membership-payment', result });
     }
 
     // payment_intent.succeeded - safety net for invoice payments.

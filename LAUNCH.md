@@ -93,6 +93,7 @@ In **Stripe Dashboard → Developers → Webhooks → Add endpoint**:
   - `customer.subscription.created` (memberships + subscription programs)
   - `customer.subscription.updated` (renewals, past due, cancel at period end, plan changes)
   - `customer.subscription.deleted` (access ends)
+  - `invoice.paid` (membership payments counted as revenue the moment they are taken; without it they are still counted, by the daily reconcile, up to a day late)
   - `charge.refunded` (Dashboard refunds: invoices + one-time program purchases)
   - `account.updated`
 

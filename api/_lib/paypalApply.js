@@ -7,6 +7,7 @@
 // the synchronous capture path in paypal-return.js calling applyPayment
 // directly - can't double-apply.
 import { sql } from './db.js';
+import { recordPaypalMembershipPayment } from './membershipRevenue.js';
 import { withResolvedClientId } from './clientResolve.js';
 import { invoicePaymentState } from './invoicePayments.js';
 import { applyProviderRefundEvent } from './invoiceRefundSync.js';
@@ -231,6 +232,9 @@ export async function applyPaypalSubscriptionEvent({ parsed }) {
       )
       ON CONFLICT (paypal_subscription_id) WHERE paypal_subscription_id IS NOT NULL DO NOTHING
     `;
+    // A payment that arrived before the activation: it made the row, and
+    // it still counts as revenue.
+    if (parsed.type === 'subscription.renewed') await recordPaypalMembershipPayment({ parsed });
     return 'created';
   }
 
@@ -244,5 +248,12 @@ export async function applyPaypalSubscriptionEvent({ parsed }) {
     WHERE id = ${existing.id}
   `;
   if (status === 'cancelled') return 'cancelled';
-  return parsed.type === 'subscription.renewed' ? 'renewed' : 'updated';
+  if (parsed.type === 'subscription.renewed') {
+    // The payment itself counts as revenue (membershipRevenue.js). A
+    // failure here throws, so the webhook hands the event back to PayPal
+    // to send again; recording is safe to repeat.
+    await recordPaypalMembershipPayment({ parsed });
+    return 'renewed';
+  }
+  return 'updated';
 }
