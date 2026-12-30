@@ -11,7 +11,7 @@ import { sql } from '../_lib/db.js';
 import { readBody } from '../_lib/body.js';
 import { requireUser, ensureWorkspace } from '../_lib/auth.js';
 import { requireSameOrigin } from '../_lib/security.js';
-import { fetchCheckoutSession, fetchSubscription, platformStripeSecret } from '../_lib/stripe.js';
+import { fetchCheckoutSession, fetchSubscription, platformStripeSecret, subscriptionPeriodEnd } from '../_lib/stripe.js';
 import { mapStripeStatus } from '../_lib/billing.js';
 import { attributePayment, monthlyValueCents } from '../_lib/affiliateAttribution.js';
 import { evictWorkspaceGateCache } from '../_lib/workspaceGate.js';
@@ -98,9 +98,8 @@ export default async function handler(req, res) {
     }
 
     const mapped = mapStripeStatus(subscription.status);
-    const periodEnd = subscription.current_period_end
-      ? new Date(subscription.current_period_end * 1000)
-      : null;
+    const periodEndSec = subscriptionPeriodEnd(subscription);
+    const periodEnd = periodEndSec ? new Date(periodEndSec * 1000) : null;
     // Card-backed trial: mirror Stripe's trial_end into trial_ends_at,
     // exactly like the billing webhook does. Without this, sync set
     // status='trialing' while trial_ends_at stayed NULL - and

@@ -499,6 +499,42 @@ export async function fetchCheckoutSession({ secretKey, sessionId, stripeAccount
   return stripeFetch(`/checkout/sessions/${encodeURIComponent(sessionId)}?expand[0]=subscription`, { secretKey, stripeAccount });
 }
 
+// When a subscription's current billing period ends, in unix seconds, or
+// null when Stripe does not say.
+//
+// Stripe's 2025 API versions ("basil" and later) took current_period_end
+// off the subscription and put it on each subscription ITEM. Which shape
+// arrives depends on the Stripe account's API version (nothing here pins
+// one), both for API answers and for webhook payloads. Reading only the
+// old place gave null on a newer account: a paying owner's plan had no
+// end date (which the access gate reads as "not active"), and members
+// and program subscribers lost their renewal date.
+//
+// With several items (none of the subscriptions this app creates has
+// more than one) the latest end is used: access runs to the end of what
+// has been paid for.
+export function subscriptionPeriodEnd(sub) {
+  const top = Number(sub?.current_period_end);
+  if (Number.isFinite(top) && top > 0) return top;
+  const ends = (Array.isArray(sub?.items?.data) ? sub.items.data : [])
+    .map((item) => Number(item?.current_period_end))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  return ends.length ? Math.max(...ends) : null;
+}
+
+// The subscription an invoice belongs to, or null. The same 2025 versions
+// moved invoice.subscription under invoice.parent.subscription_details.
+export function invoiceSubscriptionId(invoice) {
+  const idOf = (v) => (typeof v === 'string' && v ? v : (v && typeof v.id === 'string' ? v.id : null));
+  const line = invoice?.lines?.data?.[0] || null;
+  return idOf(invoice?.subscription)
+    || idOf(invoice?.parent?.subscription_details?.subscription)
+    || idOf(invoice?.subscription_details?.subscription)
+    || idOf(line?.subscription)
+    || idOf(line?.parent?.subscription_item_details?.subscription)
+    || null;
+}
+
 export async function fetchSubscription({ secretKey, stripeAccount, subscriptionId }) {
   if (!subscriptionId) throw new Error('subscriptionId is required');
   return stripeFetch(

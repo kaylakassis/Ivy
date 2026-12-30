@@ -42,7 +42,7 @@
 // to be asked for, and tax is total_taxes. Which shape arrives depends on
 // the Stripe account, so both are read here.
 import { sql } from './db.js';
-import { stripeFetch } from './stripe.js';
+import { stripeFetch, invoiceSubscriptionId } from './stripe.js';
 import { workspaceTimeZone } from './calendar.js';
 import { todayISOInZone } from './tz.js';
 import { applyRefundToPayment } from './invoiceLedger.js';
@@ -60,12 +60,7 @@ const fmtMoney = (n) => '$' + Number(n || 0).toLocaleString('en-US', { minimumFr
 export function readStripeInvoice(inv) {
   if (!inv || typeof inv !== 'object') return { id: null };
   const line = inv.lines?.data?.[0] || null;
-  const subscriptionId = idOf(inv.subscription)
-    || idOf(inv.parent?.subscription_details?.subscription)
-    || idOf(inv.subscription_details?.subscription)
-    || idOf(line?.subscription)
-    || idOf(line?.parent?.subscription_item_details?.subscription)
-    || null;
+  const subscriptionId = invoiceSubscriptionId(inv);
   const metadata = inv.parent?.subscription_details?.metadata
     || inv.subscription_details?.metadata
     || null;
