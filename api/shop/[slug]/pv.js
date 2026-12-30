@@ -3,6 +3,7 @@ import { ensureSchemaApplied } from '../../_lib/ensureSchema.js';
 import { rateLimit, getClientIp } from '../../_lib/rate-limit.js';
 import { recordPageView, validShopSlug } from '../../_lib/shops.js';
 import { methodNotAllowed, ok, serverError } from '../../_lib/json.js';
+import { onConnectedDomain } from '../../_lib/customDomains.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
@@ -10,6 +11,8 @@ export default async function handler(req, res) {
     await ensureSchemaApplied();
     const slug = String(req.query.slug || '').toLowerCase();
     if (!validShopSlug(slug)) return ok(res, { ok: true, counted: false });
+    // Shop pages are not shown on connected domains (api/_lib/customDomains.js).
+    if (onConnectedDomain(req)) return ok(res, { ok: true, counted: false });
     const ip = getClientIp(req);
     // One count per visitor per shop per 10 minutes, so a refresh loop
     // does not inflate the number the owner sees. A repeat is answered

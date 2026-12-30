@@ -8,6 +8,7 @@ import { enforce, getClientIp } from '../../_lib/rate-limit.js';
 import { serializeProgram, isUuid } from '../../_lib/programs.js';
 import { loadModules, loadLessons, courseOrder, serializeLesson } from '../../_lib/programCourse.js';
 import { methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
+import { refusedOnThisHost } from '../../_lib/customDomains.js';
 import { loadWorkspaceAccess, archivedPayload } from '../../_lib/businessAccess.js';
 import { openCohorts, bundleFor, serializeBundle } from '../../_lib/programCommerce.js';
 
@@ -24,6 +25,8 @@ export default async function handler(req, res) {
         LEFT JOIN calendar_settings cs ON cs.workspace_id = p.workspace_id
        WHERE p.id = ${id} AND p.status = 'published'`).rows[0];
     if (!p) return notFound(res, 'This program is not available.');
+    // On a connected domain, only its own business (api/_lib/customDomains.js).
+    if (await refusedOnThisHost(req, res, p.workspace_id)) return;
     // Coach's subscription lapsed: the sales page shows the archived card.
     const access = await loadWorkspaceAccess(p.workspace_id);
     if (!access.active) return ok(res, archivedPayload(access));

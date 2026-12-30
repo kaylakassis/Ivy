@@ -14,6 +14,7 @@ import { enforce, getClientIp } from '../../_lib/rate-limit.js';
 import { loadStripeCreds } from '../../_lib/stripeCreds.js';
 import { appUrl } from '../../_lib/tokens.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
+import { refusedOnThisHost } from '../../_lib/customDomains.js';
 import { loadWorkspaceAccess, archivedForbidden } from '../../_lib/businessAccess.js';
 import { enforceNewBusinessPayment, stripeCallAmount, answeredLimitRefusal } from '../../_lib/newBusinessLimits.js';
 
@@ -59,6 +60,8 @@ export default async function handler(req, res) {
     `;
     if (w.rows.length === 0) return notFound(res, 'No shop at that handle');
     const workspaceId = w.rows[0].workspace_id;
+    // On a connected domain, only its own business (api/_lib/customDomains.js).
+    if (await refusedOnThisHost(req, res, workspaceId)) return;
     if (!(await loadWorkspaceAccess(workspaceId)).active) return archivedForbidden(res);
 
     // Validate every productId belongs to this workspace + is active +

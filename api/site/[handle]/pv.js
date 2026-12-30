@@ -13,6 +13,7 @@ import { sql } from '../../_lib/db.js';
 import { readBody } from '../../_lib/body.js';
 import { ensureSchemaApplied } from '../../_lib/ensureSchema.js';
 import { enforce, getClientIp } from '../../_lib/rate-limit.js';
+import { hostShowsWorkspace } from '../../_lib/customDomains.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -34,11 +35,13 @@ export default async function handler(req, res) {
 
     // Find the site quickly (one indexed lookup). Skip if unpublished.
     const found = await sql`
-      SELECT id FROM websites
+      SELECT id, workspace_id FROM websites
       WHERE handle = ${String(handle || '').toLowerCase()}
         AND published_at IS NOT NULL
     `;
-    if (found.rows.length === 0) {
+    // On a connected domain only its own site is counted
+    // (api/_lib/customDomains.js); anything else gets the same silent 204.
+    if (found.rows.length === 0 || !(await hostShowsWorkspace(req, found.rows[0].workspace_id))) {
       // Silently 204 so we don't expose the published/unpublished status.
       res.statusCode = 204;
       return res.end();

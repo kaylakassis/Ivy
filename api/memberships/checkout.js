@@ -17,6 +17,7 @@ import { findOrCreateCustomer, createMembershipCheckoutSession } from '../_lib/s
 import { buyerIsSignedInAs } from '../_lib/checkoutIdentity.js';
 import { appUrl } from '../_lib/tokens.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
+import { refusedOnThisHost } from '../_lib/customDomains.js';
 import { loadWorkspaceAccess, archivedForbidden } from '../_lib/businessAccess.js';
 import { answeredLimitRefusal } from '../_lib/newBusinessLimits.js';
 
@@ -43,6 +44,8 @@ export default async function handler(req, res) {
     const cs = await sql`SELECT workspace_id FROM calendar_settings WHERE slug = ${slug}`;
     if (cs.rows.length === 0) return notFound(res, 'No business with that handle');
     const workspaceId = cs.rows[0].workspace_id;
+    // On a connected domain, only its own business (api/_lib/customDomains.js).
+    if (await refusedOnThisHost(req, res, workspaceId)) return;
     if (!(await loadWorkspaceAccess(workspaceId)).active) return archivedForbidden(res);
 
     // Fetch + verify the membership belongs to this workspace AND

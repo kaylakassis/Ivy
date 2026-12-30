@@ -23,6 +23,7 @@ import { fetchBranding } from '../../_lib/branding.js';
 import { notifyOwnerSafe } from '../../_lib/push.js';
 import { appUrl } from '../../_lib/tokens.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
+import { refusedOnThisHost } from '../../_lib/customDomains.js';
 import { ensureSchemaApplied } from '../../_lib/ensureSchema.js';
 import { fireClientCreatedWorkflows } from '../../_lib/workflows.js';
 import { notifyLeadInstantReply } from '../../_lib/leadNotify.js';
@@ -67,6 +68,8 @@ export default async function handler(req, res) {
     `;
     if (settings.rows.length === 0) return notFound(res, 'No booking page for that handle');
     const workspaceId = settings.rows[0].workspace_id;
+    // On a connected domain, only its own business (api/_lib/customDomains.js).
+    if (await refusedOnThisHost(req, res, workspaceId)) return;
     // Archived business (subscription lapsed): no new leads or messages.
     const access = await loadWorkspaceAccess(workspaceId);
     if (!access.active) return archivedForbidden(res);

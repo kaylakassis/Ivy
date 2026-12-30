@@ -10,6 +10,7 @@
 // republish / resubscribe.
 import { loadCrawlableSite } from '../../_lib/publicSite.js';
 import { publicReadsExceeded } from '../../_lib/publicPace.js';
+import { hostShowsWorkspace } from '../../_lib/customDomains.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -23,7 +24,9 @@ export default async function handler(req, res) {
   let live = true;
   try {
     const site = await loadCrawlableSite(typeof handle === 'string' ? handle : '');
-    live = site.kind === 'ok';
+    // On a connected domain, another business's site is not there at all
+    // (api/_lib/customDomains.js), so there is nothing to crawl.
+    live = site.kind === 'ok' && await hostShowsWorkspace(req, site.workspaceId);
   } catch { /* unknown state: keep the default allow */ }
   res.statusCode = 200;
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');

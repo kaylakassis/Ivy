@@ -30,6 +30,7 @@ import { fetchFinanceSettings } from '../_lib/finance.js';
 import { isUuid } from '../_lib/programs.js';
 import { findValidCoupon, ensureStripeCoupon, couponDiscountCents, couponLabel, trialEligible, pickCohort, bundleFor, INVALID_CODE } from '../_lib/programCommerce.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
+import { refusedOnThisHost } from '../_lib/customDomains.js';
 import { loadWorkspaceAccess, archivedForbidden } from '../_lib/businessAccess.js';
 import { answeredLimitRefusal } from '../_lib/newBusinessLimits.js';
 import { openCohorts, redemptionCount } from '../_lib/programCommerce.js';
@@ -57,6 +58,8 @@ export default async function handler(req, res) {
     if (!p) return notFound(res, 'This program is not available.');
     if (Number(p.price_cents) <= 0) return badRequest(res, 'This program is free - ask the coach to add you.');
     const workspaceId = p.workspace_id;
+    // On a connected domain, only its own business (api/_lib/customDomains.js).
+    if (await refusedOnThisHost(req, res, workspaceId)) return;
     if (!(await loadWorkspaceAccess(workspaceId)).active) return archivedForbidden(res);
 
     let creds;

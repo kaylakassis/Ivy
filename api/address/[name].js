@@ -22,6 +22,7 @@ import path from 'node:path';
 import { resolveIvyAddress, cleanAddressName, isReservedName } from '../_lib/ivyAddress.js';
 import { loadWorkspaceAccess } from '../_lib/businessAccess.js';
 import { rateLimit, getClientIp } from '../_lib/rate-limit.js';
+import { hostShowsWorkspace } from '../_lib/customDomains.js';
 
 export const ADDRESS_LOOKUPS_PER_MINUTE = 40;
 
@@ -96,7 +97,12 @@ export default async function handler(req, res) {
       }
       return await sendApp(req, res);
     }
-    const found = real ? await lookup(name) : null;
+    let found = real ? await lookup(name) : null;
+    // On a business's own connected domain a first-level path is one of
+    // that site's pages. A name that leads to some OTHER business is not
+    // followed there (api/_lib/customDomains.js): the visitor stays on the
+    // site they came to.
+    if (found && !(await hostShowsWorkspace(req, found.workspaceId).catch(() => false))) found = null;
     if (wantsJson) {
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
