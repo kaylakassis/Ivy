@@ -7,9 +7,8 @@ import { requireUser } from '../../../../../_lib/auth.js';
 import { ensureActiveWorkspace } from '../../../../../_lib/workspaceGate.js';
 import { requireSameOrigin } from '../../../../../_lib/security.js';
 import { readBody } from '../../../../../_lib/body.js';
+import { allowedReaction } from '../../../../../_lib/groupChat.js';
 import { badRequest, methodNotAllowed, noContent, notFound, ok, serverError } from '../../../../../_lib/json.js';
-
-const EMOJI_MAX = 16;
 
 export default async function handler(req, res) {
   if (!requireSameOrigin(req, res)) return;
@@ -30,8 +29,9 @@ export default async function handler(req, res) {
 
     if (req.method === 'POST') {
       const body = await readBody(req);
-      const emoji = String(body.emoji || '').trim();
-      if (!emoji || emoji.length > EMOJI_MAX) return badRequest(res, 'emoji is required');
+      // The same listed reactions the members get (allowedReaction).
+      const emoji = allowedReaction(body.emoji);
+      if (!emoji) return badRequest(res, body.emoji ? 'That reaction is not available' : 'emoji is required');
       await sql`
         INSERT INTO group_message_reactions (message_id, workspace_id, is_owner, emoji)
         VALUES (${mid}, ${workspaceId}, TRUE, ${emoji})
@@ -43,10 +43,11 @@ export default async function handler(req, res) {
     if (req.method === 'DELETE') {
       const emoji = String(req.query.emoji || '').trim();
       if (!emoji) return badRequest(res, 'emoji is required');
+      const forms = [...new Set([emoji, allowedReaction(emoji)].filter(Boolean))];
       await sql`
         DELETE FROM group_message_reactions
          WHERE message_id = ${mid} AND workspace_id = ${workspaceId}
-           AND is_owner = TRUE AND emoji = ${emoji}
+           AND is_owner = TRUE AND emoji = ANY(${forms})
       `;
       return noContent(res);
     }

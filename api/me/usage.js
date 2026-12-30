@@ -8,11 +8,7 @@
 import { requireUser, ensureWorkspace } from '../_lib/auth.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { methodNotAllowed, ok, serverError } from '../_lib/json.js';
-import {
-  getTodayCount,
-  DEFAULT_EMAIL_CAP_PER_DAY,
-  DEFAULT_SMS_CAP_PER_DAY,
-} from '../_lib/usageCounters.js';
+import { getTodayCount, dailyCapsFor } from '../_lib/usageCounters.js';
 import { getDailyUsage as getIvyUsage } from '../_lib/ivy.js';
 
 export default async function handler(req, res) {
@@ -26,15 +22,17 @@ export default async function handler(req, res) {
     // Two transactional buckets + the AI assistant. All three are
     // workspace-scoped; values are best-effort (a transient DB blip
     // returns 0 rather than 500 - the UI degrades to "-").
-    const [email, sms, ivy] = await Promise.all([
+    // The caps are lower until the business has paid or put a card down.
+    const [email, sms, ivy, caps] = await Promise.all([
       getTodayCount(workspaceId, 'email').catch(() => 0),
       getTodayCount(workspaceId, 'sms').catch(() => 0),
       getIvyUsage(workspaceId).catch(() => null),
+      dailyCapsFor(workspaceId),
     ]);
 
     return ok(res, {
-      email: { used: email, cap: DEFAULT_EMAIL_CAP_PER_DAY },
-      sms:   { used: sms,   cap: DEFAULT_SMS_CAP_PER_DAY },
+      email: { used: email, cap: caps.email },
+      sms:   { used: sms,   cap: caps.sms },
       // getDailyUsage already returns { requests, outputTokens,
       // requestCap, outputTokenCap }. Mirror its shape; null falls
       // through to zeros for a clean UI degrade.

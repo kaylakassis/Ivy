@@ -1,5 +1,7 @@
 // DELETE /api/messages/groups/:id/members/:clientId
 // Owner removes a client from a group (sets left_at). History stays.
+// removed_at remembers it was the business's doing, so an invite link
+// made before now cannot be used to walk back in (accept-invite.js).
 import { sql } from '../../../../_lib/db.js';
 import { requireUser } from '../../../../_lib/auth.js';
 import { ensureActiveWorkspace } from '../../../../_lib/workspaceGate.js';
@@ -22,7 +24,7 @@ export default async function handler(req, res) {
 
     const upd = await sql`
       UPDATE group_thread_members
-         SET left_at = NOW()
+         SET left_at = NOW(), removed_at = NOW()
        WHERE thread_id = ${id} AND client_id = ${clientId}
          AND workspace_id = ${workspaceId} AND left_at IS NULL
        RETURNING client_id

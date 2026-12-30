@@ -1189,7 +1189,7 @@ function ReviewSection({ slug, summary, recent, eligibility, accent, onPosted })
             background: 'var(--surface-2)', border: '1px solid var(--border)',
             fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.55,
           }}>
-            Reviews are only open to verified clients. Book or message this business once and you'll be able to leave one.
+            Reviews are only open to verified clients. After your first visit with this business you'll be able to leave one.
           </div>
         ) : null
       )}

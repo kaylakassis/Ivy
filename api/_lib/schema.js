@@ -3063,6 +3063,11 @@ CREATE INDEX IF NOT EXISTS idx_group_thread_members_client_active
   ON group_thread_members(client_id, workspace_id) WHERE left_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_group_thread_members_thread_active
   ON group_thread_members(thread_id) WHERE left_at IS NULL;
+-- When the BUSINESS removed this member (left_at alone cannot tell that
+-- from a member who left by themselves). An invite link made before this
+-- time no longer lets them back in; a newer link, or the owner adding
+-- them again (which clears it), does. NULL on every existing row.
+ALTER TABLE group_thread_members ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ;
 
 -- sender='biz' → workspace owner; sender_client_id NULL
 -- sender='client' → sender_client_id = the speaking client (must be a member)

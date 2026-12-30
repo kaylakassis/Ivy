@@ -10,6 +10,7 @@ import { readBody } from '../../_lib/body.js';
 import { requireSameOrigin } from '../../_lib/security.js';
 import { myClientIds, ids } from '../../_lib/clientPortal.js';
 import { serializeThread, serializeMessage } from '../../_lib/messages.js';
+import { cleanAttachments } from '../../_lib/groupChat.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
 import { notifyOwnerSafe, notifyHelpersForClientSafe } from '../../_lib/push.js';
 import { sendEmailToUser, emailShell } from '../../_lib/email.js';
@@ -18,6 +19,31 @@ import { appUrl } from '../../_lib/tokens.js';
 import { withIdempotency } from '../../_lib/idempotency.js';
 import { blockState, BLOCKED_MESSAGE } from '../../_lib/moderation.js';
 import { archivedForbidden } from '../../_lib/businessAccess.js';
+import { rateLimit, claimCooldown } from '../../_lib/rate-limit.js';
+
+// How fast one person may send messages to businesses (all of their
+// conversations together). Generous for a person typing, far below what a
+// script needs to bury an owner's inbox. Messages under the limit arrive
+// in the app at once, exactly as before.
+const SEND_LIMITS = [
+  { max: 20,  windowSeconds: 60 },
+  { max: 200, windowSeconds: 60 * 60 },
+];
+// The owner gets at most one "new message" email per conversation in this
+// long. Every message still shows in the app (and as a push) right away;
+// the email is a nudge to open it, and one nudge covers a burst.
+const OWNER_EMAIL_EVERY_SECONDS = 5 * 60;
+
+// What a client is shown of a message. `meta` is the business's
+// bookkeeping (which helper wrote a reply, their name and ids, where a
+// contact-form note came from); the portal reads none of it, so only the
+// channel marker is passed on.
+function portalMessage(row) {
+  const m = serializeMessage(row);
+  if (!m) return m;
+  const channel = m.meta && typeof m.meta === 'object' ? m.meta.channel : null;
+  return { ...m, meta: channel === 'sms' ? { channel } : {} };
+}
 
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -95,7 +121,7 @@ export default async function handler(req, res) {
           blocked: bs.blocked,
           blockedByMe: bs.clientBlocked,
         },
-        messages: msgs.rows.map(serializeMessage),
+        messages: msgs.rows.map(portalMessage),
       });
     }
 
@@ -112,6 +138,17 @@ export default async function handler(req, res) {
       // Block writes when the business has set the thread to broadcast-only.
       if (thread.mode === 'one-way') {
         return badRequest(res, 'This conversation is read-only');
+      }
+      // One person can only send so many messages a minute and an hour.
+      for (const [i, limit] of SEND_LIMITS.entries()) {
+        const r = await rateLimit({ key: `portal-msg:${i}:user:${user.id}`, ...limit });
+        if (!r.allowed) {
+          res.setHeader('Retry-After', String(r.retryAfterSeconds));
+          return res.status(429).json({
+            error: 'You are sending messages very quickly. Please wait a little and try again.',
+            retryAfterSeconds: r.retryAfterSeconds,
+          });
+        }
       }
       // Idempotency: mobile clients on flaky LTE re-POST the moment a
       // request spinner hangs even though the original landed. Without
@@ -131,15 +168,8 @@ export default async function handler(req, res) {
       // empty text plus an attachments array. Mirror the validation
       // and normalization the owner side already runs at
       // api/messages/[id].js so the two directions agree on the shape.
-      const rawAttachments = Array.isArray(body.attachments) ? body.attachments : [];
-      const attachments = rawAttachments
-        .map((a) => ({
-          url: String(a?.url || '').slice(0, 1000),
-          type: String(a?.type || '').slice(0, 80),
-          name: a?.name ? String(a.name).slice(0, 200) : null,
-          durationMs: Number.isFinite(Number(a?.durationMs)) ? Number(a.durationMs) : null,
-        }))
-        .filter((a) => a.url && a.type && /^https:\/\//i.test(a.url));
+      // Only files in the app's own upload storage (api/_lib/ownStorage.js).
+      const attachments = cleanAttachments(body.attachments);
       if (!text && attachments.length === 0) {
         return { status: 400, body: { error: 'Message text or attachment is required' } };
       }
@@ -193,12 +223,17 @@ export default async function handler(req, res) {
           tag: `thread-${id}`,
         },
       });
+      // One email per conversation per OWNER_EMAIL_EVERY_SECONDS, and it is
+      // counted apart from the business's own daily email allowance
+      // (inboundNotice), so a client who keeps writing can neither fill
+      // the owner's inbox nor stop the business's booking emails.
       try {
-        const ownerRow = await sql`
+        const mayEmail = (await claimCooldown(`thread-owner-email:${id}`, OWNER_EMAIL_EVERY_SECONDS)).claimed;
+        const ownerRow = mayEmail ? await sql`
           SELECT u.id, u.email FROM workspaces w
             JOIN users u ON u.id = w.owner_id
            WHERE w.id = ${thread.workspace_id} LIMIT 1
-        `;
+        ` : { rows: [] };
         const ownerEmail = ownerRow.rows[0]?.email;
         const ownerUserId = ownerRow.rows[0]?.id;
         if (ownerEmail && ownerUserId) {
@@ -206,6 +241,7 @@ export default async function handler(req, res) {
           await sendEmailToUser({
             userId: ownerUserId,
             type: 'messages',
+            inboundNotice: true,
             to: ownerEmail,
             subject: `New message from ${thread.client_name || thread.client_email || 'a client'}`,
             // Reply-To = the client's email so the owner can reply
@@ -227,7 +263,7 @@ export default async function handler(req, res) {
       } catch (mailErr) {
         console.error('[me/threads] owner email failed:', mailErr.message);
       }
-      return { status: 201, body: { message: serializeMessage(inserted.rows[0]) } };
+      return { status: 201, body: { message: portalMessage(inserted.rows[0]) } };
       } // end sendMessage
     }
 

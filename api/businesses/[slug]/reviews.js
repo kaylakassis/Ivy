@@ -4,9 +4,9 @@
 //                                       can read.
 // POST /api/businesses/:slug/reviews - signed-in client posts a new
 //                                       review. Eligibility: must have
-//                                       at least one booking OR one
-//                                       message thread tied to the
-//                                       business. Enforced via
+//                                       at least one completed visit
+//                                       with the business
+//                                       (api/_lib/reviews.js). Also
 //                                       UNIQUE INDEX (workspace_id,
 //                                       reviewer_user_id) to prevent
 //                                       spam (one review per user per
@@ -16,7 +16,7 @@ import { requireUser } from '../../_lib/auth.js';
 import { readBody } from '../../_lib/body.js';
 import { requireSameOrigin } from '../../_lib/security.js';
 import { enforce, getClientIp } from '../../_lib/rate-limit.js';
-import { serializeReview } from '../../_lib/reviews.js';
+import { serializeReview, COMPLETED_VISIT_SQL } from '../../_lib/reviews.js';
 import { badRequest, created, methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
 
 export default async function handler(req, res) {
@@ -98,7 +98,7 @@ async function createReview(req, res) {
 
     // Find this user's clients row(s) on the workspace - match by linked
     // user_id or email. The reviewer is "verified" only if at least one
-    // such client exists AND has booked OR messaged this workspace.
+    // such client exists AND has had a completed visit with this workspace.
     // Matching by email address counts only once the address is verified.
     // Signup issues a session before verification, so an unverified
     // account must never speak for a client record that shares its email.
@@ -110,21 +110,20 @@ async function createReview(req, res) {
     `;
     const clientIds = clientRows.rows.map((r) => r.id);
     if (clientIds.length === 0) {
-      return badRequest(res, "You can review a business after you've booked or messaged them.");
+      return badRequest(res, "You can review a business after you've had a visit with them.");
     }
 
-    const bookingHit = await sql`
-      SELECT 1 FROM bookings
-      WHERE workspace_id = ${workspaceId} AND client_id = ANY(${clientIds})
-      LIMIT 1
-    `;
-    const threadHit = await sql`
-      SELECT 1 FROM message_threads
-      WHERE workspace_id = ${workspaceId} AND client_id = ANY(${clientIds})
-      LIMIT 1
-    `;
-    if (bookingHit.rows.length === 0 && threadHit.rows.length === 0) {
-      return badRequest(res, "You can review a business after you've booked or messaged them.");
+    // A completed visit is required (COMPLETED_VISIT_SQL). Any booking,
+    // even a cancelled one, or any message thread used to be enough.
+    const visitHit = await sql.query(
+      `SELECT 1 FROM bookings b
+         LEFT JOIN calendar_settings cs ON cs.workspace_id = b.workspace_id
+        WHERE b.workspace_id = $1 AND b.client_id = ANY($2) AND ${COMPLETED_VISIT_SQL}
+        LIMIT 1`,
+      [workspaceId, clientIds],
+    );
+    if (visitHit.rows.length === 0) {
+      return badRequest(res, "You can review a business after you've had a visit with them.");
     }
 
     // Insert. The UNIQUE INDEX on (workspace_id, reviewer_user_id) WHERE

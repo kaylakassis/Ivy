@@ -42,6 +42,7 @@ export default async function handler(req, res) {
         SELECT $1, c, $2 FROM unnest($3::uuid[]) AS c
         ON CONFLICT (thread_id, client_id) DO UPDATE
           SET left_at = NULL,
+              removed_at = NULL,
               joined_at = CASE WHEN group_thread_members.left_at IS NOT NULL THEN NOW() ELSE group_thread_members.joined_at END,
               unread_count = 0`,
       [id, workspaceId, validIds],

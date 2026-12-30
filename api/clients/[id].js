@@ -15,6 +15,7 @@ import { requireSameOrigin } from '../_lib/security.js';
 import { fetchOwnedClient, serializeClientFor, serializeClientMinimal, helperSeesMinimalClients, VALID_STAGES } from '../_lib/clients.js';
 import { helperClientScope } from '../_lib/helpers.js';
 import { blobPathnameForWorkspace } from '../_lib/blobScope.js';
+import { ownStorageUrl } from '../_lib/ownStorage.js';
 import { normalizePhone } from '../_lib/sms.js';
 import { cleanClientOverride } from '../_lib/reminderSettings.js';
 import { clientDetailColumns, loadFieldDefs, mergeCustomFields } from '../_lib/clientDetails.js';
@@ -160,8 +161,18 @@ export default async function handler(req, res) {
         values.push(JSON.stringify(merged.values));
         sets.push(`custom_fields = $${values.length}::jsonb`);
       }
+      // Photo, attachments and gallery photos are links the browser sends
+      // after uploading. A NEW link must be a file in the app's own upload
+      // storage (api/_lib/ownStorage.js): the client and other program
+      // members load the photo too, so a link to any other server would
+      // tell that server who opened it. A link already saved on this
+      // record is kept as it is, so re-saving an older record never fails.
       if ('photoUrl' in body) {
-        push('photo_url', body.photoUrl ? String(body.photoUrl).slice(0, 1000) : null);
+        const photoUrl = body.photoUrl ? String(body.photoUrl).slice(0, 1000) : null;
+        if (photoUrl && photoUrl !== existing.photo_url && !ownStorageUrl(photoUrl)) {
+          return badRequest(res, 'That photo could not be used. Please upload it again.');
+        }
+        push('photo_url', photoUrl);
       }
       if ('attachments' in body) {
         if (!Array.isArray(body.attachments)) {
@@ -175,6 +186,7 @@ export default async function handler(req, res) {
         // client-side bug can't poison the row with arbitrary JSON.
         // blobPathname is derived server-side from the URL and only
         // kept when the object sits under this workspace's prefix.
+        const storedAttachmentUrls = new Set((Array.isArray(existing.attachments) ? existing.attachments : []).map((a) => a?.url).filter(Boolean));
         const cleaned = body.attachments.map((a) => {
           const url = String(a?.url || '').slice(0, 1000);
           return {
@@ -184,7 +196,8 @@ export default async function handler(req, res) {
             name:       a?.name ? String(a.name).slice(0, 200) : null,
             uploadedAt: a?.uploadedAt ? String(a.uploadedAt).slice(0, 40) : new Date().toISOString(),
           };
-        }).filter((a) => a.url && a.type && /^https:\/\//i.test(a.url));
+        }).filter((a) => a.url && a.type && /^https:\/\//i.test(a.url)
+          && (storedAttachmentUrls.has(a.url) || ownStorageUrl(a.url)));
         // Cast inline because the dynamic query builder produces a
         // bare $N placeholder; without the cast PG won't assign TEXT
         // to a JSONB column.
@@ -219,7 +232,7 @@ export default async function handler(req, res) {
             takenAt:      p?.takenAt ? String(p.takenAt).slice(0, 40) : null,
             uploadedAt:   p?.uploadedAt ? String(p.uploadedAt).slice(0, 40) : new Date().toISOString(),
           };
-        }).filter((p) => p.url);
+        }).filter((p) => p.url && (storedPathByUrl.has(p.url) || ownStorageUrl(p.url)));
         values.push(JSON.stringify(cleanedGallery));
         sets.push(`gallery_photos = $${values.length}::jsonb`);
       }

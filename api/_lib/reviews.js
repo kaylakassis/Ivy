@@ -1,5 +1,23 @@
 // Shared serializer + helpers for reviews.
 
+// A review needs a completed visit: a booking that was not cancelled, was
+// not a no-show, is not a request still waiting for the business, and
+// whose session has ended on the business's own clock. A booking made a
+// minute ago, a cancelled one, or a message thread does not count; they
+// let anyone with an account post a public review of a business they had
+// never visited. For a repeating booking the first visit is the one
+// judged, unless it was skipped, in which case a visit the business
+// marked as completed is needed.
+// `b` is the bookings alias and `cs` the calendar_settings alias. The
+// request line is NOT_PENDING_SQL from api/_lib/bookingRequests.js.
+export const COMPLETED_VISIT_SQL = `(
+  b.cancelled_at IS NULL
+  AND b.no_show_at IS NULL
+  AND (b.requested_at IS NULL OR b.request_decided_at IS NOT NULL)
+  AND (b.date::timestamp + make_interval(mins => b.end_min)) AT TIME ZONE COALESCE(cs.timezone, 'UTC') <= NOW()
+  AND (NOT (b.date = ANY(b.cancelled_occurrences)) OR b.completion_log <> '{}'::jsonb)
+)`;
+
 // How a reviewer is named on anything the public can read: first name and
 // the initial of the last name ("Jane D."). A business's public page
 // should not be a list of its clients' full names. The owner's own screens

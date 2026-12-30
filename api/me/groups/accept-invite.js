@@ -2,8 +2,10 @@
 //
 // Looks up the (un-revoked, un-expired, under-quota) invite token.
 // Resolves the calling user → clients-row in the invite's workspace
-// (or creates one keyed to their verified email). Inserts a
-// group_thread_members row. Returns { groupId, threadName }.
+// (or creates one keyed to their verified email; an unconfirmed account
+// with no record there is refused). Inserts a group_thread_members row,
+// unless the business removed this member after the invite was made.
+// Returns { groupId, threadName }.
 import { sql } from '../../_lib/db.js';
 import { findClientByEmail } from '../../_lib/clientResolve.js';
 import { requireUser } from '../../_lib/auth.js';
@@ -24,7 +26,7 @@ export default async function handler(req, res) {
     const hash = hashInviteToken(plaintext);
 
     const t = await sql`
-      SELECT id, thread_id, workspace_id, max_uses, used_count, expires_at, revoked_at
+      SELECT id, thread_id, workspace_id, max_uses, used_count, expires_at, revoked_at, created_at
         FROM group_invite_tokens
        WHERE token_hash = ${hash} LIMIT 1
     `;
@@ -61,6 +63,18 @@ export default async function handler(req, res) {
       client = await findClientByEmail(invite.workspace_id, user.email);
     }
     if (!client) {
+      // No record to join as, so one is about to be made under this
+      // account's email. That is only safe for an address the person has
+      // confirmed: sign-up gives a session before the email is confirmed,
+      // so otherwise anyone with an invite link could plant a client
+      // record under somebody else's address (and that person's later
+      // bookings and messages would land on it).
+      if (!user.email || !user.email_verified_at) {
+        return res.status(403).json({
+          error: 'Confirm your email address first, then open the invite link again.',
+          code: 'email-unconfirmed',
+        });
+      }
       const ins = await sql`
         INSERT INTO clients (workspace_id, name, email, stage, source, user_id)
         VALUES (${invite.workspace_id},
@@ -74,12 +88,22 @@ export default async function handler(req, res) {
 
     // Already an active member? This is an idempotent re-click — don't burn a
     // use (the old code incremented used_count on every click).
-    const alreadyMember = (await sql`
-      SELECT 1 FROM group_thread_members
+    const membership = (await sql`
+      SELECT left_at, removed_at FROM group_thread_members
        WHERE thread_id = ${invite.thread_id} AND client_id = ${client.id}
-         AND left_at IS NULL
        LIMIT 1
     `).rows[0];
+    const alreadyMember = !!membership && !membership.left_at;
+    // The business removed this member. A link that already existed then
+    // must not let them straight back in; an invite made after the removal
+    // (or the owner adding them again) still does.
+    if (membership?.left_at && membership.removed_at
+        && new Date(invite.created_at) <= new Date(membership.removed_at)) {
+      return res.status(403).json({
+        error: 'You were removed from this group. Ask the business for a new invite.',
+        code: 'removed',
+      });
+    }
 
     if (!alreadyMember) {
       // Atomically CLAIM one use BEFORE adding the member, so two concurrent
@@ -101,6 +125,7 @@ export default async function handler(req, res) {
       VALUES (${invite.thread_id}, ${client.id}, ${invite.workspace_id})
       ON CONFLICT (thread_id, client_id) DO UPDATE
         SET left_at = NULL,
+            removed_at = NULL,
             unread_count = 0
     `;
     await sql`

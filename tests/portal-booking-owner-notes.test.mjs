@@ -100,7 +100,7 @@ async function run() {
     const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
     const src = fs.readFileSync(path.join(root, 'api/me/bookings/[id].js'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
     assert(!/ok\(res,\s*\{\s*booking:\s*serializeBooking\(/.test(src), 'no answer in this file sends the owner-shaped booking');
-    assert((src.match(/booking:\s*portalBooking\(/g) || []).length === 2, 'both answers (moved, one visit cancelled) use the client-safe shape');
+    assert((src.match(/booking:\s*portalBooking\(/g) || []).length === 3, 'all three answers (moved, one visit cancelled, that visit was already cancelled) use the client-safe shape');
   } finally {
     await sql`DELETE FROM users WHERE id = ${owner}`.catch(() => {});
     await sql`DELETE FROM users WHERE id = ${clientUser}`.catch(() => {});
