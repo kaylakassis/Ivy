@@ -34,6 +34,8 @@ function fmtMoney(n) {
 
 const lid = () => `li_${Math.random().toString(36).slice(2, 9)}`;
 
+const MAX_SALE_LINES = 100;
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
   if (!requireSameOrigin(req, res)) return;
@@ -51,6 +53,11 @@ export default async function handler(req, res) {
     const out = await withIdempotency(req, user.id, async () => {
       const rawItems = Array.isArray(body.items) ? body.items : [];
       if (!rawItems.length) return { status: 400, body: { error: 'Add at least one item to the sale' } };
+      // Each line is a row in the invoice and, for a stocked product, one
+      // stock update. No real till sale has anywhere near this many lines.
+      if (rawItems.length > MAX_SALE_LINES) {
+        return { status: 400, body: { error: `A sale can have up to ${MAX_SALE_LINES} lines. Split it into two sales.` } };
+      }
 
       // Client linkage must stay inside the workspace - body.clientId is
       // caller-supplied, and inserting it unchecked would let a sale attach

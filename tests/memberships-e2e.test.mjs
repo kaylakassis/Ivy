@@ -32,6 +32,7 @@ import membershipById from '../api/memberships/[id].js';
 import membershipCheckout from '../api/memberships/checkout.js';
 import changePlan from '../api/memberships/change-plan.js';
 import membersList from '../api/memberships/members.js';
+import planChangeLink from '../api/membership-change/[token].js';
 import meMemberships from '../api/me/memberships/index.js';
 import meMembership from '../api/me/memberships/[id].js';
 
@@ -258,8 +259,17 @@ async function run() {
   r = await call(changePlan, req({ method: 'POST', cookie: A.cookie, body: { clientMembershipId: cm.id, newMembershipId: stray.id } }));
   assert(r.statusCode === 400, 'archived target tier → 400');
   calls.length = 0;
+  // Annual bills more at once than Monthly, so the owner's request waits for
+  // the member: they are emailed a link, and the swap happens when they agree.
+  emails.length = 0;
   r = await call(changePlan, req({ method: 'POST', cookie: A.cookie, body: { clientMembershipId: cm.id, newMembershipId: annual.id } }));
-  assert(r.statusCode === 200 && r.body.changed && r.body.targetTier.id === annual.id, `change plan → ok (got ${JSON.stringify(r.body)})`);
+  assert(r.statusCode === 200 && r.body.pending === true && r.body.changed === false && r.body.targetTier.id === annual.id
+    && !lastStripe(new RegExp(`POST .*/v1/subscriptions/${subId}$`)), `change plan to a dearer tier → waits for the member, nothing sent to Stripe (got ${JSON.stringify(r.body)})`);
+  await settle();
+  const askToken = decodeURIComponent((String(emails.find((m) => /membership plan/.test(m.subject || ''))?.html || '').match(/\/invoice\/plan-change\/([A-Za-z0-9_%-]+)/) || [])[1] || '');
+  r = await call(planChangeLink, req({ method: 'POST', query: { token: askToken }, body: { action: 'accept' } }));
+  assert(r.statusCode === 200 && r.body.accepted === true, `the member agrees from the emailed link (got ${r.statusCode} ${JSON.stringify(r.body)})`);
+  emails.length = 0;
   const upd = lastStripe(new RegExp(`POST .*/v1/subscriptions/${subId}$`));
   assert(upd && upd.body['items[0][id]'] === 'si_live' && upd.body['items[0][price]'] === annualPrice && upd.body.proration_behavior === 'create_prorations' && upd.headers['Stripe-Account'] === A.acct, 'Stripe: swap the item price with proration');
   assert((await cmRow(subId)).membership_id === monthly.id, 'local row waits for the webhook');

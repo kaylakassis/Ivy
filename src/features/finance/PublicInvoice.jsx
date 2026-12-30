@@ -16,6 +16,7 @@ import { invoiceMoney, invoiceStatusLine } from '../../lib/invoiceRules.js';
 import { paymentErrorMessage } from '../../lib/paymentErrors.js';
 import { TermsNote } from '../../components/PrivacyNote.jsx';
 import { apiUrl } from '../../lib/apiUrl.js';
+import { apiFetch } from '../../lib/api.js';
 
 const MANUAL_LABELS = { zelle: 'Zelle', venmo: 'Venmo', cashapp: 'Cash App', cash: 'Cash', check: 'Check', other: 'Other' };
 const manualLabel = (t) => MANUAL_LABELS[t] || 'Other';
@@ -105,7 +106,10 @@ export default function PublicInvoice() {
         } catch { if (live) setConfirmState('unknown'); }
       }
       try {
-        const res = await fetch(apiUrl('/invoice-view/' + encodeURIComponent(token)), { credentials: 'omit' });
+        // Sent with the visitor's sign-in when they have one: the saved card
+        // is only shown to the client it belongs to, not to everyone who
+        // holds the link.
+        const res = await apiFetch('GET', '/invoice-view/' + encodeURIComponent(token));
         if (!res.ok) {
           const j = await res.json().catch(() => ({}));
           throw Object.assign(new Error(j.error || `HTTP ${res.status}`), { status: res.status });
@@ -215,13 +219,16 @@ export default function PublicInvoice() {
   const payWithSavedCard = async () => {
     setPaying(true); setPayErr(null);
     try {
-      const r = await fetch(apiUrl('/invoice-pay/' + encodeURIComponent(token)), {
-        method: 'POST',
-        credentials: 'omit',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ useSavedCard: true }),
-      });
+      const r = await apiFetch('POST', '/invoice-pay/' + encodeURIComponent(token), { useSavedCard: true });
       const j = await r.json().catch(() => ({}));
+      // The link was opened from the portal a while ago, or the visitor has
+      // signed out since: the saved card needs the client's own sign-in.
+      if (j.code === 'saved_card_sign_in') {
+        setSavedCardDeclined(true);
+        setPayErr(j.error || 'To use your saved card, open this invoice from your Ivy account. You can still pay by card below.');
+        setPaying(false);
+        return;
+      }
       if (r.status === 402 || j.code === 'saved_card_declined') {
         setSavedCardDeclined(true);
         setPayErr((j.error || 'Your saved card was declined.') + ' Pay with a different card below.');

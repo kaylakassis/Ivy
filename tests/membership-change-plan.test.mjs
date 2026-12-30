@@ -58,12 +58,15 @@ async function run() {
     const cid = (await sql`INSERT INTO clients (workspace_id, name, email, stage)
       VALUES (${wid}, 'C', ${`${tag}-c@example.com`}, 'active') RETURNING id`).rows[0].id;
     const tierA = (await sql`INSERT INTO memberships (workspace_id, name, price_cents, interval, active, stripe_price_id)
-      VALUES (${wid}, 'A', 1000, 'month', TRUE, 'price_a') RETURNING id`).rows[0].id;
+      VALUES (${wid}, 'A', 2500, 'month', TRUE, 'price_a') RETURNING id`).rows[0].id;
+    // B costs LESS than A: the business can make that switch by itself. A
+    // dearer plan needs the member to agree first and is covered by
+    // tests/membership-plan-change-consent.test.mjs.
     const tierB = (await sql`INSERT INTO memberships (workspace_id, name, price_cents, interval, active, stripe_price_id)
-      VALUES (${wid}, 'B', 2500, 'month', TRUE, 'price_b') RETURNING id`).rows[0].id;
+      VALUES (${wid}, 'B', 1000, 'month', TRUE, 'price_b') RETURNING id`).rows[0].id;
     const cm = (await sql`INSERT INTO client_memberships (workspace_id, client_id, membership_id,
       membership_name, price_cents, interval, stripe_subscription_id, status)
-      VALUES (${wid}, ${cid}, ${tierA}, 'A', 1000, 'month', ${`sub_${tag}`}, 'active') RETURNING id`).rows[0].id;
+      VALUES (${wid}, ${cid}, ${tierA}, 'A', 2500, 'month', ${`sub_${tag}`}, 'active') RETURNING id`).rows[0].id;
     const cookie = `ivy_session=${signSession(uid)}`;
 
     // Capture Stripe calls.

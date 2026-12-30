@@ -39,8 +39,12 @@ export default async function handler(req, res) {
     // Defense-in-depth: re-scope the UPDATE to client_id = ANY(myIds) so a
     // future regression in the SELECT above can't be coerced into minting
     // a sign token for somebody else's invoice.
+    // portal_link_*: this link was made for the signed-in client, which is
+    // what lets it charge their saved card for a short while
+    // (api/_lib/invoicePayer.js). The emailed link carries no such mark.
     await sql.query(
-      `UPDATE invoices SET view_token_hash = $1 WHERE id = $2 AND client_id = ANY($3)`,
+      `UPDATE invoices SET view_token_hash = $1, portal_link_hash = $1, portal_link_at = NOW()
+        WHERE id = $2 AND client_id = ANY($3)`,
       [hash, id, myIds],
     );
 

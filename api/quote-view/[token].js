@@ -110,16 +110,23 @@ export default async function handler(req, res) {
       // selection is saved back on the quote so the owner sees it.
       let items = Array.isArray(row.items) ? row.items.map((x) => ({ ...x })) : [];
       if (Array.isArray(body.selections)) {
-        const sel = new Map(body.selections.map((s) => [String(s.id), !!s.selected]));
+        const sel = new Map(body.selections.map((s) => [String(s?.id), !!s?.selected]));
         items = items.map((it) =>
           (it.optional || it.packageGroup) && sel.has(it.id) ? { ...it, selected: sel.get(it.id) } : it);
-        const seenGroup = new Set();
-        for (const it of items) {
-          if (it.packageGroup && it.selected) {
-            if (seenGroup.has(it.packageGroup)) it.selected = false;
-            else seenGroup.add(it.packageGroup);
-          }
+      }
+      // Exactly one per package group, whatever was sent. A group is a
+      // choice the business requires ("Basic or Premium"), so an accept
+      // that leaves one empty used to mint an invoice for the required
+      // lines alone, without any tier at all.
+      const seenGroup = new Set();
+      for (const it of items) {
+        if (it.packageGroup && it.selected === true) {
+          if (seenGroup.has(it.packageGroup)) it.selected = false;
+          else seenGroup.add(it.packageGroup);
         }
+      }
+      if (items.some((it) => it.packageGroup && !seenGroup.has(it.packageGroup))) {
+        return badRequest(res, 'Choose one option in each group before accepting.');
       }
       const included = items.filter(isIncluded);
       if (included.length === 0) return badRequest(res, 'Select at least one option before accepting.');

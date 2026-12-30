@@ -51,6 +51,7 @@ import clientPackagesHandler from '../api/clients/[id]/packages.js';
 import clientPackageHandler from '../api/clients/[id]/packages/[cpId].js';
 import platformWebhook from '../api/webhooks/stripe-platform.js';
 import legacyWebhook from '../api/webhooks/stripe/[workspaceId].js';
+import { stripeHas, stripeHeld } from './_lib/stripeHas.mjs';
 
 let pass = 0, fail = 0;
 const assert = (c, l) => { if (c) { pass++; console.log('  ✓', l); } else { fail++; console.log('  ✗', l); } };
@@ -61,6 +62,7 @@ const emails = [];
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
+  { const held = stripeHeld(u, init.method); if (held) return json(held); }
   if (/api\.stripe\.com/.test(u)) {
     const body = Object.fromEntries(new URLSearchParams(String(init.body || '')));
     stripeCalls.push({ url: u, method: init.method || 'GET', headers: init.headers || {}, body });
@@ -385,6 +387,9 @@ async function run() {
   await sql`INSERT INTO finance_settings (workspace_id, stripe_secret_encrypted, stripe_webhook_secret_encrypted)
     VALUES (${L.wid}, ${encrypt('sk_test_legacy')}, ${encrypt(lSecret)})`;
   const legacyFire = async (type, object) => {
+    // The per-business webhook reads the session back from Stripe before it
+    // acts (tests/_lib/stripeHas.mjs): this is what Stripe holds.
+    if (type.startsWith('checkout.session.')) stripeHas(object);
     const payload = JSON.stringify({ id: `evt_lg_${Date.now()}_${++evtN}`, type, data: { object } });
     const res = mkRes();
     await legacyWebhook({ method: 'POST', url: '/t', query: { workspaceId: L.wid }, body: payload, headers: signed(payload, lSecret) }, res);

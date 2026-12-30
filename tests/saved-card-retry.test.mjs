@@ -111,8 +111,11 @@ async function mkBiz(label) {
   let n = 0;
   const invoice = async (amount) => {
     const raw = crypto.randomBytes(24).toString('hex');
-    const id = (await sql`INSERT INTO invoices (workspace_id, client_id, client_name, client_email, number, status, items, tax_rate, discount, view_token_hash, sent_at)
-      VALUES (${wid}, ${clientId}, 'Casey Client', ${email}, ${`SCR-${label}-${++n}`}, 'sent', ${JSON.stringify([{ id: 'li1', description: 'Session', quantity: 1, rate: amount }])}::jsonb, 0, 0, ${sha(raw)}, NOW())
+    // The link is one the client opened from their own portal (portal_link_*):
+    // the emailed link alone may no longer charge a saved card
+    // (tests/invoice-saved-card-proof.test.mjs).
+    const id = (await sql`INSERT INTO invoices (workspace_id, client_id, client_name, client_email, number, status, items, tax_rate, discount, view_token_hash, sent_at, portal_link_hash, portal_link_at)
+      VALUES (${wid}, ${clientId}, 'Casey Client', ${email}, ${`SCR-${label}-${++n}`}, 'sent', ${JSON.stringify([{ id: 'li1', description: 'Session', quantity: 1, rate: amount }])}::jsonb, 0, 0, ${sha(raw)}, NOW(), ${sha(raw)}, NOW())
       RETURNING id`).rows[0].id;
     return { id, raw };
   };

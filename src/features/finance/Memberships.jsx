@@ -27,6 +27,7 @@ export default function Memberships() {
   const [busy, setBusy] = useState(false);
   const [expandedTierId, setExpandedTierId] = useState(null);
   const [moving, setMoving] = useState(null); // client_membership object being moved
+  const [notice, setNotice] = useState(null); // "we emailed them to agree" after a dearer plan change
 
   const refresh = async () => {
     const [t, m] = await Promise.all([
@@ -89,11 +90,14 @@ export default function Memberships() {
     } finally { setBusy(false); }
   };
   const changePlan = async (cmId, newTierId) => {
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setNotice(null);
     try {
-      await api.post('/memberships/change-plan', {
+      const r = await api.post('/memberships/change-plan', {
         clientMembershipId: cmId, newMembershipId: newTierId,
       });
+      // A plan that costs the client more is not applied: they were
+      // emailed to agree to it first.
+      if (r?.pending) setNotice(r.message || 'The client has been emailed to agree to the new plan. Nothing changes until they say yes.');
       await refresh();
       setMoving(null);
     } catch (e) {
@@ -128,6 +132,13 @@ export default function Memberships() {
           background: 'rgba(155,44,44,0.08)', border: '1px solid rgba(155,44,44,0.25)',
           color: 'var(--danger)', fontSize: 13,
         }}>{error.message || 'Something went wrong.'}</div>
+      )}
+      {notice && (
+        <div role="status" style={{
+          padding: '10px 14px', borderRadius: 10,
+          background: 'var(--surface-2)', border: '1px solid var(--border)',
+          color: 'var(--fg-2)', fontSize: 13,
+        }}>{notice}</div>
       )}
 
       {tiers && tiers.length === 0 ? (
@@ -209,6 +220,7 @@ export default function Memberships() {
                         {m.clientEmail}
                         {m.status === 'past_due' && ' · Past due'}
                         {m.cancelAtPeriodEnd && m.currentPeriodEnd && ` · Cancels ${new Date(m.currentPeriodEnd).toLocaleDateString()}`}
+                        {m.pendingChange && ` · Asked to agree to ${m.pendingChange.name}`}
                       </div>
                     </div>
                     {m.provider === 'stripe' && m.hasStripe && !m.cancelAtPeriodEnd && (
@@ -278,8 +290,10 @@ function ChangePlanModal({ member, tiers, busy, onClose, onConfirm }) {
           Change plan for {member.clientName || member.clientEmail}
         </div>
         <div style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 16, lineHeight: 1.5 }}>
-          Stripe will prorate the difference automatically - the client gets a credit
-          (or charge) for the rest of the current period on their next invoice.
+          A plan that costs the same or less, on the same billing period, starts right
+          away and the client gets a credit for the rest of the current period. A plan
+          that costs more, or bills on a different schedule, is emailed to the client to
+          agree to first. Nothing changes until they say yes.
           Currently on <strong>{member.membershipName}</strong>.
         </div>
 

@@ -28,6 +28,13 @@ function back(res, msg) {
   res.end();
 }
 
+// requireUser reads the Authorization header before the cookie, so once it
+// has passed, a Bearer header here IS the credential that was checked.
+function signedInWithBearer(req) {
+  const auth = req.headers.authorization || req.headers.Authorization;
+  return typeof auth === 'string' && /^Bearer\s+\S/i.test(auth);
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
   if (!requireSameOrigin(req, res)) return;
@@ -73,7 +80,14 @@ export default async function handler(req, res) {
     // App flow (?from=app): the iOS shell opens Safari, which has none of
     // our cookies, so the state stays the only credential there. It is
     // the owner's own device and the state lives 15 minutes.
-    const isApp = fromApp(req);
+    //
+    // ?from=app is only a word in the address, and anyone can add it. In a
+    // browser it used to switch the nonce off, leaving a connect link that
+    // works in ANY browser: one to send to another merchant, whose Square
+    // account would then be connected to the sender's business. So it is
+    // honoured only when the request signed in the way the app does, with
+    // its bearer token. A browser session (cookie) always gets the nonce.
+    const isApp = fromApp(req) && signedInWithBearer(req);
     let nonceHash = null;
     if (!isApp) {
       const nonce = crypto.randomBytes(32).toString('base64url');

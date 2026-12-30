@@ -2068,6 +2068,16 @@ ALTER TABLE client_memberships ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL D
 CREATE UNIQUE INDEX IF NOT EXISTS idx_client_memberships_paypal_sub
   ON client_memberships(paypal_subscription_id) WHERE paypal_subscription_id IS NOT NULL;
 
+-- A plan change the BUSINESS asked for that would cost the member more (a
+-- higher price, or a different billing period). It is not applied: it waits
+-- here until the member agrees from the link emailed to them
+-- (api/_lib/membershipChange.js). Only the hash of that link is kept.
+ALTER TABLE client_memberships ADD COLUMN IF NOT EXISTS pending_membership_id UUID REFERENCES memberships(id) ON DELETE SET NULL;
+ALTER TABLE client_memberships ADD COLUMN IF NOT EXISTS pending_change_token_hash TEXT;
+ALTER TABLE client_memberships ADD COLUMN IF NOT EXISTS pending_change_at TIMESTAMPTZ;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_client_memberships_pending_change
+  ON client_memberships(pending_change_token_hash) WHERE pending_change_token_hash IS NOT NULL;
+
 -- Membership payments as revenue (api/_lib/membershipRevenue.js). Every
 -- revenue figure reads paid invoices, and a membership payment never made
 -- one, so membership money was missing from all of them. Each payment the
@@ -4784,6 +4794,12 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_last_attempt_at TIMESTAMPT
 -- its first answer for a repeated key for 24 hours, so without a counter a
 -- refusal was replayed on every later try that day.
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS saved_card_attempts INT NOT NULL DEFAULT 0;
+-- The pay link a client opened from their own signed-in portal (api/me/
+-- invoices/[id]/access-link.js): its hash and when it was made. For a short
+-- while that exact link may charge the client's saved card; the emailed
+-- link, which can be forwarded, never can (api/_lib/invoicePayer.js).
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS portal_link_hash TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS portal_link_at TIMESTAMPTZ;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_retry_at TIMESTAMPTZ;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_failed_at TIMESTAMPTZ;
 ALTER TABLE invoices ADD COLUMN IF NOT EXISTS autopay_failure_code TEXT;
