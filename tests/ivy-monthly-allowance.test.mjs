@@ -4,6 +4,7 @@ process.env.ANTHROPIC_API_KEY ||= 'sk-ant-test-not-a-real-key';
 
 import { ensureSchemaApplied } from '../api/_lib/ensureSchema.js';
 import { sql } from '../api/_lib/db.js';
+import { outbound } from './_lib/outbound.mjs';
 import { generateReply, getDailyUsage, monthlyAllowanceStatus } from '../api/_lib/ivy.js';
 
 let pass = 0, fail = 0;
@@ -47,8 +48,16 @@ async function run() {
   await seed(a, 1, { dayOffset: 2 });
   st = await monthlyAllowanceStatus(a);
   assert(st.messages === 600 && st.capped === true, 'capped at 600');
+  // The provider is answered here the way it answers this test's fake key.
+  // The one request allowed is the unbilled "which models exist" lookup
+  // that picks the model; a message must never be sent.
+  outbound.answer('api.anthropic.com', () => ({ status: 401, body: { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } } }));
   const r = await generateReply('hi', {}, [], a);
   assert(r.mode === 'mock' && r.error === 'monthly-allowance', `reply is the allowance notice, not a provider call (${r.error})`);
+  const providerCalls = outbound.calls.filter((c) => c.host === 'api.anthropic.com');
+  assert(!providerCalls.some((c) => c.path.startsWith('/v1/messages')),
+    `no message was sent to the provider (${providerCalls.map((c) => `${c.method} ${c.path}`).join(', ') || 'no calls at all'})`);
+  assert(providerCalls.every((c) => c.method === 'GET' && c.path === '/v1/models'), 'the only provider request, if any, is the model list lookup');
   assert(/all 600 Ivy messages/.test(r.text) && /fresh 600/.test(r.text), 'notice says how many and that they come back');
   assert(!/claude|anthropic/i.test(r.text), 'notice never names the provider');
   assert(r.usage && r.usage.monthMessages === 600, 'usage returned with the notice for the meter');

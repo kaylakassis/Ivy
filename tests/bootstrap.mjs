@@ -3,6 +3,7 @@
 import { register } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { installOutbound } from './_lib/outbound.mjs';
 
 register(pathToFileURL(
   path.join(path.dirname(fileURLToPath(import.meta.url)), 'loader.mjs'),
@@ -12,10 +13,14 @@ register(pathToFileURL(
 process.env.DATABASE_URL ||= 'postgres://ivy_test:test@localhost:5432/ivy_test';
 process.env.JWT_SECRET ||= 'test_secret_for_local_dev_only_at_least_32_chars';
 process.env.PUBLIC_HOST ||= 'localhost:3001';
-// Mute outbound mail/SMS/push in tests - set fake but non-empty so
-// handlers don't refuse on missing-config branches.
+// Fake but non-empty, so handlers don't stop on their "email is not set
+// up" branches and the real sending code runs.
 process.env.RESEND_API_KEY ||= '__test__';
 process.env.EMAIL_FROM ||= 'Ivy <test@example.com>';
+// Nothing a test does leaves this machine. Email is answered here as sent
+// (and kept, so a test can read it); any other outside host needs an answer
+// from the test, or the suite fails. See tests/_lib/outbound.mjs.
+installOutbound();
 // Bypass the in-process hot cache (api/_lib/hotCache.js) for integration
 // tests. Tests mutate the DB out-of-band between handler calls (e.g.
 // promote a user to super_admin via raw SQL, then call an admin

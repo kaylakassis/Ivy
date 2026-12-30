@@ -7,6 +7,7 @@
 
 import { ensureSchemaApplied } from '../api/_lib/ensureSchema.js';
 import { sql } from '../api/_lib/db.js';
+import { outbound } from './_lib/outbound.mjs';
 import { ensureWinbackOffer, WINBACK } from '../api/_lib/winback.js';
 
 let pass = 0, fail = 0;
@@ -56,12 +57,18 @@ async function run() {
     delete process.env.WINBACK_STRIPE_COUPON_ID;
     process.env.WINBACK_PROMO_CODE = 'HEADSTART30';
     // With only one env var set, static mode is off and we'd try to mint.
-    // The mint call needs a real Stripe key; we expect it to throw — that
-    // proves we took the DYNAMIC branch, not the static one.
+    // The mint asks Stripe for a coupon; Stripe is answered here the way it
+    // answers a bad key. The request itself proves we took the DYNAMIC
+    // branch, and the refusal has to surface as a throw.
+    outbound.answer('api.stripe.com', () => ({ status: 401, body: { error: { type: 'invalid_request_error', message: 'Invalid API Key provided: sk_test_*ogus' } } }));
+    const stripeBefore = outbound.calls.filter((c) => c.host === 'api.stripe.com').length;
     let threw = false;
     try { await ensureWinbackOffer({ secretKey: 'sk_test_bogus', workspaceId }); }
     catch { threw = true; }
+    const stripeCalls = outbound.calls.filter((c) => c.host === 'api.stripe.com').slice(stripeBefore);
     assert(threw, 'falls back to dynamic mint when WINBACK_STRIPE_COUPON_ID is missing');
+    assert(stripeCalls.length === 1 && stripeCalls[0].method === 'POST' && stripeCalls[0].path === '/v1/coupons',
+      `the dynamic mint asked Stripe for a coupon, once (${stripeCalls.map((c) => `${c.method} ${c.path}`).join(', ') || 'no call'})`);
   } catch (err) {
     console.error('Fatal:', err.message, err.stack);
     fail++;
