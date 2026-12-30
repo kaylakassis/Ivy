@@ -180,6 +180,9 @@ export function serializeInvoice(row) {
     // why in plain words; statusLine is the one-sentence summary.
     archivedAt:   row.archived_at || null,
     recurringInvoiceId: row.recurring_invoice_id || null,
+    // 'membership' when this row is a membership payment recorded from
+    // the payment provider (api/_lib/membershipRevenue.js); else null.
+    source:       row.source || null,
     fromRecurring: !!row.recurring_invoice_id
       || (Array.isArray(row.activity) && row.activity.some((a) => a && a.kind === 'auto-created')),
     // Autopay (api/_lib/autopay.js). Display fragments only: status, the

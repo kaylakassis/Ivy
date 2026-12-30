@@ -12,6 +12,14 @@
 //   • Idempotent. applySubscriptionState is guarded - same state
 //     replay is a no-op UPDATE; tier changes still resync.
 //
+//   • Membership payments as revenue (api/_lib/membershipRevenue.js).
+//     Each subscription comes back with its latest invoice, so a paid
+//     one that was never recorded (the payment event was missed, or is
+//     not switched on for the webhook) is recorded here at no extra
+//     Stripe call. A membership whose payment history has never been
+//     read gets it read once, which is how payments from before that
+//     existed reach the revenue figures.
+//
 // Why a cron, not just the webhook:
 //   The webhook is the fast path; this cron is the ground-truth
 //   reconciler. If the webhook ever has a bad day (Vercel outage,
@@ -33,6 +41,7 @@ import { sql } from '../_lib/db.js';
 import { loadStripeCreds } from '../_lib/stripeCreds.js';
 import { listStripeSubscriptions } from '../_lib/stripe.js';
 import { applySubscriptionState } from '../_lib/memberships.js';
+import { recordLatestMembershipInvoice, backfillMembershipHistory } from '../_lib/membershipRevenue.js';
 import { cronAuthorized } from '../_lib/cronAuth.js';
 import { syncStripeAccountStatuses } from '../_lib/riskHold.js';
 import { trackCron } from '../_lib/cronMetrics.js';
@@ -85,7 +94,8 @@ async function handler(req, res) {
     }
 
     let workspaces = 0, scanned = 0, applied = 0, created = 0,
-        retiered = 0, skipped = 0, errors = 0, rateLimited = 0, batches = 0;
+        retiered = 0, skipped = 0, errors = 0, rateLimited = 0, batches = 0,
+        paymentsRecorded = 0, paymentErrors = 0;
     let emptied = false;
     // LEAST RECENTLY CHECKED FIRST (finance_settings.stripe_reconciled_at,
     // stamped after every business whether or not Stripe answered). A run
@@ -144,6 +154,7 @@ async function handler(req, res) {
                 stripeAccount: creds.stripeAccount,
                 startingAfter,
                 limit: 100,
+                expand: ['data.latest_invoice'],
               }));
             } catch (err) {
               // 429 after MAX_RETRIES_429 means we're truly saturated —
@@ -172,6 +183,22 @@ async function handler(req, res) {
                 else if (result === 'retiered') retiered++;
                 else if (result === 'ok') applied++;
                 else skipped++;
+                // Its payments, as revenue. Counted apart from the state
+                // sync: a payment that could not be read today is read
+                // tomorrow and must not mark the subscription as failed.
+                if ((result === 'ok' || result === 'created' || result === 'retiered') && Date.now() < deadline) {
+                  try {
+                    const stripeCreds = { secretKey: creds.secretKey, stripeAccount: creds.stripeAccount };
+                    const latest = await retryStripeOn429(() => recordLatestMembershipInvoice({ workspaceId, sub, creds: stripeCreds }));
+                    if (latest === 'recorded') paymentsRecorded++;
+                    paymentsRecorded += await retryStripeOn429(() => backfillMembershipHistory({
+                      workspaceId, subscriptionId: sub.id, creds: stripeCreds, deadline,
+                    }));
+                  } catch (err) {
+                    console.warn('[stripe-reconcile] membership payments not read for', sub?.id, err.message);
+                    paymentErrors++;
+                  }
+                }
               } catch (err) {
                 console.warn('[stripe-reconcile] apply failed for', sub?.id, err.message);
                 errors++;
@@ -193,6 +220,7 @@ async function handler(req, res) {
     return ok(res, {
       shard, shards, batches,
       workspaces, scanned, applied, created, retiered, skipped, errors, rateLimited,
+      paymentsRecorded, paymentErrors,
       accountStatus,
       terminatedBy,
     });

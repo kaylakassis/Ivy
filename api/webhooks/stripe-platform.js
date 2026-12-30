@@ -25,6 +25,7 @@ import {
   fetchAccountSummary, fetchPaymentMethod, setDefaultPaymentMethod, hideCardFromCheckout,
 } from '../_lib/stripe.js';
 import { applySubscriptionState } from '../_lib/memberships.js';
+import { recordStripeMembershipPayment, recordLatestMembershipInvoice } from '../_lib/membershipRevenue.js';
 import { applyProgramSubscription, revokeProgramPurchaseForRefund } from '../_lib/programs.js';
 import { releaseProgramHolds } from '../_lib/programHolds.js';
 import {
@@ -195,7 +196,30 @@ async function handler(req, res) {
         workspaceId, sub,
         stripeContext: platformKey ? { secretKey: platformKey, stripeAccount: acctId } : undefined,
       });
-      return ok(res, { received: true, applied: 'membership-state', result });
+      // The payment behind this change counts as revenue
+      // (api/_lib/membershipRevenue.js). Looked at here as well as on
+      // invoice.paid because the payment event can arrive before the
+      // membership row exists. Never fails the state change: the daily
+      // reconcile records anything this misses.
+      let payment = null;
+      if (result === 'ok' || result === 'created' || result === 'retiered') {
+        try { payment = await recordLatestMembershipInvoice({ workspaceId, sub, creds: platformCreds(acctId) }); }
+        catch (e) { console.warn('[stripe-platform] membership payment not recorded yet:', e.message); }
+      }
+      return ok(res, { received: true, applied: 'membership-state', result, payment });
+    }
+
+    // A subscription invoice was paid: a membership's first payment or a
+    // renewal. Recorded as a paid invoice so it counts in every revenue
+    // figure. Stripe sends both events for one payment; the second finds
+    // it already recorded. Invoices for anything that is not a membership
+    // of this business (a program subscription, one made outside the app)
+    // are acknowledged and left alone.
+    if (event.type === 'invoice.paid' || event.type === 'invoice.payment_succeeded') {
+      const result = await recordStripeMembershipPayment({
+        workspaceId, invoice: event.data?.object || {}, creds: platformCreds(acctId),
+      });
+      return ok(res, { received: true, applied: 'membership-payment', result });
     }
 
     // checkout.session.completed - payment OR save-card flows. We
