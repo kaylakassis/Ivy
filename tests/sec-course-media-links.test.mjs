@@ -278,6 +278,14 @@ async function run() {
   const lk = (r.body.lessons || []).find((x) => x.id === locked.id) || {};
   assert(lk.locked === true && !lk.mediaUrl && !JSON.stringify(lk).includes('/api/programs/media'), 'a locked lesson carries no link');
 
+  // The way back without a deploy, should files not play on the live host.
+  process.env.COURSE_FILE_LINKS = 'off';
+  r = await call(meProgram, req({ cookie: mem.cookie, query: { id: P.id } }));
+  assert((r.body.lessons || []).find((x) => x.id === vid.id)?.mediaUrl === files.video, 'COURSE_FILE_LINKS=off hands out the stored addresses again (the emergency switch)');
+  delete process.env.COURSE_FILE_LINKS;
+  r = await call(meProgram, req({ cookie: mem.cookie, query: { id: P.id } }));
+  assert(LINK_RE.test((r.body.lessons || []).find((x) => x.id === vid.id)?.mediaUrl || ''), 'and without it, links again');
+
   console.log('\n[8] the addresses already handed out can be retired');
   const move = await import('../api/_lib/courseFileMove.js').catch(() => null);
   if (!move) { assert(false, 'api/_lib/courseFileMove.js exists'); return; }

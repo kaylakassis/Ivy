@@ -93,8 +93,14 @@ export function storedCourseFile(row, slot) {
 // every storage address replaced by an expiring link. Same fields, same
 // shapes, so every app version reads it as before. Link-type videos
 // (YouTube, Vimeo, Loom) are not files of ours and are left alone.
+//
+// COURSE_FILE_LINKS=off is the way back without a deploy: members get the
+// storage addresses again, as before this existed. It is for one thing
+// only, lesson files failing to load or play through the endpoint on the
+// live host, and it reopens what this file closes for as long as it is set.
+export const courseFileLinksOff = () => String(process.env.COURSE_FILE_LINKS || '').trim().toLowerCase() === 'off';
 export function withCourseFileLinks(lesson, ttlSeconds) {
-  if (!lesson || !lesson.id) return lesson;
+  if (!lesson || !lesson.id || courseFileLinksOff()) return lesson;
   const link = (slot) => courseFileUrl(lesson.id, slot, ttlSeconds);
   return {
     ...lesson,
