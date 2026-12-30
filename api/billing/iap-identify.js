@@ -8,6 +8,12 @@
 // transaction id we already know), so an event for a guessed workspace id
 // cannot flip somebody else's subscription.
 //
+// That check is all an app up to 1.0.7 can offer, and it is weak: the
+// workspace id is not a secret. From 1.0.8 the app sends { v: 2 } and is
+// given the business's secret purchase id to use instead (see
+// api/_lib/iapIdentity.js); it asks before it identifies itself to
+// RevenueCat, so a refusal here leaves it with nothing to buy under.
+//
 // Owner-only: helper accounts own no workspace and get the usual 403.
 // Idempotent: re-stamping the same id is a no-op.
 //
@@ -20,7 +26,9 @@
 import { sql } from '../_lib/db.js';
 import { requireUser, ensureWorkspace } from '../_lib/auth.js';
 import { requireSameOrigin } from '../_lib/security.js';
+import { readBody } from '../_lib/body.js';
 import { loadBillingRow, stripePlanRunning } from '../_lib/billingGuard.js';
+import { issueIapCustomerKey, legacyIapIdsOff, UPDATE_APP_MESSAGE } from '../_lib/iapIdentity.js';
 import { methodNotAllowed, ok, serverError } from '../_lib/json.js';
 
 export const BILLED_ON_WEB_MESSAGE = 'Your Ivy plan is paid on the web, so there is nothing to buy in the app. To change or cancel it, open Ivy in a web browser and go to Account, then Manage subscription.';
@@ -32,8 +40,36 @@ export default async function handler(req, res) {
     const user = await requireUser(req, res);
     if (!user) return;
     const workspaceId = await ensureWorkspace(user.id);
-    if (stripePlanRunning(await loadBillingRow(workspaceId))) {
+    const body = await readBody(req).catch(() => null);
+    const secretId = Number(body?.v) >= 2;
+
+    // 1.0.8 and later (v: 2): the business gets its secret purchase id,
+    // made on first use, before anything else. From then on the business
+    // is known to use an app that proves its purchases, and a purchase
+    // filed under its plain id is no longer applied (the webhook).
+    const key = secretId ? await issueIapCustomerKey(workspaceId, user.id) : null;
+    if (secretId && !key) return res.status(403).json({ error: 'Only the owner of the business can buy a plan.' });
+
+    const row = await loadBillingRow(workspaceId);
+    if (stripePlanRunning(row)) {
       return res.status(409).json({ error: BILLED_ON_WEB_MESSAGE, code: 'billed_on_web', provider: 'stripe' });
+    }
+    if (secretId) {
+      await sql`
+        UPDATE workspaces SET revenuecat_user_id = ${workspaceId}
+         WHERE id = ${workspaceId} AND owner_id = ${user.id} AND revenuecat_user_id IS NULL
+      `;
+      return ok(res, { appUserId: key });
+    }
+
+    // Up to 1.0.7: the app files its purchase under the plain business id.
+    // Once the owner has used a newer app (the business has its secret
+    // id), or the old way has been switched off, such a purchase would not
+    // be applied, so the sale is stopped here, before any money moves, with
+    // words the old app shows on its purchase screen.
+    const issued = await sql`SELECT iap_customer_key FROM workspaces WHERE id = ${workspaceId}`;
+    if (issued.rows[0]?.iap_customer_key || legacyIapIdsOff()) {
+      return res.status(409).json({ error: UPDATE_APP_MESSAGE, code: 'update_app' });
     }
     await sql`
       UPDATE workspaces

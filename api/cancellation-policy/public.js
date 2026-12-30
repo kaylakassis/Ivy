@@ -20,6 +20,7 @@ import {
   publicPolicy, getCurrentPolicy, getPolicySettings, recordAcceptance, feeTerms, workspaceCurrency,
 } from '../_lib/cancellationPolicy.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
+import { refusedOnThisHost } from '../_lib/customDomains.js';
 
 const HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const TOKEN = /^[A-Za-z0-9_-]{20,128}$/;
@@ -144,6 +145,8 @@ export default async function handler(req, res) {
     if (slug && HANDLE.test(slug)) ws = await workspaceBySlug(slug);
     else if (site && HANDLE.test(site)) ws = await workspaceBySite(site);
     if (!ws) return notFound(res, 'No cancellation policy here.');
+    // On a connected domain, only its own business (api/_lib/customDomains.js).
+    if (await refusedOnThisHost(req, res, ws.workspace_id)) return;
     const access = await loadWorkspaceAccess(ws.workspace_id);
     if (!access.active) return notFound(res, 'No cancellation policy here.');
     const policy = await publicPolicy(ws.workspace_id);

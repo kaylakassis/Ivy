@@ -131,18 +131,26 @@ async function run() {
     const owner = await mkOwner('owner');
     const victimEmail = `sec-victim-${S}@example.com`;
     const victimClient = (await sql`INSERT INTO clients (workspace_id, name, email, stage) VALUES (${owner.workspaceId}, 'Victim', ${victimEmail}, 'active') RETURNING id`).rows[0];
-    // The older iPhone app's sign-up: the only one still signed in before confirming.
-    r = await call(signupHandler, { headers: { 'x-client-platform': 'ios' }, body: { mode: 'client', email: victimEmail, password: 'attacker-pass-1234', name: 'Mallory', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION } });
-    assert(r.statusCode === 200 || r.statusCode === 201, `client signup accepted (${r.statusCode})`);
-    const attackerId = r.body?.user?.id;
+    // Sign-up signs nobody in: the answer is "check your email" and the
+    // account waits, unconfirmed, for a link only the victim receives.
+    r = await call(signupHandler, { body: { mode: 'client', email: victimEmail, password: 'attacker-pass-1234', name: 'Mallory', confirmFirst: true, acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION } });
+    assert(r.statusCode === 202 && r.body?.checkEmail === true && !sessionCookieSet(r) && !r.body?.user && !r.body?.token, `client signup accepted, with no session for the attacker (${r.statusCode})`);
+    const attackerId = (await sql`SELECT id FROM users WHERE email = ${victimEmail}`).rows[0]?.id;
     if (attackerId) userIds.push(attackerId);
+    assert(!!attackerId, 'the unconfirmed account exists');
     const claimed = (await sql`SELECT user_id FROM clients WHERE id = ${victimClient.id}`).rows[0];
     assert(claimed.user_id === null, 'client row is NOT linked to the unverified signup');
 
     console.log('\n[4] public reviews: email match needs a verified address');
     await sql`INSERT INTO bookings (workspace_id, client_id, client_name, client_email, date, start_min, end_min)
       VALUES (${owner.workspaceId}, ${victimClient.id}, 'Victim', ${victimEmail}, CURRENT_DATE - 2, 600, 660)`;
+    // A session on an unconfirmed account. Sign-up no longer gives one, but
+    // iPhone app versions up to 1.0.7 were signed in by the sign-up answer,
+    // so accounts in this state exist; their rows were never marked
+    // "confirm first".
+    await sql`UPDATE users SET confirm_required = FALSE WHERE id = ${attackerId}`;
     const attackerCookie = attackerId ? `ivy_session=${signSession(attackerId)}` : null;
+    assert(!!attackerCookie, 'a session on the unconfirmed account, as the older app left them');
     if (attackerCookie) {
       r = await call(reviewsHandler, { method: 'POST', cookie: attackerCookie, query: { slug: owner.slug }, body: { rating: 1, text: 'Terrible, from the victim supposedly' } });
       assert(r.statusCode === 400, `unverified account cannot review as the victim (${r.statusCode})`);

@@ -14,6 +14,7 @@ import { fetchCalendarSettings } from '../../_lib/calendar.js';
 import { loadWorkspaceAccess } from '../../_lib/businessAccess.js';
 import { verifyRebookToken, computeRebookSuggestion, usualLine, fmtSuggestionDay } from '../../_lib/rebook.js';
 import { methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
+import { refusedOnThisHost } from '../../_lib/customDomains.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
@@ -32,6 +33,8 @@ export default async function handler(req, res) {
     if (!settings?.slug) return notFound(res, 'This link has expired or is not valid');
     // The link must open the page it was made for.
     if (slug && settings.slug.toLowerCase() !== slug) return notFound(res, 'This link has expired or is not valid');
+    // On a connected domain, only its own business (api/_lib/customDomains.js).
+    if (await refusedOnThisHost(req, res, t.workspaceId)) return;
     const access = await loadWorkspaceAccess(t.workspaceId);
     if (!access.active) return notFound(res, 'This business is not taking bookings right now');
     const sug = await computeRebookSuggestion({ workspaceId: t.workspaceId, clientId: t.clientId, serviceId: t.serviceId });

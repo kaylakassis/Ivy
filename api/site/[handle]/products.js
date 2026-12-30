@@ -12,6 +12,7 @@ import { loadWorkspaceAccess } from '../../_lib/businessAccess.js';
 import { enforce, getClientIp } from '../../_lib/rate-limit.js';
 import { guardVisit, missKey } from '../../_lib/activityWatch.js';
 import { methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
+import { refusedOnThisHost } from '../../_lib/customDomains.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
@@ -25,6 +26,8 @@ export default async function handler(req, res) {
     if (await guardVisit(req, res, site.workspaceId || missKey(handle))) return;
     if (site.kind !== 'ok') return notFound(res, 'No shop at that handle');
     const workspaceId = site.workspaceId;
+    // On a connected domain, only its own business (api/_lib/customDomains.js).
+    if (await refusedOnThisHost(req, res, workspaceId)) return;
     const access = await loadWorkspaceAccess(workspaceId);
     if (!access.active) return ok(res, { products: [] });
 

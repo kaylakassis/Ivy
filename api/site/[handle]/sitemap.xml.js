@@ -5,6 +5,7 @@
 import { ensureSchemaApplied } from '../../_lib/ensureSchema.js';
 import { loadCrawlableSite } from '../../_lib/publicSite.js';
 import { publicReadsExceeded } from '../../_lib/publicPace.js';
+import { hostShowsWorkspace } from '../../_lib/customDomains.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -21,7 +22,9 @@ export default async function handler(req, res) {
     // exactly as its pages do. (The deleted-account case used to keep
     // listing every page URL forever.)
     const site = await loadCrawlableSite(typeof handle === 'string' ? handle : '');
-    if (site.kind === 'not_found') {
+    // On a connected domain, another business's site is not there at all
+    // (api/_lib/customDomains.js).
+    if (site.kind === 'not_found' || !(await hostShowsWorkspace(req, site.workspaceId))) {
       res.statusCode = 404;
       res.setHeader('Cache-Control', 'no-store');
       return res.end('Not Found');

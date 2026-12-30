@@ -126,3 +126,26 @@ export async function hostShowsWorkspace(req, workspaceId) {
      LIMIT 1`;
   return rows.length > 0;
 }
+
+// For every public route that names a business (in its address or in what
+// was sent): answers "not found" and returns true when the request came in
+// on a connected domain that belongs to some other business. One rule for
+// pages and for the things a page does (send a message, start a checkout,
+// join a waitlist), so a domain can never front for a business that did
+// not connect it. Use: if (await refusedOnThisHost(req, res, id)) return;
+export async function refusedOnThisHost(req, res, workspaceId) {
+  if (await hostShowsWorkspace(req, workspaceId)) return false;
+  res.statusCode = 404;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(JSON.stringify({ error: 'Not found' }));
+  return true;
+}
+
+// Pages that belong to Ivy itself and to no single business (a Shop that
+// groups several businesses, Ivy's short addresses) are shown on Ivy's own
+// hosts only: on a connected domain they would appear under a name their
+// owners never agreed to.
+export function onConnectedDomain(req) {
+  return !isPlatformRequestHost(requestHost(req));
+}

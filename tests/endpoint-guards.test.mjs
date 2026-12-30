@@ -100,6 +100,7 @@ const PUBLIC = {
   'api/packages/checkout.js': ['limit', 'token'],
   'api/programs/checkout.js': ['limit', 'token'],
   'api/programs/coupon-check.js': ['limit'],
+  'api/programs/media.js': ['limit', 'token'],
   'api/quote-view/[token].js': ['limit', 'token'],
   'api/review/[token].js': ['limit', 'token'],
   'api/unsubscribe.js': ['signed', 'token'],

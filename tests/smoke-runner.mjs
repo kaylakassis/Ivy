@@ -1,13 +1,14 @@
 // Quick test that the existing /tmp/smoke-onboarding.mjs handlers all
-// resolve and the first auth.signup call succeeds locally.
+// resolve and the first auth.signup call succeeds locally. Sign-up signs
+// nobody in: it answers "check your email", and the account is finished
+// (and signed in) from the emailed link, which finishSignup stands in for.
 import { ensureSchemaApplied } from '../api/_lib/ensureSchema.js';
 import { sql } from '../api/_lib/db.js';
+import { finishSignup } from './_lib/signup.mjs';
 await ensureSchemaApplied();
 await sql.query("DELETE FROM users WHERE email LIKE 'runner-%@test.local'");
 
-// 'x-client-platform': sign-up without confirmFirst is signed in at once only
-// for the iPhone app builds that predate it (api/auth/signup.js).
-const HEADERS = { origin: 'http://localhost:3001', host: 'localhost:3001', 'user-agent': 'runner/1.0', 'x-client-platform': 'ios' };
+const HEADERS = { origin: 'http://localhost:3001', host: 'localhost:3001', 'user-agent': 'runner/1.0' };
 let cookie = '';
 function makeRes() {
   return {
@@ -48,9 +49,16 @@ const r1 = await call('../api/auth/signup.js', {
     email, password: 'password1234', name: 'Runner', mode: 'owner',
     acceptedTermsVersion: CURRENT_TERMS_VERSION,
     acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION,
+    confirmFirst: true,
   },
 });
 console.log('signup:', r1.status, JSON.stringify(r1.body).slice(0, 120));
+
+// Opening the emailed link in the same browser finishes the account and
+// signs it in.
+const done = await finishSignup({ email, ticket: r1.body?.ticket, headers: { host: HEADERS.host } });
+if (done.cookie) cookie = done.cookie;
+console.log('finish sign-up:', done.statusCode, JSON.stringify(done.body).slice(0, 120));
 
 const r2 = await call('../api/auth/me.js');
 console.log('me:', r2.status, JSON.stringify(r2.body).slice(0, 120));

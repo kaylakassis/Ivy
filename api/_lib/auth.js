@@ -467,7 +467,11 @@ export function validEmail(e) {
 // and users has a unique index on LOWER(email) behind it. Gmail dots and
 // +aliases are deliberately NOT folded: they are real, distinct addresses
 // on most providers. Capped at 254 characters, the longest valid address.
-export const ACCOUNT_EXISTS_MESSAGE = 'An account with this email already exists. Sign in instead, or reset your password.';
+// What iPhone app versions up to 1.0.7 are told after a sign-up. They show
+// the words of a refused request on the sign-up screen, and they cannot be
+// signed in by the sign-up answer any more (api/auth/signup.js). The same
+// words whether or not the address already had an account.
+export const OLDER_APP_CHECK_EMAIL_MESSAGE = 'Check your email. We sent a link to confirm your address. Open it, then come back here and choose Sign in.';
 export function normalizeAccountEmail(e) {
   if (typeof e !== 'string') return '';
   return e.trim().toLowerCase().slice(0, 254);

@@ -330,9 +330,25 @@ async function main() {
   r = await run(identifyHandler, req({ headers: { cookie: nobody.cookie } }));
   assert(r.statusCode === 200 && r.body?.appUserId === nobody.wid, 'an owner with no plan can still buy in the app');
 
-  // Apple purchase reaches a web payer anyway (old app build): web plan stopped.
+  // An Apple purchase filed under the business's plain id reaches a web
+  // payer (a very old app build, or a stranger: the id is not a secret).
+  // It cannot be shown to be the owner's, so the web plan is left alone
+  // and the purchase is raised for a person (tests/sec-iap-purchase-proof).
   await sql`UPDATE workspaces SET revenuecat_user_id = id WHERE id = ${webPayer.wid}`;
   r = await run(rcHandler, rcReq(rcEvent('INITIAL_PURCHASE', webPayer.wid)));
+  row = await wsRow(webPayer.wid);
+  assert(r.body?.ignored === 'unproven purchase' && row.subscription_source === 'stripe' && stripe.subs.get(webPayerSub.id).cancel_at_period_end === false
+    && (await conflict(webPayerSub.id)).length === 0, 'an unproven Apple purchase does not stop or replace the web plan');
+  assert((await sql`SELECT 1 FROM billing_conflicts WHERE workspace_id = ${webPayer.wid} AND kind = 'apple_unproven'`).rows.length === 1, 'it is raised for a person instead');
+
+  // The owner's own app (it files under the business's secret purchase id)
+  // bought while the web plan was still running: web plan stopped.
+  const proven = async (wid) => {
+    const key = `ivy_${crypto.randomBytes(20).toString('hex')}`;
+    await sql`UPDATE workspaces SET iap_customer_key = ${key} WHERE id = ${wid}`;
+    return key;
+  };
+  r = await run(rcHandler, rcReq(rcEvent('INITIAL_PURCHASE', await proven(webPayer.wid))));
   row = await wsRow(webPayer.wid);
   c = await conflict(webPayerSub.id);
   assert(r.statusCode === 200 && row.subscription_source === 'apple' && row.subscription_status === 'active', 'Apple purchase still unlocks (Apple has charged)');
@@ -343,7 +359,7 @@ async function main() {
   const webTrialSub = addSub({ status: 'trialing', paidCents: 0 });
   const webTrial = await mkOwner({ subscription_status: 'trialing', subscription_source: 'stripe', stripe_customer_id: 'cus_wt', stripe_subscription_id: webTrialSub.id, trial_ends_at: future(7) });
   await sql`UPDATE workspaces SET revenuecat_user_id = id WHERE id = ${webTrial.wid}`;
-  await run(rcHandler, rcReq(rcEvent('INITIAL_PURCHASE', webTrial.wid, { period_type: 'TRIAL' })));
+  await run(rcHandler, rcReq(rcEvent('INITIAL_PURCHASE', await proven(webTrial.wid), { period_type: 'TRIAL' })));
   assert(stripe.subs.get(webTrialSub.id).status === 'canceled', 'web card trial cancelled immediately (no money taken)');
 
   // Sandbox purchases never touch real billing.

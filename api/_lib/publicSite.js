@@ -201,6 +201,6 @@ export async function loadCrawlableSite(handle) {
   `;
   if (rows.length === 0) return { kind: 'not_found' };
   const access = await loadWorkspaceAccess(rows[0].workspace_id);
-  if (!access.active) return { kind: 'archived' };
-  return { kind: 'ok', row: rows[0] };
+  if (!access.active) return { kind: 'archived', workspaceId: rows[0].workspace_id };
+  return { kind: 'ok', row: rows[0], workspaceId: rows[0].workspace_id };
 }

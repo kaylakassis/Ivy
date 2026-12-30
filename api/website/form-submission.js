@@ -20,6 +20,7 @@
 import { sql } from '../_lib/db.js';
 import { readBody } from '../_lib/body.js';
 import { badRequest, methodNotAllowed, ok, serverError } from '../_lib/json.js';
+import { refusedOnThisHost } from '../_lib/customDomains.js';
 import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
 import { enforce, getClientIp, networkOfIp, sharedLimitReached, claimCooldown } from '../_lib/rate-limit.js';
 import { sendEmail, sendEmailToUser, emailShell } from '../_lib/email.js';
@@ -94,6 +95,8 @@ export default async function handler(req, res) {
     `;
     if (found.rows.length === 0) return badRequest(res, 'Site not found');
     const site = found.rows[0];
+    // On a connected domain, only its own business (api/_lib/customDomains.js).
+    if (await refusedOnThisHost(req, res, site.workspace_id)) return;
     // Archived business (subscription lapsed): no new leads, exactly like
     // the booking-page contact form (api/calendar/public/contact.js). The
     // site itself already shows the "no longer available" page; this

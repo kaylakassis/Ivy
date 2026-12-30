@@ -10,6 +10,7 @@ import { requireSameOrigin } from '../../_lib/security.js';
 import { ensureSchemaApplied } from '../../_lib/ensureSchema.js';
 import { loadOfferByToken, serializeOfferForClient } from '../../_lib/waitlist.js';
 import { methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
+import { refusedOnThisHost } from '../../_lib/customDomains.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
@@ -24,6 +25,8 @@ export default async function handler(req, res) {
     if (!token) return notFound(res, 'No such link');
     const offer = await loadOfferByToken(token);
     if (!offer) return notFound(res, 'No such link');
+    // On a connected domain, only its own business (api/_lib/customDomains.js).
+    if (await refusedOnThisHost(req, res, offer.workspace_id)) return;
     return ok(res, { offer: serializeOfferForClient(offer) });
   } catch (err) {
     return serverError(res, err);

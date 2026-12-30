@@ -38,6 +38,7 @@ import publicBooking from '../api/calendar/public/[slug].js';
 import payHandler from '../api/invoice-pay/[token].js';
 import platformWebhook from '../api/webhooks/stripe-platform.js';
 import riskHandler from '../api/admin/risk.js';
+import { finishSignup } from './_lib/signup.mjs';
 
 let pass = 0, fail = 0;
 const assert = (c, l) => { if (c) { pass++; console.log('  ✓', l); } else { fail++; console.log('  ✗', l); } };
@@ -73,10 +74,10 @@ function mkRes() {
     end(s) { this.body = s ?? this.body; return this; },
   };
 }
-// Sign-up without `confirmFirst` (signed in at once) is only answered that
-// way for the iPhone app builds that predate it, so these requests say they
-// come from the app (api/auth/signup.js).
-const OLD_APP = { 'x-client-platform': 'ios' };
+// Sign-up signs nobody in. An accepted one is answered 202 "check your
+// email" with a ticket, and the account is finished from the emailed link
+// (api/auth/signup.js, tests/_lib/signup.mjs).
+const accepted = (r) => r.statusCode === 202 && r.body?.checkEmail === true && typeof r.body?.ticket === 'string';
 let ipN = 1;
 const req = ({ method = 'GET', cookie, query = {}, body = {}, headers = {} } = {}) => ({
   method, url: '/t', query, body,
@@ -123,7 +124,9 @@ async function fire(type, object, acct) {
 }
 const signupBody = (email, extra = {}) => ({
   email, password: 'Sup3r-long-passphrase!', name: 'Test Person', mode: 'owner',
-  acceptedTermsVersion: extra.terms, acceptedPrivacyVersion: extra.privacy, acceptedAccountEmails: true, ...extra.fields,
+  acceptedTermsVersion: extra.terms, acceptedPrivacyVersion: extra.privacy, acceptedAccountEmails: true,
+  confirmFirst: true,   // the website's sign-up form
+  ...extra.fields,
 });
 
 async function run() {
@@ -136,15 +139,17 @@ async function run() {
   assert(isDisposableEmail('x@mailinator.com') && isDisposableEmail('x@sub.yopmail.com') && isDisposableEmail('X@GuerrillaMail.com'), 'throwaway inboxes are recognised (any capitals, subdomains too)');
   assert(['gmail.com', 'outlook.com', 'yahoo.com', 'icloud.com', 'proton.me', 'hotmail.com', 'aol.com', 'market-theory.com'].every((d) => !isDisposableEmail(`a@${d}`)), 'ordinary mail providers are never treated as throwaway');
   assert(new Set(DISPOSABLE_EMAIL_DOMAINS).size === DISPOSABLE_EMAIL_DOMAINS.length && DISPOSABLE_EMAIL_DOMAINS.length > 100, 'the list has no duplicates');
-  let r = await call(signupHandler, req({ method: 'POST', headers: OLD_APP, body: signupBody(`fraud-burner-${S}@mailinator.com`, legal) }));
+  let r = await call(signupHandler, req({ method: 'POST', body: signupBody(`fraud-burner-${S}@mailinator.com`, legal) }));
   assert(r.statusCode === 400 && r.body.details?.code === 'disposable_email' && /email address you will keep/.test(r.body.error), `a business sign-up with a throwaway inbox is refused in plain words (${r.statusCode})`);
   assert((await sql`SELECT 1 FROM users WHERE email = ${`fraud-burner-${S}@mailinator.com`}`).rows.length === 0, '...and no account is created');
-  r = await call(signupHandler, req({ method: 'POST', headers: OLD_APP, body: { ...signupBody(`fraud-client-${S}@mailinator.com`, legal), mode: 'client' } }));
-  assert(r.statusCode === 200 || r.statusCode === 201, `a client (a business's own customer) is not blocked by that rule (${r.statusCode})`);
-  r = await call(signupHandler, req({ method: 'POST', headers: { ...OLD_APP, 'x-vercel-ip-country': 'NG' }, body: signupBody(`fraud-abroad-${S}@example.com`, legal) }));
+  r = await call(signupHandler, req({ method: 'POST', body: { ...signupBody(`fraud-client-${S}@mailinator.com`, legal), mode: 'client' } }));
+  assert(accepted(r) && (await sql`SELECT signup_role FROM users WHERE email = ${`fraud-client-${S}@mailinator.com`}`).rows[0]?.signup_role === 'client',
+    `a client (a business's own customer) is not blocked by that rule (${r.statusCode})`);
+  r = await call(signupHandler, req({ method: 'POST', headers: { 'x-vercel-ip-country': 'NG' }, body: signupBody(`fraud-abroad-${S}@example.com`, legal) }));
   const abroad = (await sql`SELECT u.id, u.signup_country, w.id AS wid FROM users u JOIN workspaces w ON w.owner_id = u.id WHERE u.email = ${`fraud-abroad-${S}@example.com`}`).rows[0];
-  assert((r.statusCode === 200 || r.statusCode === 201) && abroad?.signup_country === 'NG', `the country a sign-up came from is recorded (${abroad?.signup_country})`);
-  r = await call(signupHandler, req({ method: 'POST', headers: { ...OLD_APP, 'x-vercel-ip-country': 'not-a-country' }, body: signupBody(`fraud-nocountry-${S}@example.com`, legal) }));
+  const abroadDone = await finishSignup({ email: `fraud-abroad-${S}@example.com`, ticket: r.body?.ticket, headers: { host: HOST } });
+  assert(accepted(r) && abroadDone.body?.signedIn === true && abroad?.signup_country === 'NG', `the country a sign-up came from is recorded (${abroad?.signup_country})`);
+  r = await call(signupHandler, req({ method: 'POST', headers: { 'x-vercel-ip-country': 'not-a-country' }, body: signupBody(`fraud-nocountry-${S}@example.com`, legal) }));
   assert((await sql`SELECT signup_country FROM users WHERE email = ${`fraud-nocountry-${S}@example.com`}`).rows[0]?.signup_country === null, 'a malformed country header is ignored');
 
   // The person check, on (the general suites run with it off).
@@ -161,12 +166,13 @@ async function run() {
   assert(checkHuman(req({ headers: { 'x-client-platform': 'ios', origin: 'https://evil.example' } }), {}, now).ok === false, '...but claiming to be the app from a web page does not');
   r = await call(statusHandler, req());
   assert(typeof r.body.formToken === 'string' && /^\d+\.[0-9a-f]{32}$/.test(r.body.formToken) && /no-store/.test(r.headers['cache-control'] || ''), 'the public status endpoint hands the form its token and is never cached');
-  r = await call(signupHandler, req({ method: 'POST', headers: OLD_APP, body: signupBody(`fraud-bot-${S}@example.com`, legal) }));
+  r = await call(signupHandler, req({ method: 'POST', body: signupBody(`fraud-bot-${S}@example.com`, legal) }));
   assert(r.statusCode === 400 && r.body.details?.code === 'human_check', `sign-up endpoint refuses a tokenless web request (${r.statusCode})`);
-  r = await call(signupHandler, req({ method: 'POST', headers: OLD_APP, body: signupBody(`fraud-bot-${S}@example.com`, { ...legal, fields: { formToken: r.body.formToken || issueFormToken(Date.now() - 100) } }) }));
+  r = await call(signupHandler, req({ method: 'POST', body: signupBody(`fraud-bot-${S}@example.com`, { ...legal, fields: { formToken: r.body.formToken || issueFormToken(Date.now() - 100) } }) }));
   assert(r.statusCode === 400 && r.body.details?.code === 'human_check_fast', 'sign-up endpoint refuses an instant submit');
-  r = await call(signupHandler, req({ method: 'POST', headers: OLD_APP, body: signupBody(`fraud-human-${S}@example.com`, { ...legal, fields: { formToken: issueFormToken(Date.now() - 4000), [HONEYPOT_FIELD]: '' } }) }));
-  assert(r.statusCode === 200 || r.statusCode === 201, `a person who took four seconds signs up normally (${r.statusCode} ${r.body?.error || ''})`);
+  r = await call(signupHandler, req({ method: 'POST', body: signupBody(`fraud-human-${S}@example.com`, { ...legal, fields: { formToken: issueFormToken(Date.now() - 4000), [HONEYPOT_FIELD]: '' } }) }));
+  const humanDone = accepted(r) ? await finishSignup({ email: `fraud-human-${S}@example.com`, ticket: r.body.ticket, headers: { host: HOST } }) : null;
+  assert(accepted(r) && humanDone?.body?.signedIn === true, `a person who took four seconds signs up normally (${r.statusCode} ${r.body?.error || ''})`);
   assert((await sql`SELECT 1 FROM users WHERE email = ${`fraud-bot-${S}@example.com`}`).rows.length === 0, 'the refused attempts created no account');
   process.env.SIGNUP_HUMAN_CHECK = 'off';
 

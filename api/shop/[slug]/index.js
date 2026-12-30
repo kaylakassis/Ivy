@@ -9,6 +9,7 @@ import { guardVisit } from '../../_lib/activityWatch.js';
 import { publicShopPayload, validShopSlug } from '../../_lib/shops.js';
 import { renderShopHtml } from '../../_lib/shopHtml.js';
 import { renderArchivedHtml } from '../../_lib/businessAccess.js';
+import { onConnectedDomain } from '../../_lib/customDomains.js';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,6 +26,10 @@ export default async function handler(req, res) {
     await ensureSchemaApplied();
     const slug = String(req.query.slug || '').toLowerCase();
     if (!validShopSlug(slug)) return notFound(res, slug);
+    // A shop page belongs to no single business, so it is shown on Ivy's
+    // own hosts only, never under a business's connected domain
+    // (api/_lib/customDomains.js).
+    if (onConnectedDomain(req)) return notFound(res, slug);
     const ip = getClientIp(req);
     if (await enforce(req, res, [{ key: `shophtml:ip:${ip}`, max: 120, windowSeconds: 600 }])) return;
     const payload = await publicShopPayload(slug);

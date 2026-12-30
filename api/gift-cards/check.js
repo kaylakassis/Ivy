@@ -12,6 +12,7 @@ import { readBody } from '../_lib/body.js';
 import { enforce, getClientIp } from '../_lib/rate-limit.js';
 import { findActiveByCode } from '../_lib/giftCards.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
+import { refusedOnThisHost } from '../_lib/customDomains.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
@@ -31,6 +32,8 @@ export default async function handler(req, res) {
     const cs = await sql`SELECT workspace_id FROM calendar_settings WHERE slug = ${slug}`;
     // One answer for "no such business" and "no such card": the check is
     // for a card, not a way to learn which names are on Ivy.
+    // On a connected domain, only its own business (api/_lib/customDomains.js).
+    if (cs.rows.length && await refusedOnThisHost(req, res, cs.rows[0].workspace_id)) return;
     const card = cs.rows.length ? await findActiveByCode(cs.rows[0].workspace_id, code) : null;
     if (!card) return notFound(res, 'Gift card not found or already used');
 

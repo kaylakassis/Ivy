@@ -51,8 +51,9 @@ import {
 } from '../_lib/referrals.js';
 import { platformStripeSecret } from '../_lib/stripe.js';
 import {
-  stripeBillingOnFile, resolveExtraStripeSub, recordTrialClaimForWorkspace,
+  stripeBillingOnFile, stripePlanRunning, resolveExtraStripeSub, recordTrialClaimForWorkspace,
 } from '../_lib/billingGuard.js';
+import { IAP_KEY_RE, UUID_RE, legacyIapIdsOff, raiseUnprovenApplePurchase } from '../_lib/iapIdentity.js';
 import crypto from 'node:crypto';
 
 export const config = { api: { bodyParser: false } };
@@ -164,10 +165,11 @@ async function handler(req, res) {
     claimedEventId = event.id;
     eventType = event.type;
 
-    // Our appUserID == workspace id. RC also surfaces it as
-    // app_user_id on the event payload.
-    const workspaceId = event.app_user_id;
-    if (!workspaceId) {
+    // Which business? From 1.0.8 the app files purchases under the
+    // business's secret purchase id; up to 1.0.7 under the business's own
+    // id (api/_lib/iapIdentity.js). RC surfaces the id as app_user_id.
+    const appUserId = event.app_user_id ? String(event.app_user_id) : '';
+    if (!appUserId) {
       // No workspace to flip - accept but no-op so RC doesn't retry.
       return ok(res, { received: true, noop: 'no app_user_id' });
     }
@@ -183,18 +185,31 @@ async function handler(req, res) {
     // Load the current workspace state so we can decide whether this is
     // a first-time conversion (stamp converted_at) and whether to fire
     // the started-email side effect.
-    const { rows: existingRows } = await sql`
-      SELECT id, owner_id, subscription_status, converted_at, trial_started_at,
+    // The secret id first. RC can report a customer under an earlier id
+    // of theirs with the current one among the aliases, so all three
+    // places are read; only a value shaped like a secret id is looked up.
+    const keys = [...new Set([appUserId, event.original_app_user_id, ...(Array.isArray(event.aliases) ? event.aliases : [])]
+      .map((v) => String(v || '')).filter((v) => IAP_KEY_RE.test(v)))];
+    const COLUMNS = `id, owner_id, subscription_status, converted_at, trial_started_at, trial_ends_at,
              subscription_source, stripe_customer_id, stripe_subscription_id,
              subscription_period_end, cancel_at_period_end,
-             revenuecat_user_id, apple_original_transaction_id
-      FROM workspaces
-      WHERE id = ${workspaceId}
-    `;
+             revenuecat_user_id, apple_original_transaction_id, iap_customer_key, apple_txn_proof`;
+    let existingRows = [];
+    let viaKey = false;
+    if (keys.length) {
+      existingRows = (await sql.query(`SELECT ${COLUMNS} FROM workspaces WHERE iap_customer_key = ANY($1::text[]) LIMIT 2`, [keys])).rows;
+      // Two businesses in one customer's ids cannot be told apart: neither.
+      if (existingRows.length > 1) existingRows = [];
+      viaKey = existingRows.length === 1;
+    }
+    if (!viaKey && UUID_RE.test(appUserId)) {
+      existingRows = (await sql.query(`SELECT ${COLUMNS} FROM workspaces WHERE id = $1`, [appUserId])).rows;
+    }
     if (existingRows.length === 0) {
       return ok(res, { received: true, noop: 'no workspace' });
     }
     const prev = existingRows[0];
+    const workspaceId = String(prev.id);
 
     // The app_user_id is whatever the RevenueCat SDK was told. Only honour
     // it for a workspace whose OWNER identified it from inside the app
@@ -203,8 +218,11 @@ async function handler(req, res) {
     // Otherwise anyone who can call the RC SDK with a guessed workspace id
     // could flip (or expire) somebody else's subscription. Recorded as a
     // webhook failure so ops sees it; 200 so RC does not retry forever.
+    // An event under the business's secret id needs none of that: only the
+    // owner's signed-in app was ever given the id.
     const eventTxn = event.original_transaction_id ? String(event.original_transaction_id) : null;
-    const bound = (prev.revenuecat_user_id && prev.revenuecat_user_id === String(workspaceId))
+    const bound = viaKey
+      || (prev.revenuecat_user_id && prev.revenuecat_user_id === String(workspaceId))
       || (prev.apple_original_transaction_id && eventTxn && prev.apple_original_transaction_id === eventTxn);
     if (!bound) {
       await recordWebhookFailure({
@@ -228,6 +246,38 @@ async function handler(req, res) {
     // again with another Apple ID, or restored a purchase onto this
     // workspace. Events that carry no purchase id are judged as before.
     const storedTxn = prev.apple_original_transaction_id ? String(prev.apple_original_transaction_id) : null;
+    const sameStored = !!storedTxn && !!eventTxn && storedTxn === eventTxn;
+    // Is the purchase this business holds known to be its owner's? Yes
+    // when it came under the secret id, and (nothing better is known) when
+    // it was stored before proofs were recorded. And this event: yes when
+    // it came under the secret id, or is about such a purchase.
+    const storedProven = prev.apple_txn_proof !== 'legacy';
+    const eventProven = viaKey || (sameStored && storedProven);
+    const GRANT_TYPES = ['INITIAL_PURCHASE', 'RENEWAL', 'PRODUCT_CHANGE', 'UNCANCELLATION'];
+    const grantsNow = nextStatus === 'active' && GRANT_TYPES.includes(event.type);
+
+    // A purchase the business does not already hold, filed under its plain
+    // id, for a business whose owner uses an app that proves its purchases
+    // (or with the old way switched off for everyone). The owner's own app
+    // would have used the secret id, and an older app of theirs is stopped
+    // before it sells (api/billing/iap-identify.js). So this is not applied.
+    // It is raised for a person to look at, once per purchase: if it does
+    // turn out to be the owner's, from a very old app version, they are
+    // owed the time they paid for.
+    if (!viaKey && !sameStored && (eventTxn || grantsNow) && (prev.iap_customer_key || legacyIapIdsOff())) {
+      await recordWebhookFailure({
+        source: 'revenuecat', eventType: 'unproven_purchase',
+        message: `${event.type} ${event.id} for app_user_id ${workspaceId} not applied: filed under the plain business id, and this business proves its purchases`,
+      });
+      if (grantsNow && !isSandbox && eventTxn) {
+        await raiseUnprovenApplePurchase({
+          workspaceId, txn: eventTxn,
+          note: 'Nothing was changed for this business. If the owner says the purchase is theirs (a very old app version), give them the time they paid for and ask them to update the app.',
+        });
+      }
+      return ok(res, { received: true, ignored: 'unproven purchase' });
+    }
+
     if (storedTxn && eventTxn && storedTxn !== eventTxn) {
       const periodEndMs = prev.subscription_period_end ? new Date(prev.subscription_period_end).getTime() : null;
       // past_due counts as running: Apple is still retrying the card on
@@ -235,9 +285,14 @@ async function handler(req, res) {
       const storedRunning = prev.subscription_source === 'apple'
         && (prev.subscription_status === 'past_due'
           || (prev.subscription_status === 'active' && !!periodEndMs && periodEndMs > nowMs));
-      const grants = nextStatus === 'active'
-        && ['INITIAL_PURCHASE', 'RENEWAL', 'PRODUCT_CHANGE', 'UNCANCELLATION'].includes(event.type);
-      if (storedRunning || !grants) {
+      const grants = grantsNow;
+      // The one case a running purchase gives way: the owner's own app
+      // bought (secret id) while the business holds an unproven purchase.
+      // Otherwise a stranger's purchase, filed first, would shut the
+      // owner's own out for as long as the stranger kept paying.
+      // Real purchases only: a test purchase never takes a real one's place.
+      const provenReplacesUnproven = viaKey && grants && !storedProven && !isSandbox;
+      if (!provenReplacesUnproven && (storedRunning || !grants)) {
         await recordWebhookFailure({
           source: 'revenuecat', eventType: 'other_purchase',
           message: `${event.type} ${event.id} for app_user_id ${workspaceId} ignored: it is about a different Apple purchase than the one this workspace holds`,
@@ -275,8 +330,30 @@ async function handler(req, res) {
     // otherwise renewal turned off and the case raised for a refund
     // decision. Real purchases only, never sandbox. Best-effort: the Apple
     // state below is applied either way.
-    const grantsAccess = nextStatus === 'active'
-      && ['INITIAL_PURCHASE', 'RENEWAL', 'PRODUCT_CHANGE', 'UNCANCELLATION'].includes(event.type);
+    const grantsAccess = grantsNow;
+    // That is only done on the owner's word, and an unproven purchase is
+    // not the owner's word: anyone could stop a business's web plan this
+    // way, move it to "Apple", then let the purchase lapse and close the
+    // business. With a web plan running, an unproven purchase changes
+    // nothing: the plan stays as it is and the purchase is raised for a
+    // person to look at. (An app from 1.0.7 on never sells to a web payer
+    // in the first place.)
+    // Whatever the event says: a CANCELLATION with time left reads as
+    // "active" without being a purchase, and applying it would move the
+    // business to Apple just the same, for the later EXPIRATION to close.
+    if (!eventProven && stripePlanRunning(prev)) {
+      await recordWebhookFailure({
+        source: 'revenuecat', eventType: 'unproven_purchase',
+        message: `${event.type} ${event.id} for app_user_id ${workspaceId} not applied: unproven Apple purchase while the web plan is running`,
+      });
+      if (grantsAccess && !isSandbox && eventTxn) {
+        await raiseUnprovenApplePurchase({
+          workspaceId, txn: eventTxn, keptRef: prev.stripe_subscription_id || null,
+          note: 'The web plan was left running and nothing was changed. If the owner says the Apple purchase is theirs, they are paying twice: help them cancel one and refund the overlap.',
+        });
+      }
+      return ok(res, { received: true, ignored: 'unproven purchase', reason: 'stripe-billed' });
+    }
     if (!isSandbox && grantsAccess && stripeBillingOnFile(prev) && !prev.cancel_at_period_end) {
       const secretKey = platformStripeSecret();
       if (secretKey) {
@@ -296,6 +373,9 @@ async function handler(req, res) {
     const periodEnd = expirationMs ? new Date(expirationMs) : null;
     const productId = event.product_id || null;
     const originalTxn = event.original_transaction_id || null;
+
+    // How the purchase now stored is tied to the business.
+    const proofChange = viaKey && eventTxn ? 'key' : (!eventTxn || sameStored ? null : 'legacy');
 
     // Apple intro free-trial vs a real paid period. RevenueCat tags the event
     // with period_type ('TRIAL' / 'INTRO' / 'NORMAL'). The trial START is the
@@ -317,6 +397,7 @@ async function handler(req, res) {
              revenuecat_user_id      = ${workspaceId},
              apple_product_id        = COALESCE(${productId}, apple_product_id),
              apple_original_transaction_id = COALESCE(${originalTxn}, apple_original_transaction_id),
+             apple_txn_proof         = COALESCE(${proofChange}, apple_txn_proof),
              subscription_period_end = ${periodEnd},
              cancel_at_period_end = CASE
                WHEN ${event.type === 'CANCELLATION'} THEN TRUE

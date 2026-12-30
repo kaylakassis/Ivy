@@ -6,8 +6,9 @@
 //   • signup gating: blocked in waitlist mode, allowed with bypass cookie,
 //     allowed in open mode
 //   • discount exclusivity: signing up with a waitlisted email stamps
-//     workspaces.waitlist_discount_at and converts the waitlist row; a
-//     non-waitlisted email does NOT get stamped
+//     workspaces.waitlist_discount_at and converts the waitlist row, once
+//     the email is confirmed (sign-up itself signs nobody in and grants
+//     nothing); a non-waitlisted email does NOT get stamped
 //
 // Run with:
 //   node --import ./tests/bootstrap.mjs ./tests/waitlist.test.mjs
@@ -18,8 +19,7 @@ import { setLaunchMode, getLaunchMode, setGatePassword, attemptBypass } from '..
 import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION } from '../api/_lib/legal.js';
 import joinHandler from '../api/waitlist/join.js';
 import signupHandler from '../api/auth/signup.js';
-import verifyEmailHandler from '../api/auth/verify-email.js';
-import { createToken, KIND_VERIFY } from '../api/_lib/tokens.js';
+import { finishSignup } from './_lib/signup.mjs';
 
 let pass = 0, fail = 0;
 const assert = (c, l) => { if (c) { pass++; console.log('  ✓', l); } else { fail++; console.log('  ✗', l); } };
@@ -34,10 +34,11 @@ function makeRes() {
   };
 }
 let ipN = 0;
+const HOST = 'localhost:3000';
 function req({ method = 'POST', body = {}, headers = {}, query = {} } = {}) {
   ipN++;
   return { method, url: '/test', query, body,
-    headers: { 'content-type': 'application/json', origin: 'http://localhost:3000', host: 'localhost:3000', 'x-forwarded-for': `198.51.100.${ipN % 250}`, ...headers } };
+    headers: { 'content-type': 'application/json', origin: `http://${HOST}`, host: HOST, 'x-forwarded-for': `198.51.100.${ipN % 250}`, ...headers } };
 }
 
 async function run() {
@@ -94,10 +95,11 @@ async function run() {
   assert(bypass.ok && bypass.cookieValue, 'attemptBypass validates the configured password');
   r = makeRes();
   await signupHandler(req({
-    body: { email: noWlEmail, password: 'a-sufficiently-long-password', name: 'No WL', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION },
-    headers: { cookie: `ea_pass=${bypass.cookieValue}`, 'x-client-platform': 'ios' },   // sign-up without confirmFirst: the older app
+    body: { email: noWlEmail, password: 'a-sufficiently-long-password', name: 'No WL', confirmFirst: true, acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION },
+    headers: { cookie: `ea_pass=${bypass.cookieValue}` },
   }), r);
-  assert(r.statusCode === 200 || r.statusCode === 201, 'signup succeeds with bypass cookie');
+  // Past the gate, sign-up answers "check your email" (it signs nobody in).
+  assert(r.statusCode === 202 && r.body?.checkEmail === true, `signup succeeds with bypass cookie (${r.statusCode})`);
   assert((await sql`SELECT COUNT(*)::int n FROM users WHERE email = ${noWlEmail}`).rows[0].n === 1, 'user created via bypass');
 
   console.log('\n[5] discount exclusivity: waitlisted email gets stamped, others do not');
@@ -106,19 +108,18 @@ async function run() {
   assert(ws && ws.waitlist_discount_at === null, 'non-waitlisted signup is NOT discount-eligible');
 
   // Now sign up with the waitlisted email (still in waitlist mode, using bypass).
+  r = makeRes();
   await signupHandler(req({
-    body: { email: wlEmail, password: 'a-sufficiently-long-password', name: 'WL Tester', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION },
-    headers: { cookie: `ea_pass=${bypass.cookieValue}`, 'x-client-platform': 'ios' },   // sign-up without confirmFirst: the older app
-  }), makeRes());
+    body: { email: wlEmail, password: 'a-sufficiently-long-password', name: 'WL Tester', confirmFirst: true, acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION },
+    headers: { cookie: `ea_pass=${bypass.cookieValue}` },
+  }), r);
   ws = (await sql`SELECT w.waitlist_discount_at FROM workspaces w JOIN users u ON u.id = w.owner_id WHERE u.email = ${wlEmail}`).rows[0];
   assert(ws && ws.waitlist_discount_at === null, 'not stamped at sign-up: the email is not confirmed yet');
-  const wlUserId = (await sql`SELECT id FROM users WHERE email = ${wlEmail}`).rows[0].id;
-  const vtok = await createToken({ userId: wlUserId, kind: KIND_VERIFY, ttlMinutes: 60 });
-  r = makeRes();
   // The link asks whoever opens it to show they made the account; here
-  // that is the sign-up password (tests/verify-email-proof.test.mjs).
-  await verifyEmailHandler(req({ body: { token: vtok, password: 'a-sufficiently-long-password' } }), r);
-  assert(r.statusCode === 200, 'email confirmed');
+  // that is the ticket the sign-up answer gave this browser
+  // (tests/verify-email-proof.test.mjs).
+  const done = await finishSignup({ email: wlEmail, ticket: r.body?.ticket, headers: { host: HOST } });
+  assert(done.statusCode === 200 && done.body?.confirmed === true, 'email confirmed');
   ws = (await sql`SELECT w.waitlist_discount_at FROM workspaces w JOIN users u ON u.id = w.owner_id WHERE u.email = ${wlEmail}`).rows[0];
   assert(ws && ws.waitlist_discount_at !== null, 'waitlisted signup IS discount-eligible once the email is confirmed (stamped)');
   const wlRow = (await sql`SELECT status, converted_user_id FROM waitlist_signups WHERE LOWER(email) = ${wlEmail}`).rows[0];

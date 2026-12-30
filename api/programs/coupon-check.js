@@ -11,6 +11,7 @@ import { enforce, getClientIp } from '../_lib/rate-limit.js';
 import { isUuid } from '../_lib/programs.js';
 import { findValidCoupon, couponDiscountCents, couponLabel, INVALID_CODE } from '../_lib/programCommerce.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
+import { refusedOnThisHost } from '../_lib/customDomains.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
@@ -22,6 +23,8 @@ export default async function handler(req, res) {
     if (!isUuid(programId)) return notFound(res, 'This program is not available.');
     const p = (await sql`SELECT * FROM programs WHERE id = ${programId} AND status = 'published'`).rows[0];
     if (!p) return notFound(res, 'This program is not available.');
+    // On a connected domain, only its own business (api/_lib/customDomains.js).
+    if (await refusedOnThisHost(req, res, p.workspace_id)) return;
     const fin = (await sql`SELECT currency FROM finance_settings WHERE workspace_id = ${p.workspace_id}`.catch(() => ({ rows: [] }))).rows[0];
     const coupon = await findValidCoupon({ program: p, code: body.code, currency: (fin?.currency || 'USD').toLowerCase() });
     if (!coupon) return badRequest(res, INVALID_CODE);
