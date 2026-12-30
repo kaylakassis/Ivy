@@ -3,13 +3,14 @@
 // yet. Used by ClientHome's summary count + ClientBookings to decorate
 // past bookings with a "Leave a review" CTA.
 //
-// Eligibility: client_id in myClientIds, cancelled_at IS NULL,
-// date BETWEEN today − 60 days AND today (recent past), and no row in
-// reviews with this booking_id yet.
+// Eligibility: client_id in myClientIds, a completed visit (the same rule
+// POST /api/me/reviews applies, api/_lib/reviews.js) in the last 60 days,
+// and no row in reviews with this booking_id yet.
 import { sql } from '../_lib/db.js';
 import { requireUser } from '../_lib/auth.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { myClientIds, ids } from '../_lib/clientPortal.js';
+import { COMPLETED_VISIT_SQL } from '../_lib/reviews.js';
 import { methodNotAllowed, ok, serverError } from '../_lib/json.js';
 
 export default async function handler(req, res) {
@@ -33,9 +34,8 @@ export default async function handler(req, res) {
        LEFT JOIN services s ON s.id = b.service_id
        LEFT JOIN calendar_settings cs ON cs.workspace_id = b.workspace_id
        WHERE b.client_id = ANY($1)
-         AND b.cancelled_at IS NULL
+         AND ${COMPLETED_VISIT_SQL}
          AND b.date >= (NOW() AT TIME ZONE COALESCE(cs.timezone, 'UTC'))::date - INTERVAL '60 days'
-         AND b.date <= (NOW() AT TIME ZONE COALESCE(cs.timezone, 'UTC'))::date
          AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.booking_id = b.id)
        ORDER BY b.date DESC, b.start_min DESC
        LIMIT 50`,

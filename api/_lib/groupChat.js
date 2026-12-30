@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import { sql } from './db.js';
 import { notifyClientSafe, notifyOwnerSafe } from './push.js';
+import { ownStorageUrl } from './ownStorage.js';
 
 export function serializeGroupThread(row, { memberCount, currentMember } = {}) {
   if (!row) return null;
@@ -343,7 +344,22 @@ export async function loadReactionsForMessages(messageIds, mineKey) {
   return map;
 }
 
-// Sanitize the attachments payload - same shape as messages POST.
+// The reactions a member can add: the ones both group chat screens offer
+// (QUICK_EMOJIS in src/features/client/ClientGroups.jsx and
+// src/features/messages/GroupChats.jsx; keep the three lists the same).
+// A reaction is shown to every member next to a count, so it must not be
+// free text. Returns the emoji as listed here, or null. The heart is
+// matched with or without its variation selector.
+export const REACTION_EMOJIS = ['👍', '❤️', '🎉', '🔥', '😂', '👀'];
+export function allowedReaction(raw) {
+  const bare = (v) => String(v ?? '').trim().replace(/\uFE0F/g, '');
+  const want = bare(raw);
+  return (want && REACTION_EMOJIS.find((e) => bare(e) === want)) || null;
+}
+
+// Sanitize the attachments payload - same shape as messages POST. Only a
+// file in the app's own upload storage is kept (api/_lib/ownStorage.js);
+// a link to anywhere else is dropped, like any other malformed entry.
 export function cleanAttachments(raw) {
   return (Array.isArray(raw) ? raw : [])
     .map((a) => ({
@@ -352,5 +368,5 @@ export function cleanAttachments(raw) {
       name:       a?.name ? String(a.name).slice(0, 200) : null,
       durationMs: Number.isFinite(Number(a?.durationMs)) ? Number(a.durationMs) : null,
     }))
-    .filter((a) => a.url && a.type && /^https:\/\//i.test(a.url));
+    .filter((a) => a.type && ownStorageUrl(a.url));
 }

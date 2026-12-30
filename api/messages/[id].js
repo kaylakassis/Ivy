@@ -9,6 +9,7 @@ import { ensureActiveWorkspace } from '../_lib/workspaceGate.js';
 import { helperClientScope } from '../_lib/helpers.js';
 import { readBody } from '../_lib/body.js';
 import { fetchOwnedThread, serializeThread, serializeMessage } from '../_lib/messages.js';
+import { cleanAttachments } from '../_lib/groupChat.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
 import { withIdempotency } from '../_lib/idempotency.js';
 import { requireSameOrigin } from "../_lib/security.js";
@@ -94,15 +95,8 @@ export default async function handler(req, res) {
       // Voice memos send an empty text (or a transcript) plus an audio
       // attachment. Either text or at least one attachment must be
       // present - both empty would be a no-op.
-      const rawAttachments = Array.isArray(body.attachments) ? body.attachments : [];
-      const attachments = rawAttachments
-        .map((a) => ({
-          url: String(a?.url || '').slice(0, 1000),
-          type: String(a?.type || '').slice(0, 80),
-          name: a?.name ? String(a.name).slice(0, 200) : null,
-          durationMs: Number.isFinite(Number(a?.durationMs)) ? Number(a.durationMs) : null,
-        }))
-        .filter((a) => a.url && a.type && /^https:\/\//i.test(a.url));
+      // Only files in the app's own upload storage (api/_lib/ownStorage.js).
+      const attachments = cleanAttachments(body.attachments);
       if (!text && attachments.length === 0) {
         return { status: 400, body: { error: 'Message text or attachment is required' } };
       }

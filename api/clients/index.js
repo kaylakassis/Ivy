@@ -10,6 +10,7 @@ import { requireSameOrigin } from '../_lib/security.js';
 import { serializeClientFor, serializeClientMinimal, helperSeesMinimalClients, VALID_STAGES } from '../_lib/clients.js';
 import { helperClientScope } from '../_lib/helpers.js';
 import { normalizePhone } from '../_lib/sms.js';
+import { ownStorageUrl } from '../_lib/ownStorage.js';
 import { clientDetailColumns, loadFieldDefs, mergeCustomFields, writeClientColumns } from '../_lib/clientDetails.js';
 import { sendClientInvite, inviteNewClientsEnabled } from '../_lib/clientNotify.js';
 import { celebrateFirstClient } from '../_lib/milestones.js';
@@ -243,6 +244,8 @@ export default async function handler(req, res) {
       const stage = VALID_STAGES.has(body.stage) ? body.stage : 'lead';
       const address = body.address ? body.address.toString().trim().slice(0, 500) : null;
       const photoUrl = body.photoUrl ? body.photoUrl.toString().slice(0, 1000) : null;
+      // Only a file in the app's own upload storage (api/_lib/ownStorage.js).
+      if (photoUrl && !ownStorageUrl(photoUrl)) return badRequest(res, 'That photo could not be used. Please upload it again.');
 
       if (!name) return badRequest(res, 'Name is required');
       if (name.length > 120) return badRequest(res, 'Name too long');

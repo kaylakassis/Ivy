@@ -3,15 +3,15 @@
 // they were the recipient of. UNIQUE (booking_id) at the DB layer
 // prevents resubmission; ownership verified through myClientIds().
 //
-// Booking eligibility: must be in the past (date <= today), not cancelled,
-// and the reviewer must own the client_id on it. Future-dated bookings
-// can't be reviewed.
+// Booking eligibility: a completed visit (over, not cancelled, not a
+// no-show; api/_lib/reviews.js) and the reviewer must own the client_id
+// on it. A booking that has not happened yet can't be reviewed.
 import { sql } from '../_lib/db.js';
 import { requireUser } from '../_lib/auth.js';
 import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { myClientIds, ids } from '../_lib/clientPortal.js';
-import { serializeReview } from '../_lib/reviews.js';
+import { serializeReview, COMPLETED_VISIT_SQL } from '../_lib/reviews.js';
 import { celebrateFirstReview, celebrateReviewMilestones } from '../_lib/milestones.js';
 import { badRequest, created, methodNotAllowed, notFound, serverError } from '../_lib/json.js';
 
@@ -36,14 +36,16 @@ export default async function handler(req, res) {
     const myIds = ids(memberships);
     if (myIds.length === 0) return notFound(res, 'Booking not found');
 
-    // Booking must be the user's, past, not cancelled.
+    // Booking must be the user's and a completed visit: over (on the
+    // business's own clock), not cancelled, not a no-show, not a request
+    // still waiting (COMPLETED_VISIT_SQL). "Dated today or earlier" used to
+    // be enough, so a visit booked for later today could be reviewed
+    // before it happened.
     const found = await sql.query(
-      // "Past" is judged in the business's timezone (fallback UTC).
       `SELECT b.id, b.workspace_id, b.client_id, b.date, b.cancelled_at
        FROM bookings b
        LEFT JOIN calendar_settings cs ON cs.workspace_id = b.workspace_id
-       WHERE b.id = $1 AND b.client_id = ANY($2) AND b.cancelled_at IS NULL
-         AND b.date <= (NOW() AT TIME ZONE COALESCE(cs.timezone, 'UTC'))::date`,
+       WHERE b.id = $1 AND b.client_id = ANY($2) AND ${COMPLETED_VISIT_SQL}`,
       [bookingId, myIds],
     );
     if (found.rows.length === 0) {

@@ -13,14 +13,15 @@ import { readBody } from '../../_lib/body.js';
 import { requireSameOrigin } from '../../_lib/security.js';
 import { myClientIds, ids } from '../../_lib/clientPortal.js';
 import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
-import { serializeBooking, hasConflict, losesBookingRace, withinAvailability, slotEpochMs, workspaceTimeZone, bookingWindowRefusal } from '../../_lib/calendar.js';
+import { serializeBooking, hasConflict, losesBookingRace, withinAvailability, slotEpochMs, workspaceTimeZone, bookingWindowRefusal, recurringOccursOn } from '../../_lib/calendar.js';
 import { syncOnBookingDeleted, syncOnBookingUpdated } from '../../_lib/googleSync.js';
 import { restoreCredit } from '../../_lib/packages.js';
 import { restoreGiftCardCreditForBooking } from '../../_lib/giftCards.js';
 import { fillFromWaitlistOnCancel } from '../../_lib/waitlist.js';
 import { notifyBookingCancellation, notifyBookingRescheduled } from '../../_lib/bookingNotify.js';
 import { isPendingRequest, cancelBookingRequestByClient } from '../../_lib/bookingRequests.js';
-import { settleClientCancellation, describeClientCancellation } from '../../_lib/bookingFees.js';
+import { settleClientCancellation, describeClientCancellation, depositHeldCents, loadFeeContext, effectiveTerms, isInsideWindow } from '../../_lib/bookingFees.js';
+import { acceptedTermsForBooking } from '../../_lib/cancellationPolicy.js';
 import { archivedForbidden } from '../../_lib/businessAccess.js';
 
 // What a CLIENT may see of their own booking after they change it.
@@ -283,6 +284,19 @@ export default async function handler(req, res) {
           }
         }
 
+        // The same goes for a deposit. A late cancel keeps the deposit
+        // whatever the fee is (settleClientCancellation), so with a
+        // deposit held and no fee set, moving the session out of the
+        // window and then cancelling got the deposit back. Judged by the
+        // very terms the cancel would use.
+        if (depositHeldCents(booking) > 0) {
+          const ctx = await loadFeeContext({ workspaceId: booking.workspace_id, bookingId: booking.id });
+          const terms = ctx ? effectiveTerms(ctx, await acceptedTermsForBooking({ workspaceId: booking.workspace_id, bookingId: booking.id }), null) : null;
+          if (terms && isInsideWindow(ctx, terms.windowHours)) {
+            return badRequest(res, `This session starts within the ${terms.windowHours}-hour cancellation window and can't be rescheduled online anymore - contact the business directly.`);
+          }
+        }
+
         // getUTCDay() (not getDay()) - matches the other booking paths
         // so a workspace in a non-UTC timezone doesn't see day-of-week
         // drift around midnight UTC.
@@ -373,6 +387,25 @@ export default async function handler(req, res) {
       }
       if (!booking.recurrence_rule) {
         return badRequest(res, 'This booking is not part of a recurring series');
+      }
+      if (booking.cancelled_at) return badRequest(res, 'Booking already cancelled');
+      // Only a visit the series really has, and only one that has not
+      // started yet. Any date used to be accepted: a visit that already
+      // happened could be marked cancelled after the fact, and every call
+      // (any date, or the same one again) put another "client cancelled"
+      // note in the business's inbox.
+      if (!recurringOccursOn({ ...booking, cancelled_occurrences: [] }, body.cancelOccurrence)) {
+        return badRequest(res, 'This booking has no session on that date');
+      }
+      // Already cancelled: nothing to do, and nothing new to tell the business.
+      if (!recurringOccursOn(booking, body.cancelOccurrence)) {
+        return ok(res, { booking: portalBooking(booking) });
+      }
+      {
+        const startMs = slotEpochMs(body.cancelOccurrence, Number(booking.start_min) || 0, await workspaceTimeZone(booking.workspace_id));
+        if (!Number.isFinite(startMs) || startMs <= Date.now()) {
+          return badRequest(res, 'This session date has already passed - contact the business directly.');
+        }
       }
       // Same window rule as reschedule: a single occurrence inside the
       // late-cancel window can't be dropped online for free (fees are

@@ -1,8 +1,8 @@
 // GET /api/businesses/:slug
 // Public, no auth required for the basic info - same surface anyone
 // browsing the public booking page can read. When called by a signed-in
-// client, also returns review eligibility (has the user booked from
-// or messaged this business → can they leave a review?).
+// client, also returns review eligibility (has the user had a completed
+// visit with this business → can they leave a review?).
 //
 // Powers the expanded card view in /me/discover. Returns:
 //   • business - name, tagline, category, address, branding (logo +
@@ -16,7 +16,7 @@ import { readSession } from '../../_lib/auth.js';
 import { enforce, getClientIp } from '../../_lib/rate-limit.js';
 import { guardVisit, missKey } from '../../_lib/activityWatch.js';
 import { ensureSchemaApplied } from '../../_lib/ensureSchema.js';
-import { serializeReview } from '../../_lib/reviews.js';
+import { serializeReview, COMPLETED_VISIT_SQL } from '../../_lib/reviews.js';
 import { publicLocationLabel } from '../../_lib/calendar.js';
 import { methodNotAllowed, notFound, ok, serverError } from '../../_lib/json.js';
 
@@ -95,10 +95,8 @@ export default async function handler(req, res) {
     // A user can review when:
     //   1. They have a `clients` row in this workspace (matched by linked
     //      user_id OR by email), AND
-    //   2. They have at least one booking in this workspace OR at least
-    //      one message thread tied to that client_id (a thread is
-    //      created by the first message, so its existence proves the
-    //      client has messaged the owner).
+    //   2. They have had at least one completed visit with this workspace
+    //      (COMPLETED_VISIT_SQL, the rule the review POST enforces).
     // …unless they've already reviewed this workspace, in which case
     // we surface that so the UI can hide the form.
     let eligibility = null;
@@ -129,17 +127,17 @@ export default async function handler(req, res) {
       } else if (clientIds.length === 0) {
         reason = 'not-a-client';
       } else {
-        const bookingHit = await sql`
-          SELECT 1 FROM bookings
-          WHERE workspace_id = ${workspaceId} AND client_id = ANY(${clientIds})
-          LIMIT 1
-        `;
-        const threadHit = await sql`
-          SELECT 1 FROM message_threads
-          WHERE workspace_id = ${workspaceId} AND client_id = ANY(${clientIds})
-          LIMIT 1
-        `;
-        if (bookingHit.rows.length > 0 || threadHit.rows.length > 0) {
+        // Same rule the POST enforces: a completed visit
+        // (api/_lib/reviews.js). The reason code keeps its old name so
+        // app builds already installed still show their note.
+        const visitHit = await sql.query(
+          `SELECT 1 FROM bookings b
+             LEFT JOIN calendar_settings cs ON cs.workspace_id = b.workspace_id
+            WHERE b.workspace_id = $1 AND b.client_id = ANY($2) AND ${COMPLETED_VISIT_SQL}
+            LIMIT 1`,
+          [workspaceId, clientIds],
+        );
+        if (visitHit.rows.length > 0) {
           canReview = true;
         } else {
           reason = 'no-booking-or-message';

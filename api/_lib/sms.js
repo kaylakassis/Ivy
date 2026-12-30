@@ -11,7 +11,7 @@
 // a future option - keep the API of this module shaped so callers
 // only pass workspaceId + recipient details, no token plumbing.
 import { sendSms, isTwilioConfigured } from './twilio.js';
-import { tryConsumeQuota, DEFAULT_SMS_CAP_PER_DAY } from './usageCounters.js';
+import { tryConsumeQuota, dailyCapsFor } from './usageCounters.js';
 import { sql } from './db.js';
 
 // TCPA + carrier best practice: avoid SMS outside 8am-9pm local time.
@@ -169,6 +169,35 @@ export function bookingSmsTarget({ bookingPhone, recordPhone, consentAt, stopped
   return normalizePhone(bookingPhone) === onFile ? onFile : null;
 }
 
+// ── Where a business that has not paid yet may text ──────────────────
+// Until a business has paid or put a card down (dailyCapsFor), its texts
+// go only to numbers in its own country. A free account texting numbers
+// abroad, with consent it ticked itself, is how texting gets abused
+// (and what costs the most per text). The country is the onboarding
+// "where are you based" answer; these are the dialling codes of the
+// countries that question offers (src/lib/locations.js). No answer, or a
+// country not on the list, counts as +1, the same default normalizePhone
+// uses for a number typed without a country code.
+const DIAL_CODE = {
+  'united states': '1', canada: '1', jamaica: '1', mexico: '52',
+  'united kingdom': '44', ireland: '353', australia: '61', 'new zealand': '64',
+  germany: '49', france: '33', spain: '34', italy: '39', netherlands: '31',
+  brazil: '55', 'south africa': '27', nigeria: '234', india: '91', philippines: '63',
+};
+export const OTHER_COUNTRY_REASON = 'texting numbers in other countries starts once your plan is active';
+async function homeDialCode(workspaceId) {
+  try {
+    const { rows } = await sql`
+      SELECT location_state, location_country FROM workspace_profile
+       WHERE workspace_id = ${workspaceId} LIMIT 1
+    `;
+    if (!rows[0] || rows[0].location_state) return '1';
+    return DIAL_CODE[String(rows[0].location_country || '').trim().toLowerCase()] || '1';
+  } catch {
+    return '1';
+  }
+}
+
 export async function sendClientSms({ phone, consentAt, body, workspaceId, respectQuietHours = false }) {
   if (!isTwilioConfigured()) return { ok: false, reason: 'twilio not configured' };
   if (!phone) return { ok: false, reason: 'no phone' };
@@ -191,7 +220,12 @@ export async function sendClientSms({ phone, consentAt, body, workspaceId, respe
   // failure still counts against the quota for today - acceptable
   // for cost control.)
   if (workspaceId) {
-    const q = await tryConsumeQuota(workspaceId, 'sms', DEFAULT_SMS_CAP_PER_DAY);
+    // Not paid yet: own country only, and a lower daily cap.
+    const caps = await dailyCapsFor(workspaceId);
+    if (!caps.paid && !to.startsWith(`+${await homeDialCode(workspaceId)}`)) {
+      return { ok: false, reason: OTHER_COUNTRY_REASON };
+    }
+    const q = await tryConsumeQuota(workspaceId, 'sms', caps.sms);
     if (!q.ok) {
       console.warn(`[sms] workspace ${workspaceId} hit daily cap (${q.count}/${q.cap})`);
       return { ok: false, reason: 'workspace-quota-exceeded' };

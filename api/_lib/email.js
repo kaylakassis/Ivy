@@ -15,7 +15,7 @@
 //   4. Hit /account → Admin → "Check email-domain status" to confirm
 //      Resend reports the domain as verified.
 import { userAllowsEmail, clientAllowsEmail, clientAllowsEmailByAddress, CRITICAL_EMAIL_TYPES, EMAIL_NOTIFY_TYPES } from './notificationPrefs.js';
-import { tryConsumeQuota, DEFAULT_EMAIL_CAP_PER_DAY } from './usageCounters.js';
+import { tryConsumeQuota, dailyCapsFor, INBOUND_NOTICE_EMAIL_CAP_PER_DAY } from './usageCounters.js';
 import { unsubscribeUrlFor } from './unsubscribeToken.js';
 import { sql } from './db.js';
 
@@ -534,10 +534,17 @@ function hrefAttr(u) {
 // per-workspace daily quota (§2.8). Critical types (verification,
 // password_reset, account_deletion) bypass the cap - those MUST go
 // through or the user is locked out.
-async function gateByQuota(workspaceId, type) {
+//
+// The cap depends on the business (dailyCapsFor: lower until it has paid
+// or put a card down). `inbound` is for the "a client wrote to you"
+// notice: the client causes those, so they are counted on their own and
+// never use up the allowance for the business's own emails.
+async function gateByQuota(workspaceId, type, { inbound = false } = {}) {
   if (!workspaceId) return { ok: true };
   if (type && CRITICAL_EMAIL_TYPES.has(type)) return { ok: true };
-  const q = await tryConsumeQuota(workspaceId, 'email', DEFAULT_EMAIL_CAP_PER_DAY);
+  const q = inbound
+    ? await tryConsumeQuota(workspaceId, 'email-inbound', INBOUND_NOTICE_EMAIL_CAP_PER_DAY)
+    : await tryConsumeQuota(workspaceId, 'email', (await dailyCapsFor(workspaceId)).email);
   if (!q.ok) {
     console.warn(`[email] workspace ${workspaceId} hit daily cap (${q.count}/${q.cap})`);
   }
@@ -578,12 +585,13 @@ function clientPrefsUrl() {
 }
 
 // Send a categorized email to a workspace owner (lookup by userId).
-export async function sendEmailToUser({ userId, type, to, subject, html, text, replyTo, headers, attachments, timeoutMs }) {
+// `inboundNotice: true` marks an email a client caused (see gateByQuota).
+export async function sendEmailToUser({ userId, type, to, subject, html, text, replyTo, headers, attachments, timeoutMs, inboundNotice = false }) {
   if (type && !(await userAllowsEmail(userId, type))) {
     return { ok: true, sent: false, reason: 'muted' };
   }
   const workspaceId = await workspaceForUser(userId);
-  const q = await gateByQuota(workspaceId, type);
+  const q = await gateByQuota(workspaceId, type, { inbound: inboundNotice });
   if (!q.ok) return { ok: true, sent: false, reason: 'workspace-quota-exceeded' };
   // Mint a one-click unsubscribe URL for this owner + category. Critical
   // types (verification, password reset, etc.) skip — those have no

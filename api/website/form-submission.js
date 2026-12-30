@@ -29,7 +29,7 @@ import { assertPublicHttpsUrl } from '../_lib/safeUrl.js';
 import { fireClientCreatedWorkflows } from '../_lib/workflows.js';
 import { notifyOwnerSafe } from '../_lib/push.js';
 import { loadWorkspaceAccess, archivedForbidden } from '../_lib/businessAccess.js';
-import { tryConsumeQuota, DEFAULT_EMAIL_CAP_PER_DAY } from '../_lib/usageCounters.js';
+import { tryConsumeQuota, dailyCapsFor } from '../_lib/usageCounters.js';
 import { oneEmailAddress } from '../../src/lib/oneEmail.js';
 
 // How many submissions one site takes, whoever sends them. The per-visitor
@@ -265,7 +265,7 @@ async function deliverByEmail({ to, site, formId, payload, ownerUserId = null })
   }
   // It still counts against the business's daily email allowance like
   // every other email it sends; this path used to skip the count.
-  const q = await tryConsumeQuota(site.workspace_id, 'email', DEFAULT_EMAIL_CAP_PER_DAY);
+  const q = await tryConsumeQuota(site.workspace_id, 'email', (await dailyCapsFor(site.workspace_id)).email);
   if (!q.ok) throw new Error('Daily email limit reached. The submission is saved.');
   const r = await sendEmail({ to, subject, html });
   if (r?.ok === false) throw new Error(r.reason || r.skipped || 'Email failed');

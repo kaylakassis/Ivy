@@ -6,6 +6,7 @@ import { requireUser } from '../../../../../_lib/auth.js';
 import { myClientIds } from '../../../../../_lib/clientPortal.js';
 import { requireSameOrigin } from '../../../../../_lib/security.js';
 import { readBody } from '../../../../../_lib/body.js';
+import { allowedReaction } from '../../../../../_lib/groupChat.js';
 import { badRequest, methodNotAllowed, noContent, notFound, ok, serverError } from '../../../../../_lib/json.js';
 
 export default async function handler(req, res) {
@@ -34,8 +35,10 @@ export default async function handler(req, res) {
 
     if (req.method === 'POST') {
       const body = await readBody(req);
-      const emoji = String(body.emoji || '').trim();
-      if (!emoji || emoji.length > 16) return badRequest(res, 'emoji is required');
+      // One of the listed reactions only (allowedReaction); any text of up
+      // to 16 characters used to be stored and shown to the whole group.
+      const emoji = allowedReaction(body.emoji);
+      if (!emoji) return badRequest(res, body.emoji ? 'That reaction is not available' : 'emoji is required');
       await sql`
         INSERT INTO group_message_reactions (message_id, workspace_id, reactor_client_id, emoji)
         VALUES (${row.msg_id}, ${row.workspace_id}, ${row.my_client_id}, ${emoji})
@@ -44,12 +47,15 @@ export default async function handler(req, res) {
       return ok(res, { reacted: true });
     }
     if (req.method === 'DELETE') {
+      // Anything stored can be removed, an older free-text reaction
+      // included: matched as sent and as listed.
       const emoji = String(req.query.emoji || '').trim();
       if (!emoji) return badRequest(res, 'emoji is required');
+      const forms = [...new Set([emoji, allowedReaction(emoji)].filter(Boolean))];
       await sql`
         DELETE FROM group_message_reactions
          WHERE message_id = ${row.msg_id} AND workspace_id = ${row.workspace_id}
-           AND reactor_client_id = ${row.my_client_id} AND emoji = ${emoji}
+           AND reactor_client_id = ${row.my_client_id} AND emoji = ANY(${forms})
       `;
       return noContent(res);
     }
