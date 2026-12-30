@@ -597,13 +597,24 @@ function Bubble({ msg, onReport }) {
       wordBreak: 'break-word', whiteSpace: 'pre-wrap',
     }}>
       {audioAtt && <AudioPlayer url={audioAtt.url} mine={mine} durationMs={audioAtt.durationMs}/>}
+      {/* Sent through the business's public contact form with this
+          person's email address, not from their signed-in account. */}
+      {msg.unverified && (
+        <div style={{
+          marginBottom: 6, paddingBottom: 6,
+          borderBottom: '1px solid ' + (mine ? 'rgba(255,255,255,0.25)' : 'var(--border)'),
+          fontSize: 11.5, lineHeight: 1.4, opacity: 0.85,
+        }}>
+          Sent through the public contact form with your email address. If this was not you, let them know.
+        </div>
+      )}
       {msg.text && (
         <div style={{
           marginTop: audioAtt ? 6 : 0,
           fontSize: audioAtt ? 13 : 14,
           opacity: audioAtt ? 0.92 : 1,
         }}>
-          {msg.text}
+          {msg.unverified ? (msg.rawText ?? msg.text) : msg.text}
         </div>
       )}
       {nonAudio.length > 0 && (

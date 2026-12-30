@@ -1949,6 +1949,51 @@ ALTER TABLE bookings ALTER COLUMN client_email DROP NOT NULL;
 -- untouched - this only stops the connection from surfacing in the
 -- client's portal (myClientIds filters on it). NULL = visible.
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS portal_hidden_at TIMESTAMPTZ;
+-- Who a person's profile goes to. A client record is tied to a person's
+-- account by email (api/_lib/clientPortal.js), which a business can cause
+-- on its own by typing someone's address. So being tied is not consent:
+--   user_linked_at     when the record was tied to the account it has now
+--   profile_shared_at  when that person chose to share their profile
+--                      (phone, address, birthday, emergency contact, photo)
+--                      with this business. NULL = the profile is neither
+--                      written to this record nor read from it
+--                      (api/me/profile.js).
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS user_linked_at TIMESTAMPTZ;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS profile_shared_at TIMESTAMPTZ;
+-- The person's own copy of that profile, as they last saved it (keys are
+-- the clients column names). It is what their profile form shows and what
+-- a business receives when they start sharing, so it does not depend on
+-- which businesses they share with, and no business can change it. NULL
+-- until their first save after this was added; until then the form reads
+-- from a record they share with, as it always did.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS portal_profile JSONB;
+-- Kept by the database so no code path can forget: a record tied to an
+-- account gets its link time, and one that moves to a different account
+-- (or loses it) drops the previous person's choice to share.
+CREATE OR REPLACE FUNCTION clients_link_tracking() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.user_id IS NOT NULL AND NEW.user_linked_at IS NULL THEN
+      NEW.user_linked_at := NOW();
+    END IF;
+  ELSIF NEW.user_id IS DISTINCT FROM OLD.user_id THEN
+    NEW.user_linked_at := CASE WHEN NEW.user_id IS NULL THEN NULL ELSE NOW() END;
+    IF NEW.profile_shared_at IS NOT DISTINCT FROM OLD.profile_shared_at THEN
+      NEW.profile_shared_at := NULL;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS clients_link_tracking_trg ON clients;
+CREATE TRIGGER clients_link_tracking_trg
+  BEFORE INSERT OR UPDATE ON clients
+  FOR EACH ROW EXECUTE FUNCTION clients_link_tracking();
+-- Records tied to an account before these columns existed keep working as
+-- they did: marked shared, once. Every record tied afterwards has a link
+-- time (the trigger above), so re-running this never touches a new one.
+UPDATE clients SET profile_shared_at = NOW(), user_linked_at = NOW()
+ WHERE user_id IS NOT NULL AND user_linked_at IS NULL;
 
 -- Memberships: self-serve recurring subscriptions. Owners define
 -- one or more "membership" tiers (name, price, perks). Each tier
@@ -4710,6 +4755,15 @@ DROP TRIGGER IF EXISTS autopay_consent_immutable_trg ON autopay_agreements;
 CREATE TRIGGER autopay_consent_immutable_trg
   BEFORE UPDATE ON autopay_agreements
   FOR EACH ROW EXECUTE FUNCTION autopay_consent_immutable();
+-- One automatic charge per approved billing period. The first attempt on
+-- an invoice takes the approval's slot for that period (api/_lib/autopay.js
+-- claimPeriod); a second invoice of the same series inside the period is
+-- sent to pay by link instead. Without this an owner could move the
+-- schedule into the past and have every missed invoice charged in one
+-- night. These two are bookkeeping, not consent, so the trigger above
+-- does not guard them.
+ALTER TABLE autopay_agreements ADD COLUMN IF NOT EXISTS period_claimed_at TIMESTAMPTZ;
+ALTER TABLE autopay_agreements ADD COLUMN IF NOT EXISTS period_invoice_id UUID;
 -- Per-invoice autopay state. autopay_status: 'charging' (claimed, Stripe
 -- call in flight), 'succeeded', 'processing', 'retry_scheduled', 'failed',
 -- 'skipped' (series has autopay but this invoice could not use it; the
@@ -5135,6 +5189,7 @@ BEGIN
     move_announced_at = GREATEST(k.move_announced_at, r.move_announced_at),
     user_id = COALESCE(k.user_id, r.user_id),
     portal_hidden_at = CASE WHEN k.user_id IS NULL AND r.user_id IS NOT NULL THEN r.portal_hidden_at ELSE k.portal_hidden_at END,
+    profile_shared_at = CASE WHEN k.user_id IS NULL AND r.user_id IS NOT NULL THEN r.profile_shared_at ELSE k.profile_shared_at END,
     address = CASE WHEN addr_from_r THEN r.address ELSE k.address END,
     address_street = CASE WHEN addr_from_r THEN r.address_street ELSE k.address_street END,
     address_city = CASE WHEN addr_from_r THEN r.address_city ELSE k.address_city END,

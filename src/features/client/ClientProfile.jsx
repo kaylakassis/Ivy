@@ -9,7 +9,9 @@
 //                       delete my account (client-only accounts)
 //
 // Phone / address / photo live on each business's client record and are
-// saved to all of them at once (api/me/profile.js). Email is the sign-in
+// saved to the ones this person shares with (api/me/profile.js). A
+// business that added them by email is listed as not shared until they
+// choose to share. Email is the sign-in
 // and the key that links businesses to this person; there is no verified
 // email-change flow yet, so it stays read-only with a support contact.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -27,6 +29,41 @@ import { SectionTitle, Sheet, ErrorNote, actionBtn } from './portalUi.jsx';
 import { confirmAction } from '../../lib/confirm.js';
 
 const SUPPORT_EMAIL = 'support@joinivy.ai';
+
+// Who gets the details above. A business can add anyone as a client by
+// email, so being on this list is not the same as having agreed to share:
+// each business is off until the person turns it on.
+function SharingList({ sharing, busyId, onChange }) {
+  if (!sharing.length) {
+    return (
+      <div style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.5 }}>
+        Your phone, address, birthday, emergency contact and photo are shared only with the businesses you choose.
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
+      <div style={{ fontWeight: 600, fontSize: 14 }}>Who gets these details</div>
+      <div style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.5 }}>
+        Your phone, address, birthday, emergency contact and photo go only to the businesses you share with.
+      </div>
+      {sharing.map((b) => (
+        <div key={b.clientId} style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ flex: '1 1 180px', minWidth: 0 }}>
+            <div style={{ fontSize: 14, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.businessName}</div>
+            <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>
+              {b.shared ? 'Shared' : 'Not shared. They added you as a client and do not get these details unless you share them.'}
+            </div>
+          </div>
+          <button type="button" className="btn btn-outline" style={actionBtn} disabled={busyId === b.clientId}
+            onClick={() => onChange(b.clientId, !b.shared)}>
+            {busyId === b.clientId ? 'Saving…' : b.shared ? 'Stop sharing' : 'Share'}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 function bdayParts(v) {
@@ -67,6 +104,21 @@ export default function ClientProfile() {
     })
     .catch((e) => setLoadErr(e.message || 'Could not load your profile')), []);
   useEffect(() => { load(); }, [load]);
+
+  // Share / stop sharing with one business. Leaves what is typed in the
+  // form alone: only the list changes.
+  const [shareBusy, setShareBusy] = useState(null);
+  const setSharing = async (clientId, share) => {
+    setShareBusy(clientId); setErr(null);
+    try {
+      const r = await api.patch('/me/profile', share ? { shareWith: [clientId] } : { stopSharingWith: [clientId] });
+      setProfile((cur) => ({ ...cur, sharing: r.profile.sharing }));
+    } catch (e2) {
+      setErr(e2.message || 'Could not change who your details are shared with');
+    } finally {
+      setShareBusy(null);
+    }
+  };
 
   const bdayValue = bdayToApi(bday);
   const bdayChanged = bdayValue !== (profile?.birthday || null);
@@ -176,9 +228,7 @@ export default function ClientProfile() {
               </span>
             )}
           </div>
-          <div style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.5 }}>
-            Your phone, address, birthday, emergency contact and photo are shared with every business you are a client of.
-          </div>
+          <SharingList sharing={profile.sharing || []} busyId={shareBusy} onChange={setSharing}/>
         </form>
       </section>
 

@@ -62,7 +62,8 @@ export async function buildClientPortalExport(user, { memberships } = {}) {
               address_street, address_city, address_region, address_postal_code, address_country,
               emergency_name, emergency_phone, emergency_relationship, preferred_contact, occupation
          FROM clients
-        WHERE id = ANY($1) ORDER BY updated_at DESC NULLS LAST LIMIT 1`, [myIds])),
+        WHERE id = ANY($1)
+        ORDER BY (profile_shared_at IS NULL), updated_at DESC NULLS LAST LIMIT 1`, [myIds])),
     safe(sql.query(
       `SELECT b.id, b.client_id, b.date, b.start_min, b.end_min, b.notes, b.cancelled_at,
               b.recurrence_rule, b.location_address, b.video_room_url, b.tip_amount,
@@ -119,7 +120,17 @@ export async function buildClientPortalExport(user, { memberships } = {}) {
          OR client_id IN (SELECT removed_client_id FROM client_merges WHERE current_client_id = ANY($1))
       ORDER BY accepted_at DESC LIMIT 1000`, [myIds]));
 
-  const p = profile.rows[0] || null;
+  // "Your profile" is the person's own saved copy (users.portal_profile,
+  // api/me/profile.js) where they have one, laid over a record they share
+  // with: never what a business they do not share with typed about them.
+  let p = profile.rows[0] || null;
+  const own = (await safe(sql`SELECT portal_profile FROM users WHERE id = ${user.id}`)).rows[0]?.portal_profile;
+  if (own && typeof own === 'object') {
+    p = { ...(p || { name: user.name || null, email: user.email || null }), ...own };
+    if (own.address) {
+      for (const k of ['address_street', 'address_city', 'address_region', 'address_postal_code', 'address_country']) p[k] = null;
+    }
+  }
   return {
     businesses,
     // Their own record only (myIds), the client-facing details; never the

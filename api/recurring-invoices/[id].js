@@ -12,7 +12,7 @@ import { ensureActiveWorkspace } from '../_lib/workspaceGate.js';
 import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { serializeRecurring, cleanRecurringInput } from '../_lib/recurring.js';
-import { withAutopay, stopForSeries } from '../_lib/autopay.js';
+import { withAutopay, stopForSeries, stopForScheduleChange } from '../_lib/autopay.js';
 import { badRequest, methodNotAllowed, noContent, notFound, ok, serverError } from '../_lib/json.js';
 
 async function fetchOwned(id, workspaceId) {
@@ -97,6 +97,13 @@ export default async function handler(req, res) {
       }
       if (sanitized.status === 'ended' && s.status !== 'ended') {
         await stopForSeries({ workspaceId, seriesId: s.id, reason: 'series_stopped' });
+      }
+      // ... and to this frequency. The client approved "every month"; a
+      // series that now bills weekly needs their approval again. (Moving
+      // only the date keeps the approval: api/_lib/autopay.js allows one
+      // automatic charge per approved period whatever the dates say.)
+      if ('cadence' in sanitized && sanitized.cadence !== s.cadence) {
+        await stopForScheduleChange({ workspaceId, seriesId: s.id });
       }
       return ok(res, { schedule: await one(rows[0]) });
     }

@@ -47,7 +47,7 @@ import { fetchBranding } from './branding.js';
 import { appUrl, generateRawToken } from './tokens.js';
 import {
   AUTOPAY_RETRY_DAYS, AUTOPAY_MAX_ATTEMPTS, CADENCE_WORDS,
-  buildConsentText, cardLong, cardShort, fmtAmount, fmtDay, failureWords, skipWords,
+  buildConsentText, cardLong, cardShort, fmtAmount, fmtDay, failureWords, skipWords, minDaysBetweenCharges,
 } from '../../src/lib/autopayRules.js';
 
 export { AUTOPAY_RETRY_DAYS, AUTOPAY_MAX_ATTEMPTS };
@@ -349,13 +349,38 @@ export async function stopForSeries({ workspaceId, seriesId, reason }) {
   return ended.length;
 }
 
+// The owner changed how often the series bills. The client agreed to a
+// card, an amount and a frequency ("every month"); a different frequency
+// is a different agreement, so the approval ends and they are asked again.
+// Requests the client has not answered yet stay: their terms are written
+// from the series as it is when the client reads them.
+export async function stopForScheduleChange({ workspaceId, seriesId }) {
+  const ended = await endAgreements({ workspaceId, seriesId, by: 'system', reason: 'schedule_changed', statuses: ['active'] });
+  for (const a of ended.filter((x) => x.authorized_at && x.client_id)) {
+    await tellClientAutopayEnded(a, 'schedule');
+    const cl = (await sql`SELECT name FROM clients WHERE id = ${a.client_id} AND workspace_id = ${workspaceId}`).rows[0];
+    notifyOwnerSafe({
+      workspaceId, type: 'payments',
+      payload: {
+        title: 'Autopay turned off',
+        body: `You changed how often ${a.series_name || 'this series'} bills, so the approval from ${cl?.name || 'your client'} no longer covers it. Ask them to approve the new schedule to turn autopay back on.`,
+        url: '/finance?section=recurring',
+        tag: `autopay-ended-${a.id}`,
+      },
+    });
+  }
+  return ended.length;
+}
+
 async function tellClientAutopayEnded(a, why) {
   try {
     const cl = (await sql`SELECT id, name, email FROM clients WHERE id = ${a.client_id} AND workspace_id = ${a.workspace_id}`).rows[0];
     if (!cl?.email) return;
     const branding = await fetchBranding(a.workspace_id);
     const biz = branding.businessName || 'Your provider';
-    const line = why === 'series'
+    const line = why === 'schedule'
+      ? `${escapeHtml(biz)} changed how often <b>${escapeHtml(a.series_name || 'your invoices')}</b> is billed, so the automatic payments you approved are off. Your ${escapeHtml(cardLong(a.card_brand, a.card_last4))} will not be charged automatically. Any new invoice will be emailed to you to pay, and ${escapeHtml(biz)} can ask you to approve the new schedule.`
+      : why === 'series'
       ? `The recurring invoices for <b>${escapeHtml(a.series_name || 'your series')}</b> have stopped, so automatic payments with your ${escapeHtml(cardLong(a.card_brand, a.card_last4))} are off too.`
       : `${escapeHtml(biz)} turned off automatic payments for <b>${escapeHtml(a.series_name || 'your invoices')}</b>. Your ${escapeHtml(cardLong(a.card_brand, a.card_last4))} will not be charged automatically. Any new invoice will be emailed to you to pay.`;
     await sendEmailToClient({
@@ -791,6 +816,16 @@ export async function chargeInvoiceAutopay({ workspaceId, invoiceId, retry = fal
     }
     return { outcome: 'skipped', reason };
   };
+  // The approval names a frequency ("every month"). A series that now
+  // bills on another one is not what the client agreed to, however the
+  // change was made.
+  const series = (await sql`SELECT cadence FROM recurring_invoices WHERE id = ${inv.recurring_invoice_id} AND workspace_id = ${workspaceId}`).rows[0];
+  if (series && ag.cadence && series.cadence !== ag.cadence) return skip('schedule_changed');
+  // One automatic charge per approved period. Another invoice of this
+  // series already used the approval inside the period (the schedule was
+  // moved into the past, or several cycles were caught up at once): this
+  // one goes out to be paid by link. The claim further down settles a race.
+  if (periodTakenByAnother(ag, inv.id)) return skip('too_soon');
   const client = (await sql`SELECT id, payment_method_id, stripe_customer_id FROM clients WHERE id = ${inv.client_id} AND workspace_id = ${workspaceId}`).rows[0];
   if (!client) return skip('client_missing');
   if (!client.payment_method_id) return skip('card_removed');
@@ -855,9 +890,39 @@ export async function chargeInvoiceAutopay({ workspaceId, invoiceId, retry = fal
     `;
     return { outcome: 'skipped', reason };
   }
+  // Take the approval's slot for this billing period. One UPDATE on the
+  // approval's own row, so of two invoices charged at the same moment
+  // exactly one gets it. A retry of the invoice that holds the slot keeps
+  // it, and keeps the time of its first attempt.
+  const slot = await sql`
+    UPDATE autopay_agreements SET
+      period_claimed_at = CASE WHEN period_invoice_id = ${inv.id} THEN period_claimed_at ELSE NOW() END,
+      period_invoice_id = ${inv.id},
+      updated_at = NOW()
+    WHERE id = ${ag.id} AND workspace_id = ${workspaceId}
+      AND (period_invoice_id IS NULL OR period_invoice_id = ${inv.id} OR period_claimed_at IS NULL
+           OR period_claimed_at <= NOW() - (${String(minDaysBetweenCharges(ag.cadence))} || ' days')::interval)
+    RETURNING id
+  `;
+  if (slot.rows.length === 0) {
+    await sql`
+      UPDATE invoices SET autopay_status = 'skipped', autopay_skip_reason = 'too_soon',
+             autopay_attempts = GREATEST(autopay_attempts - 1, 0), updated_at = NOW()
+       WHERE id = ${inv.id} AND workspace_id = ${workspaceId} AND autopay_status = 'charging'
+    `;
+    return { outcome: 'skipped', reason: 'too_soon' };
+  }
   await sql`UPDATE invoices SET autopay_amount_cents = ${amountCents} WHERE id = ${inv.id} AND workspace_id = ${workspaceId} AND autopay_status = 'charging'`;
   const attempt = claimed.autopay_attempts;
   return runCharge({ inv: claimed, ag, creds, amountCents, attempt });
+}
+
+// True when a different invoice already used this approval inside the
+// current billing period.
+function periodTakenByAnother(ag, invoiceId) {
+  if (!ag.period_invoice_id || ag.period_invoice_id === invoiceId || !ag.period_claimed_at) return false;
+  const sinceMs = Date.now() - new Date(ag.period_claimed_at).getTime();
+  return sinceMs < minDaysBetweenCharges(ag.cadence) * 86400000;
 }
 
 function idemKey(invoiceId, attempt) {

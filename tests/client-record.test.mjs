@@ -381,6 +381,9 @@ async function run() {
   const P = await mkUser('portal');
   const portalRow = (await sql`INSERT INTO clients (workspace_id, name, email, stage, user_id, notes, custom_fields)
     VALUES (${A.workspaceId}, 'Portal Person', ${P.email}, 'active', ${P.id}, 'owner-only note', ${JSON.stringify({ [goals.id]: 'owner-only goal' })}::jsonb) RETURNING id`).rows[0].id;
+  // The profile goes to the businesses the person shares it with
+  // (tests/portal-profile-sharing.test.mjs); this person shares with theirs.
+  await call(profileHandler, { method: 'PATCH', userId: P.id, body: { shareWith: [portalRow] } });
   r = await call(profileHandler, { method: 'PATCH', userId: P.id, body: { birthday: '--05-06', emergencyContact: { name: 'Pat', phone: '555-0100', relationship: 'Friend' } } });
   assert(r.statusCode === 200 && r.body.profile.birthday === '--05-06' && r.body.profile.emergencyContact?.name === 'Pat', 'the client sets their own birthday and emergency contact');
   assert(!('notes' in r.body.profile) && !('customFields' in r.body.profile), 'their profile never shows the owner notes or custom fields');
