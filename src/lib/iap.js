@@ -13,13 +13,15 @@
 // links a second copy of the framework into the same binary.
 //
 // Conventions that must hold, or purchases go to the wrong place:
-//   • OUR workspace id is the RevenueCat appUserID. The webhook reads
-//     event.app_user_id and updates `workspaces WHERE id = that`, so if
-//     the SDK is still anonymous at purchase time the payment lands on
-//     an id we can't match and the customer pays for nothing. Call
+//   • The RevenueCat appUserID is the business's secret purchase id,
+//     which the server hands to the signed-in owner (identifyIapUser).
+//     The webhook reads event.app_user_id and finds the business by it,
+//     so if the SDK is still anonymous at purchase time the payment lands
+//     on an id we can't match and the customer pays for nothing. Call
 //     identifyIapUser() as soon as the workspace is known, and
 //     logOutIap() on sign-out so the next person on this device does
-//     not inherit the previous customer.
+//     not inherit the previous customer. (Builds up to 1.0.7 used the
+//     workspace id itself; the server still accepts their renewals.)
 //   • Entitlement: PRO_ENTITLEMENT below must match the entitlement
 //     identifier configured in the RevenueCat dashboard.
 //   • Products are matched by RevenueCat *package type* (ANNUAL vs the
@@ -132,32 +134,29 @@ export async function initIAP() {
 }
 
 // Tie the RevenueCat customer to OUR workspace. Safe to call repeatedly;
-// both calls are skipped when the id is already current.
+// both calls are skipped when this business is already current.
 //
 // Two halves, and a purchase needs both before it starts:
-//   1. SDK logIn so the webhook event carries our workspace id as
-//      app_user_id.
-//   2. POST /api/billing/iap-identify so the SERVER knows this owner
-//      identified this workspace. The webhook ignores events for a
-//      workspace that was never identified (anyone could otherwise feed
-//      the SDK a guessed id), so skipping this half would mean paying for
-//      nothing. The id is only cached once both have succeeded, so a
-//      failed server call is retried on the next attempt.
+//   1. POST /api/billing/iap-identify so the SERVER, which knows who is
+//      signed in, hands over the business's secret purchase id.
+//   2. SDK logIn with that id, so the webhook event carries it as
+//      app_user_id. Only this owner's signed-in app ever has the id, which
+//      is what lets the server trust the purchase.
 export async function identifyIapUser(workspaceId) {
   const id = workspaceId ? String(workspaceId) : '';
   lastIdentifyRefusal = null;
   if (!iapAvailable() || !id) return false;
   if (!(await initIAP())) return false;
   if (currentAppUserId === id) return true;
+  // The server first. Signed in as the owner, the app is given the
+  // business's secret purchase id, which is what the purchase is filed
+  // under (never the business's own id, which is not a secret: a purchase
+  // filed under that proves nothing about who bought). A refusal leaves
+  // the SDK with no identity to buy under.
+  let appUserId = '';
   try {
-    const { Purchases: P } = await purchases();
-    await P.logIn({ appUserID: id });
-  } catch (err) {
-    console.error('[iap] logIn failed:', err?.message || err);
-    return false;
-  }
-  try {
-    await api.post('/billing/iap-identify');
+    const out = await api.post('/billing/iap-identify', { v: 2 });
+    appUserId = out?.appUserId ? String(out.appUserId) : '';
   } catch (err) {
     // 409 = the server refuses on purpose (already billed on the web). Keep
     // its message so the purchase screens can say why nothing was sold.
@@ -165,6 +164,16 @@ export async function identifyIapUser(workspaceId) {
     console.error('[iap] server identify failed:', err?.message || err);
     return false;
   }
+  if (!appUserId) return false;
+  try {
+    const { Purchases: P } = await purchases();
+    await P.logIn({ appUserID: appUserId });
+  } catch (err) {
+    console.error('[iap] logIn failed:', err?.message || err);
+    return false;
+  }
+  // Cached by business, and only once both halves have succeeded, so a
+  // failed attempt is retried on the next one.
   currentAppUserId = id;
   return true;
 }

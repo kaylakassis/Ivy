@@ -248,6 +248,11 @@ export async function checkBillingIntegrity() {
      LIMIT 20`;
   if (c.rows.length > 0) {
     const lines = c.rows.slice(0, 5).map((r) => {
+      // An Apple purchase filed under the business's plain id that was not
+      // applied (api/_lib/iapIdentity.js): nothing was stopped or changed.
+      if (r.kind === 'apple_unproven') {
+        return `Business ${r.workspace_id}: an Apple purchase (${r.extra_ref}) was filed under this business from an app that cannot prove who bought it, and was not applied. ${r.detail || ''}`.trim();
+      }
       const what = r.kind === 'apple_and_stripe' ? 'web plan next to an Apple plan' : 'second web plan';
       return `Business ${r.workspace_id}: ${what}, extra subscription ${r.extra_ref} (kept ${r.kept_ref || 'unknown'}), ${r.action.replace(/_/g, ' ')}. ${r.detail || ''}`.trim();
     });

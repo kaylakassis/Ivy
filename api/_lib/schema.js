@@ -213,6 +213,15 @@ ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS subscription_source TEXT NOT NUL
 ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS revenuecat_user_id  TEXT;
 ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS apple_product_id    TEXT;
 ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS apple_original_transaction_id TEXT;
+-- iap_customer_key: the business's secret purchase id, handed only to its
+-- owner's signed-in app (1.0.8 and later). An event filed under it is
+-- proven to come from the owner (api/_lib/iapIdentity.js).
+-- apple_txn_proof: how the stored Apple purchase was tied to the business:
+-- 'key' (under the secret id), 'legacy' (under the plain business id, so
+-- unproven), NULL (stored before proofs were recorded; treated as proven).
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS iap_customer_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_workspaces_iap_customer_key ON workspaces(iap_customer_key) WHERE iap_customer_key IS NOT NULL;
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS apple_txn_proof TEXT;
 
 -- Dunning state. subscription_past_due_since is stamped on the first
 -- invoice.payment_failed webhook; cleared on payment_succeeded. The

@@ -61,7 +61,7 @@ export const RETAINED_TABLES = new Set([
 
 // Workspace columns that survive the reset: identity, billing state and
 // the retention stamps themselves. Everything else goes back to default.
-const KEEP_COLUMN = /^(id|owner_id|created_at|updated_at|subscription_.*|trial_.*|converted_at|stripe_.*|apple_.*|revenuecat_user_id|paywall_first_seen_at|winback_.*|comp_.*|cancel_at_period_end|plan_ending_reminder_sent_at|data_deletion_.*|data_purged_at|waitlist_discount_at)$/;
+const KEEP_COLUMN = /^(id|owner_id|created_at|updated_at|subscription_.*|trial_.*|converted_at|stripe_.*|apple_.*|revenuecat_user_id|iap_customer_key|paywall_first_seen_at|winback_.*|comp_.*|cancel_at_period_end|plan_ending_reminder_sent_at|data_deletion_.*|data_purged_at|waitlist_discount_at)$/;
 
 // 1. A paid workspace that is now inactive and not yet scheduled.
 export async function scheduleDeletions() {
