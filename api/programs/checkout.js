@@ -18,7 +18,7 @@
 //   addOn       one-time programs with an optional add-on package: a second
 //               line item; an "included" package rides in metadata only
 import { sql } from '../_lib/db.js';
-import { findClientByEmail } from '../_lib/clientResolve.js';
+import { checkoutClient, tooManyCheckouts } from '../_lib/checkoutClients.js';
 import { readBody } from '../_lib/body.js';
 import { enforce, getClientIp } from '../_lib/rate-limit.js';
 import { validEmail } from '../_lib/auth.js';
@@ -33,7 +33,7 @@ import { badRequest, methodNotAllowed, notFound, ok, serverError } from '../_lib
 import { loadWorkspaceAccess, archivedForbidden } from '../_lib/businessAccess.js';
 import { answeredLimitRefusal } from '../_lib/newBusinessLimits.js';
 import { openCohorts, redemptionCount } from '../_lib/programCommerce.js';
-import { holdPlace, dropHolds, cohortMembers, CHECKOUT_MINUTES } from '../_lib/programHolds.js';
+import { holdPlace, dropHolds, cohortMembers, CHECKOUT_MINUTES, holderKeyFor, TOO_MANY_HOLDS } from '../_lib/programHolds.js';
 
 const SPOTS_HELD = 'The last spots are being held for people who are checking out right now. Please try again in a few minutes.';
 
@@ -81,24 +81,24 @@ export default async function handler(req, res) {
     const bundle = await bundleFor(p);
     const addOn = bundle?.mode === 'addon' && body.addOn === true ? bundle : null;
 
-    let clientId = null; let stripeCustomerId = null;
-    // The same record the membership and package checkouts would pick.
-    const existing = await findClientByEmail(workspaceId, buyerEmail);
-    if (existing) { clientId = existing.id; stripeCustomerId = existing.stripe_customer_id; }
-    else {
-      clientId = (await sql`INSERT INTO clients (workspace_id, name, email, stage, source) VALUES (${workspaceId}, ${buyerName}, ${buyerEmail}, 'lead', 'program') RETURNING id`).rows[0].id;
-    }
+    // The same record the membership and package checkouts would pick. A
+    // record made here is marked unpaid and bounded (api/_lib/checkoutClients.js).
+    const cc = await checkoutClient({ req, workspaceId, name: buyerName, email: buyerEmail, source: 'program' });
+    if (cc.limited) return tooManyCheckouts(res, cc.retryAfterSeconds);
+    const clientId = cc.clientId; const existing = cc.existing;
+    let stripeCustomerId = existing?.stripe_customer_id || null;
 
     // A limit is only real if it still holds when the money arrives. The
     // checks above looked at who has PAID; everyone else with this
     // checkout open right now would get through them too. So take one
     // place for this buyer here, before anything is created on the
     // payment account: a held place counts as taken for the next person.
-    const place = { workspaceId, programId: p.id, clientId };
+    // One address holds places for a couple of buyers at most (programHolds.js).
+    const place = { workspaceId, programId: p.id, clientId, holderKey: holderKeyFor(ip) };
     if (cohort && cohort.capacity != null) {
       const pickedOne = !!(body.cohortId && isUuid(String(body.cohortId)));
       let h = await holdPlace({ ...place, kind: 'cohort', limitId: cohort.id, limit: cohort.capacity, taken: () => cohortMembers(cohort.id) });
-      if (!h.ok && !pickedOne) {
+      if (!h.ok && !h.tooMany && !pickedOne) {
         // No start date was picked: the next one that has room.
         for (const next of (await openCohorts(p)).filter((c) => c.id !== cohort.id)) {
           h = next.capacity == null ? { ok: true, id: null }
@@ -106,11 +106,13 @@ export default async function handler(req, res) {
           if (h.ok) { cohort = next; break; }
         }
       }
+      if (h.tooMany) return badRequest(res, TOO_MANY_HOLDS);
       if (!h.ok) return badRequest(res, h.full && pickedOne ? 'That start date is no longer open. Please pick another.' : SPOTS_HELD);
       if (h.id) held.push(h.id);
     }
     if (coupon && coupon.max_redemptions != null) {
       const h = await holdPlace({ ...place, kind: 'coupon', limitId: coupon.id, limit: coupon.max_redemptions, taken: () => redemptionCount(coupon.id) });
+      if (h.tooMany) { await dropHolds(held); return badRequest(res, TOO_MANY_HOLDS); }
       // The same answer as every other code that cannot be used.
       if (!h.ok) { await dropHolds(held); return badRequest(res, INVALID_CODE); }
       held.push(h.id);

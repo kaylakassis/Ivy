@@ -8,7 +8,7 @@
 //
 // Public + rate-limited per IP because checkout creates DB rows.
 import { sql } from '../../_lib/db.js';
-import { findClientByEmail } from '../../_lib/clientResolve.js';
+import { checkoutClient } from '../../_lib/checkoutClients.js';
 import { readBody } from '../../_lib/body.js';
 import { enforce, getClientIp } from '../../_lib/rate-limit.js';
 import { loadStripeCreds } from '../../_lib/stripeCreds.js';
@@ -77,16 +77,27 @@ export default async function handler(req, res) {
     );
     const byId = new Map(r.rows.map((p) => [p.id, p]));
 
-    const items = [];
-    let subtotal = 0;
+    // One line per product, whatever the cart sent: the same product on
+    // several lines is added up first. Stock used to be compared with each
+    // line on its own, so ten lines of one unit each bought ten of a
+    // product that had one left.
+    const wanted = new Map();
     for (const it of itemsIn) {
       const p = byId.get(String(it.productId));
       if (!p || !p.active) {
         return badRequest(res, `An item in your cart is no longer available.`);
       }
       const qty = Math.max(1, Math.min(100, Number.parseInt(it.qty, 10) || 1));
+      wanted.set(p.id, Math.min(100, (wanted.get(p.id) || 0) + qty));
+    }
+    const items = [];
+    let subtotal = 0;
+    for (const [productId, qty] of wanted) {
+      const p = byId.get(productId);
       if (p.track_stock && Number(p.stock_qty) < qty) {
-        return badRequest(res, `Sorry, "${p.name}" only has ${p.stock_qty} left.`);
+        return badRequest(res, Number(p.stock_qty) > 0
+          ? `Sorry, "${p.name}" only has ${p.stock_qty} left.`
+          : `Sorry, "${p.name}" is sold out.`);
       }
       const rate = Number(p.price || 0);
       items.push({ productId: p.id, name: p.name, qty, rate });
@@ -98,20 +109,14 @@ export default async function handler(req, res) {
 
     // Find-or-create a clients row by email - same pattern the
     // membership checkout uses so the order links to a client profile.
+    // A record made here is marked unpaid and bounded
+    // (api/_lib/checkoutClients.js). An order does not need one, so an
+    // address that has started too many new records still checks out;
+    // its order is simply not linked to a client profile.
     let clientId = null;
     try {
-      // Capitals do not matter (findClientByEmail).
-      const existing = await findClientByEmail(workspaceId, customerEmail);
-      if (existing) {
-        clientId = existing.id;
-      } else {
-        const ins = await sql`
-          INSERT INTO clients (workspace_id, name, email, stage, source)
-          VALUES (${workspaceId}, ${customerName}, ${customerEmail}, 'active', 'shop')
-          RETURNING id
-        `;
-        clientId = ins.rows[0].id;
-      }
+      const cc = await checkoutClient({ req, workspaceId, name: customerName, email: customerEmail, source: 'shop', stage: 'active' });
+      clientId = cc.clientId || null;
     } catch (e) {
       console.error('[shop/checkout] client upsert failed:', e.message);
     }

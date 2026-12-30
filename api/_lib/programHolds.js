@@ -19,9 +19,36 @@
 // if the count is over the limit. Two requests racing for the last place
 // can therefore both back out, never both go through; each tries again a
 // moment later, a random beat apart, so in practice one of them gets it.
+import { createHash } from 'node:crypto';
 import { sql } from './db.js';
+import { networkOfIp } from './rate-limit.js';
 
 export const CHECKOUT_MINUTES = 31;
+// A hold costs nothing: a name and an email, no payment. So one network
+// address may hold places in one program for this many different buyers
+// at a time (a couple signing up together is two). Without it a single
+// visitor typing a new email each time could hold every seat of a cohort,
+// or every use of a code, for as long as they kept it up, and nobody
+// could buy.
+export const HOLDS_PER_ADDRESS = 2;
+export const TOO_MANY_HOLDS = 'You already have checkouts open for this program. Finish one of them, or try again in about 40 minutes.';
+
+// What a hold remembers about who took it: a short hash of the network
+// (one IPv4 address, or the /64 an IPv6 customer is handed), never the
+// address itself. null when the address is not known.
+export function holderKeyFor(ip) {
+  const net = networkOfIp(ip);
+  if (!net || net === 'unknown') return null;
+  return createHash('sha256').update(`program-hold:${net}`).digest('hex').slice(0, 32);
+}
+
+// Different buyers this address is holding places for in this program,
+// not counting `clientId`.
+async function heldBySameAddress(programId, holderKey, clientId) {
+  return (await sql`
+    SELECT COUNT(DISTINCT client_id)::int AS n FROM program_checkout_holds
+     WHERE program_id = ${programId} AND holder_key = ${holderKey} AND client_id <> ${clientId} AND expires_at > NOW()`).rows[0]?.n || 0;
+}
 // How long a hold outlives its checkout, for a payment made in the last
 // minute to be reported.
 const HOLD_GRACE_MINUTES = 9;
@@ -57,15 +84,20 @@ async function heldByOthers(kind, limitId, clientId) {
 //                           is not opened after all
 //   { ok: false, full }     full: true = really used up; false = the rest
 //                           are held by people who are checking out now
-export async function holdPlace({ kind, limitId, limit, taken, workspaceId, programId, clientId }) {
+//   { ok: false, tooMany: true }   this address already holds places for
+//                           HOLDS_PER_ADDRESS other buyers (holderKey)
+export async function holdPlace({ kind, limitId, limit, taken, workspaceId, programId, clientId, holderKey = null }) {
   const max = Number(limit);
   let full = false;
+  if (holderKey && await heldBySameAddress(programId, holderKey, clientId) >= HOLDS_PER_ADDRESS) {
+    return { ok: false, full: false, tooMany: true };
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await sleep(60 + Math.random() * 340);
     await sql`DELETE FROM program_checkout_holds WHERE kind = ${kind} AND limit_id = ${limitId} AND expires_at <= NOW()`;
     const mine = (await sql`
-      INSERT INTO program_checkout_holds (workspace_id, program_id, client_id, kind, limit_id, expires_at)
-      VALUES (${workspaceId}, ${programId}, ${clientId}, ${kind}, ${limitId},
+      INSERT INTO program_checkout_holds (workspace_id, program_id, client_id, kind, limit_id, holder_key, expires_at)
+      VALUES (${workspaceId}, ${programId}, ${clientId}, ${kind}, ${limitId}, ${holderKey},
               NOW() + (${String(CHECKOUT_MINUTES + HOLD_GRACE_MINUTES)} || ' minutes')::interval)
       RETURNING id`).rows[0];
     let used; let others;

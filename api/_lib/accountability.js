@@ -389,6 +389,8 @@ async function leadsWaiting(ws) {
     `SELECT c.id, c.name, COUNT(*) OVER ()::int AS total
        FROM clients c
       WHERE c.workspace_id = $1 AND c.stage = 'lead' AND ${NOT_DEMO}
+        -- Not a checkout nobody has paid for yet (api/_lib/checkoutClients.js).
+        AND c.checkout_pending_at IS NULL
         AND c.created_at < NOW() - ($2 || ' hours')::interval
         AND c.created_at > NOW() - INTERVAL '30 days'
         AND NOT EXISTS (

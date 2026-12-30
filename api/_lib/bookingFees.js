@@ -32,7 +32,7 @@
 import { sql } from './db.js';
 import { slotEpochMs } from './calendar.js';
 import { loadStripeCreds } from './stripeCreds.js';
-import { chargeOffSession, createSetupCheckoutSession } from './stripe.js';
+import { chargeOffSession, createSetupCheckoutSession, stripeFetch, fetchPaymentIntent } from './stripe.js';
 import { refundThroughProvider } from './refunds.js';
 import { createDraftInvoice, fetchFinanceSettings } from './finance.js';
 import { ensureStripeCustomer } from './savedCards.js';
@@ -176,6 +176,47 @@ function apptLabel(ctx) {
   return `${ctx.service_name || 'Session'} on ${isoDate(ctx.date)} at ${fmtTime(ctx.start_min)}`;
 }
 
+// ── Whose card is it? ──────────────────────────────────────────────────
+//
+// The public booking page matches a booking to a client record by the
+// email that was TYPED. Anyone who knows a client's email can book in
+// their name, so a booking made there by someone who was not signed in as
+// that client (bookings.booker_verified = FALSE) says nothing about the
+// card that client already has on file: a late-cancel or no-show fee, or a
+// deposit taken at approval, must not land on it.
+//
+// The one card such a booking may use is the card the booker entered for
+// THIS booking: the "save a card" page opened by it (card_setup_session)
+// or its own deposit payment. That is checked with the payment provider
+// at the moment of charging, by comparing the card those produced with
+// the card on file now. Any doubt (no record, the provider cannot be
+// asked, a different card) is a no, and the caller falls back to an
+// invoice or a pay link.
+//
+// Bookings the owner made, bookings from the client's signed-in account
+// and bookings from before this was recorded (NULL) are not affected.
+export const NOT_BOOKERS_CARD = 'This booking was made without signing in, so the card on file was not charged for it.';
+const pmIdOf = (v) => (typeof v === 'string' ? v : v?.id) || null;
+export async function savedCardUsableFor(ctx) {
+  if (ctx?.booker_verified !== false) return true;
+  if (!ctx.payment_method_id) return false;
+  try {
+    const creds = await loadStripeCreds(ctx.workspace_id);
+    const acct = { secretKey: creds.secretKey, stripeAccount: creds.stripeAccount };
+    if (ctx.card_setup_session) {
+      const s = await stripeFetch(`/checkout/sessions/${encodeURIComponent(ctx.card_setup_session)}?expand[0]=setup_intent`, acct);
+      if (s?.mode === 'setup' && pmIdOf(s.setup_intent?.payment_method) === ctx.payment_method_id) return true;
+    }
+    if (/^pi_/.test(String(ctx.deposit_payment_intent || ''))) {
+      const pi = await fetchPaymentIntent({ ...acct, paymentIntentId: ctx.deposit_payment_intent });
+      if (pi?.status === 'succeeded' && pmIdOf(pi.payment_method) === ctx.payment_method_id) return true;
+    }
+  } catch (err) {
+    console.warn('[bookingFees] could not confirm whose card is on file:', err.message);
+  }
+  return false;
+}
+
 // ── Fee charge (exactly once) ──────────────────────────────────────────
 //
 // dueCents: what goes on the card. fromDepositCents: the part of the fee
@@ -221,6 +262,8 @@ export async function chargeFee({ ctx, kind, dueCents, fromDepositCents = 0 }) {
   let pi = null;
   if (!ctx.stripe_customer_id || !ctx.payment_method_id) {
     error = 'No card on file for this client.';
+  } else if (!(await savedCardUsableFor(ctx))) {
+    error = NOT_BOOKERS_CARD;
   } else {
     try {
       const creds = await loadStripeCreds(workspaceId);
@@ -324,7 +367,7 @@ export async function chargeFee({ ctx, kind, dueCents, fromDepositCents = 0 }) {
   await emailOwner(ctx, {
     subject: `Could not charge the ${label} for ${ctx.client_name || 'a client'}`,
     heading: `The ${label} did not go through`,
-    text: `${ctx.client_name || 'Your client'} owes ${fmtMoney(due, currency)} for ${apptLabel(ctx)} under your cancellation policy. ${error}${inv} You can also try again from the booking with "Charge fee" once they update their card.`,
+    text: `${ctx.client_name || 'Your client'} owes ${fmtMoney(due, currency)} for ${apptLabel(ctx)} under your cancellation policy. ${error}${inv}${error === NOT_BOOKERS_CARD ? '' : ' You can also try again from the booking with "Charge fee" once they update their card.'}`,
   });
   return { charged: 0, fromDeposit: fromDep, error, invoice: invoice ? { id: invoice.id, number: invoice.number } : null };
 }
@@ -656,7 +699,9 @@ export function serviceHasFees(svc) {
 // Card on file at booking time, for services with a late-cancel or
 // no-show fee, when the business takes cards through Stripe.
 //   mode 'customer' → { customerId } so the deposit checkout keeps the card
-//   mode 'setup'    → { url } of a Stripe page that saves a card, no charge
+//   mode 'setup'    → { url, sessionId } of a Stripe page that saves a card,
+//                     no charge (the caller keeps sessionId on the booking,
+//                     see savedCardUsableFor)
 // Only offered while the client has NO card on file: an anonymous booking
 // form must never be able to replace a card the client already saved.
 //
@@ -684,7 +729,7 @@ export async function cardOnFileCheckout({ workspaceId, clientId, service, mode 
       secretKey: creds.secretKey, stripeAccount: creds.stripeAccount,
       customerId: null, customerEmail: client.email, workspaceId, clientId, successUrl, cancelUrl,
     });
-    return fresh?.url ? { url: fresh.url } : null;
+    return fresh?.url ? { url: fresh.url, sessionId: fresh.id } : null;
   }
   const customerId = await ensureStripeCustomer({ creds, client });
   if (!customerId) return null;
@@ -693,5 +738,5 @@ export async function cardOnFileCheckout({ workspaceId, clientId, service, mode 
     secretKey: creds.secretKey, stripeAccount: creds.stripeAccount,
     customerId, workspaceId, clientId, successUrl, cancelUrl,
   });
-  return s?.url ? { url: s.url } : null;
+  return s?.url ? { url: s.url, sessionId: s.id } : null;
 }

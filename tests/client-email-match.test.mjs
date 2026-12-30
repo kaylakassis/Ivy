@@ -301,7 +301,10 @@ async function run() {
     for (const rel of ['api/memberships/checkout.js', 'api/packages/checkout.js', 'api/programs/checkout.js', 'api/calendar/public/[slug].js',
       'api/calendar/bookings.js', 'api/site/[handle]/checkout.js', 'api/webhooks/stripe/[workspaceId].js', 'api/_lib/memberships.js', 'api/me/groups/accept-invite.js']) {
       const src = code(rel);
-      assert(/findClientByEmail\(/.test(src) && !/FROM clients[^`]*?\bAND email = \$\{/.test(src), `${rel}: finds the client through the shared rule`);
+      // The four public checkouts now reach the shared rule through
+      // checkoutClient (api/_lib/checkoutClients.js), which calls it.
+      const viaCheckoutClient = /checkoutClient\(/.test(src) && /findClientByEmail\(/.test(code('api/_lib/checkoutClients.js'));
+      assert((/findClientByEmail\(/.test(src) || viaCheckoutClient) && !/FROM clients[^`]*?\bAND email = \$\{/.test(src), `${rel}: finds the client through the shared rule`);
     }
   } finally {
     for (const u of users) await sql`DELETE FROM users WHERE id = ${u}`.catch(() => {});

@@ -9,7 +9,7 @@
 // (api/webhooks/stripe-platform.js) reads metadata.purpose='package' and
 // provisions a client_packages row with credits_remaining = session_count.
 import { sql } from '../_lib/db.js';
-import { findClientByEmail } from '../_lib/clientResolve.js';
+import { checkoutClient, tooManyCheckouts } from '../_lib/checkoutClients.js';
 import { readBody } from '../_lib/body.js';
 import { enforce, getClientIp } from '../_lib/rate-limit.js';
 import { validEmail } from '../_lib/auth.js';
@@ -78,22 +78,13 @@ export default async function handler(req, res) {
     // BEFORE we mint Checkout, so the webhook can provision the
     // client_packages row against a known client_id without having to
     // re-query by email (which races with concurrent purchases).
-    let clientId = null;
-    let stripeCustomerId = null;
     // Capitals do not matter, and every checkout picks the same record
-    // when a business has more than one for an address (findClientByEmail).
-    const existing = await findClientByEmail(workspaceId, buyerEmail);
-    if (existing) {
-      clientId = existing.id;
-      stripeCustomerId = existing.stripe_customer_id;
-    } else {
-      const ins = await sql`
-        INSERT INTO clients (workspace_id, name, email, stage, source)
-        VALUES (${workspaceId}, ${buyerName}, ${buyerEmail}, 'lead', 'package')
-        RETURNING id
-      `;
-      clientId = ins.rows[0].id;
-    }
+    // when a business has more than one for an address. A record made
+    // here is marked unpaid and bounded (api/_lib/checkoutClients.js).
+    const cc = await checkoutClient({ req, workspaceId, name: buyerName, email: buyerEmail, source: 'package' });
+    if (cc.limited) return tooManyCheckouts(res, cc.retryAfterSeconds);
+    const clientId = cc.clientId;
+    let stripeCustomerId = cc.existing?.stripe_customer_id || null;
     // Existing Stripe customer only for the client's own signed-in account;
     // a typed email gets a clean checkout (api/_lib/checkoutIdentity.js).
     const trusted = await buyerIsSignedInAs(req, buyerEmail);

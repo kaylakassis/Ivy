@@ -52,6 +52,7 @@ import { sendClientSms, bookingSmsTarget } from './sms.js';
 import { loadStripeCreds } from './stripeCreds.js';
 import { chargeOffSession, createSetupCheckoutSession } from './stripe.js';
 import { ensureStripeCustomer } from './savedCards.js';
+import { savedCardUsableFor } from './bookingFees.js';
 import { fetchFinanceSettings } from './finance.js';
 import { getProvider } from './payments/index.js';
 import { restoreCredit } from './packages.js';
@@ -195,7 +196,9 @@ export async function depositCardSetupForRequest({ workspaceId, clientId, bookin
       customerId, customerEmail: client.email, workspaceId, clientId, successUrl, cancelUrl,
     });
     if (s?.url && bookingId) {
-      await sql`UPDATE bookings SET request_card_setup_at = NOW() WHERE id = ${bookingId} AND workspace_id = ${workspaceId}`.catch(() => {});
+      // card_setup_session: the page this booking's own card comes from
+      // (api/_lib/bookingFees.js savedCardUsableFor).
+      await sql`UPDATE bookings SET request_card_setup_at = NOW(), card_setup_session = ${s.id} WHERE id = ${bookingId} AND workspace_id = ${workspaceId}`.catch(() => {});
     }
     return s?.url || null;
   } catch (err) {
@@ -325,7 +328,11 @@ async function takeDepositAtApproval(ctx) {
   const cents = Math.round(due * 100);
   const workspaceId = ctx.workspace_id;
   let error = null;
-  if (ctx.stripe_customer_id && ctx.payment_method_id) {
+  // A request made on the public page by someone who was not signed in as
+  // this client never charges a card the client already had on file, only
+  // the one entered for this request (savedCardUsableFor). Otherwise the
+  // pay link below is sent instead.
+  if (ctx.stripe_customer_id && ctx.payment_method_id && await savedCardUsableFor(ctx)) {
     try {
       const creds = await loadStripeCreds(workspaceId);
       const pi = await chargeOffSession({

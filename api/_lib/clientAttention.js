@@ -61,6 +61,8 @@ async function leads(ws) {
     SELECT c.id AS client_id, c.created_at
       FROM clients c
      WHERE c.workspace_id = ${ws} AND c.stage = 'lead' AND c.source IS DISTINCT FROM 'demo'
+       -- Not a checkout nobody has paid for yet (api/_lib/checkoutClients.js).
+       AND c.checkout_pending_at IS NULL
        AND c.created_at > NOW() - INTERVAL '30 days'
        AND NOT EXISTS (
          SELECT 1 FROM message_threads mt JOIN messages m ON m.thread_id = mt.id

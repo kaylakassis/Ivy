@@ -12,7 +12,8 @@
 //       half an address falls back to the owner's own inbox
 //   [4] the email to a set address counts against the daily allowance, and
 //       stops when it is used up (the submission is still saved)
-//   [5] a per-site limit, whoever is posting
+//   [5] a per-site limit, whoever is posting: past it nothing more is
+//       emailed to the set address; submissions are saved and held
 //   [6] the editor explains the rule
 //
 // Run: node --import ./tests/bootstrap.mjs ./tests/website-form-destination.test.mjs
@@ -145,10 +146,20 @@ async function main() {
   assert(res.statusCode === 200 && formMails().length === 1, 'the 60th this hour still goes through');
   const stored60 = (await sql`SELECT COUNT(*)::int AS n FROM website_form_submissions WHERE website_id = ${site.id}`).rows[0].n;
   sent.length = 0;
-  res = await submit(handle, 'contact', { name: 'One Too Many', message: 'out' });
-  assert(res.statusCode === 429, `the next one is refused, from a brand new network address (${res.statusCode})`);
-  assert(sent.length === 0, 'and sends nothing');
-  assert((await sql`SELECT COUNT(*)::int AS n FROM website_form_submissions WHERE website_id = ${site.id}`).rows[0].n === stored60, 'and stores nothing');
+  // Past the limit the form no longer turns everyone away (a dozen
+  // addresses could close it to real visitors that way). What the limit
+  // protects is unchanged: nothing more is emailed to the address set in
+  // the editor, and no automatic reply goes out. The submission is saved
+  // and reaches the owner's own account email in a summary.
+  res = await submit(handle, 'contact', { name: 'One Too Many', email: `wfd-stranger-${S}@example.com`, message: 'out' });
+  assert(res.statusCode === 200 && res.body.received === true && res.body.delivered === false, `the next one is accepted but held, from a brand new network address (${res.statusCode})`);
+  assert(!recipients().includes(leads) && !recipients().includes(`wfd-stranger-${S}@example.com`), 'and sends nothing to the address set in the editor, or to the address typed into the form');
+  assert(formMails().length === 1 && /held form submission/.test(formMails()[0].subject) && recipients().every((to) => to === ownerEmail), 'only a summary to the owner\'s own account email');
+  const heldRow = (await sql`SELECT delivered, delivery_err FROM website_form_submissions WHERE website_id = ${site.id} ORDER BY submitted_at DESC LIMIT 1`).rows[0];
+  assert((await sql`SELECT COUNT(*)::int AS n FROM website_form_submissions WHERE website_id = ${site.id}`).rows[0].n === stored60 + 1 && /^Held/.test(heldRow.delivery_err || ''), 'and it is saved, marked as held');
+  sent.length = 0;
+  res = await submit(handle, 'contact', { name: 'Two Too Many', message: 'out' });
+  assert(res.statusCode === 200 && sent.length === 0, 'the one after that is held too and sends nothing at all (one summary an hour)');
   // Another site is not affected.
   const owner2 = (await sql`INSERT INTO users (email, password_hash, name, email_verified_at) VALUES (${`wfd-owner2-${S}@example.com`}, 'x', 'Owner Two', NOW()) RETURNING id`).rows[0];
   const ws2 = (await sql`INSERT INTO workspaces (owner_id, name, subscription_status, subscription_period_end) VALUES (${owner2.id}, 'Other', 'active', NOW() + INTERVAL '30 days') RETURNING id`).rows[0];
@@ -158,8 +169,9 @@ async function main() {
   // The day limit on its own.
   await sql`DELETE FROM rate_limits WHERE key = ${hourKey}`;
   await sql.query(`INSERT INTO rate_limits (key, attempted_at) SELECT $1, NOW() - INTERVAL '2 hours' FROM generate_series(1, $2::int)`, [`form:site-day:${site.id}`, SITE_FORM_LIMITS.perDay]);
+  sent.length = 0;
   res = await submit(handle, 'contact', { name: 'Late', message: 'day limit' });
-  assert(res.statusCode === 429, 'the day limit refuses too, once the hour has cleared');
+  assert(res.statusCode === 200 && res.body.delivered === false && !recipients().includes(leads), 'the day limit holds submissions the same way, once the hour has cleared');
 
   console.log('\n[6] the editor');
   const panel = fs.readFileSync(new URL('../src/features/website/AdvancedPanel.jsx', import.meta.url), 'utf8');

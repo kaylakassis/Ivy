@@ -39,6 +39,7 @@ import { reportError } from '../_lib/monitoring.js';
 import { methodNotAllowed, ok, serverError, unauthorized } from '../_lib/json.js';
 import { cronAuthorized } from '../_lib/cronAuth.js';
 import { trackCron } from '../_lib/cronMetrics.js';
+import { unpaidCheckoutClientsWhere, CHECKOUT_CLIENT_LIMITS } from '../_lib/checkoutClients.js';
 
 export const BATCH_LIMIT = 5000;
 // The function may run 300s (api/cron/** in vercel.json). Stop starting
@@ -135,6 +136,11 @@ async function handler(req, res) {
     results.unfinishedSignups = await prune('users',
       `confirm_required = TRUE AND email_verified_at IS NULL AND created_at < NOW() - INTERVAL '7 days'`);
 
+    // Client records a public checkout made for someone who never paid
+    // (api/_lib/checkoutClients.js): removed once the checkout can no
+    // longer be paid and nothing at all is attached to the record.
+    results.unpaidCheckoutClients = await pruneUnpaidCheckoutClients({ deadline: t0 + BUDGET_MS });
+
     return ok(res, { ok: true, results, durationMs: Date.now() - t0 });
   } catch (err) {
     return serverError(res, err);
@@ -179,6 +185,34 @@ export async function pruneTable(tableName, whereClause, { deadline = Infinity, 
     try { reportError(err, { extra: { table: tableName, whereClause } }); }
     catch { /* ignore */ }
     return { error: err.message, table: tableName, deleted, batches };
+  }
+}
+
+// Unpaid checkout records. Two steps: delete the ones nothing points at,
+// then take the stamp off whatever is left past the same age (something
+// is attached to those, or someone edited them: they are ordinary clients
+// now and are never looked at again). The second step is skipped when the
+// first did not finish, so a record is never unstamped before it was
+// checked.
+export async function pruneUnpaidCheckoutClients({ deadline = Infinity, days = CHECKOUT_CLIENT_LIMITS.keepDays } = {}) {
+  let where;
+  try {
+    where = await unpaidCheckoutClientsWhere(days);
+  } catch (err) {
+    console.error(`[db-prune] clients (unpaid checkouts): ${err.message}`);
+    return { error: err.message, table: 'clients', deleted: 0 };
+  }
+  const out = await pruneTable('clients', where, { deadline });
+  if (out.error || out.more) return out;
+  try {
+    const kept = await sql.query(
+      `UPDATE clients SET checkout_pending_at = NULL
+        WHERE checkout_pending_at < NOW() - INTERVAL '${Math.max(2, Math.floor(Number(days) || 0))} days'`,
+    );
+    return { ...out, kept: kept.rowCount ?? 0 };
+  } catch (err) {
+    console.error(`[db-prune] clients (unpaid checkouts, keep): ${err.message}`);
+    return { ...out, error: err.message };
   }
 }
 

@@ -16,7 +16,7 @@
 // catches everything else under /api/calendar/public/.
 import { sql } from '../../_lib/db.js';
 import { readBody } from '../../_lib/body.js';
-import { enforce, getClientIp } from '../../_lib/rate-limit.js';
+import { enforce, getClientIp, networkOfIp, sharedLimitReached } from '../../_lib/rate-limit.js';
 import { validEmail } from '../../_lib/auth.js';
 import { sendEmailToUser, emailShell } from '../../_lib/email.js';
 import { fetchBranding } from '../../_lib/branding.js';
@@ -29,6 +29,13 @@ import { notifyLeadInstantReply } from '../../_lib/leadNotify.js';
 import { loadWorkspaceAccess, archivedForbidden } from '../../_lib/businessAccess.js';
 import { PUBLIC_FORM_PREVIEW_PREFIX } from '../../_lib/messages.js';
 
+// `net` is the visitor's network (one IPv4 address, or the /64 an IPv6
+// customer is handed). busyAt is a signal, not a gate. floodAt is the one
+// shared number that does refuse: messages an hour to one business, counted
+// only once the form is busy and only for requests the allowances above let
+// through, so it takes well over a hundred addresses to reach.
+export const CONTACT_LIMITS = { perNet: 10, busyAt: 60, perNetWhenBusy: 2, floodAt: 300 };
+
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -40,12 +47,20 @@ export default async function handler(req, res) {
     const slug = (req.query.slug || '').toString().toLowerCase();
     if (!slug) return badRequest(res, 'slug is required');
 
+    // What one visitor may send (CONTACT_LIMITS). The business's own
+    // total never turns a visitor away: it used to, so half a dozen
+    // addresses could use it up and nobody else could write to the
+    // business for the rest of the hour. Past it the form is "busy" and
+    // each single network gets a small allowance of its own here.
+    const L = CONTACT_LIMITS;
     const ip = getClientIp(req);
-    const blocked = await enforce(req, res, [
-      { key: `contact:ip:${ip}`,     max: 10, windowSeconds: 60 * 60 },
-      { key: `contact:slug:${slug}`, max: 60, windowSeconds: 60 * 60 },
-    ]);
-    if (blocked) return;
+    const net = networkOfIp(ip);
+    if (await enforce(req, res, [{ key: `contact:ip:${net}`, max: L.perNet, windowSeconds: 60 * 60 }])) return;
+    const busy = await sharedLimitReached({ key: `contact:slug:${slug}`, max: L.busyAt, windowSeconds: 60 * 60 });
+    if (busy && await enforce(req, res, [
+      { key: `contact:busy:${net}|${slug}`, max: L.perNetWhenBusy, windowSeconds: 60 * 60 },
+      { key: `contact:flood:${slug}`, max: L.floodAt, windowSeconds: 60 * 60 },
+    ])) return;
 
     const settings = await sql`
       SELECT workspace_id FROM calendar_settings WHERE slug = ${slug}

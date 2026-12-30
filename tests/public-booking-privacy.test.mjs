@@ -4,12 +4,14 @@
 //   • only current rows: past one-off bookings are not served; a recurring
 //     series that is still running is
 //   • POST with an existing client's email never overwrites their phone,
-//     address or consent; it only fills blanks. The submitted phone stays
-//     on the booking row.
+//     address or consent; it only fills blanks, and a phone or text
+//     consent only from that client's own signed-in account. The submitted
+//     phone stays on the booking row.
 //
 // Run: node --import ./tests/bootstrap.mjs ./tests/public-booking-privacy.test.mjs
 import { ensureSchemaApplied } from '../api/_lib/ensureSchema.js';
 import { sql } from '../api/_lib/db.js';
+import { signSession } from '../api/_lib/auth.js';
 import slugHandler from '../api/calendar/public/[slug].js';
 import bizHandler from '../api/businesses/[slug]/index.js';
 
@@ -31,11 +33,18 @@ function mockRes() {
 }
 const STAMP = Date.now();
 let ipN = Math.floor(Math.random() * 200);
-function req({ method = 'GET', body = {}, query = {} } = {}) {
+function req({ method = 'GET', body = {}, query = {}, cookie } = {}) {
   ipN++;
   return { method, url: '/test', query, body,
     headers: { 'content-type': 'application/json', origin: 'http://localhost:3000', host: 'localhost:3000',
-      'x-forwarded-for': `192.0.2.${(ipN % 200) + 20}` } };
+      'x-forwarded-for': `192.0.2.${(ipN % 200) + 20}`, ...(cookie ? { cookie } : {}) } };
+}
+// A signed-in session for the person who owns this email address.
+const users = [];
+async function signedInAs(email, name) {
+  const id = (await sql`INSERT INTO users (email, password_hash, name, email_verified_at) VALUES (${email}, 'x', ${name}, NOW()) RETURNING id`).rows[0].id;
+  users.push(id);
+  return `ivy_session=${signSession(id)}`;
 }
 const call = async (o) => { const r = mockRes(); await slugHandler(req(o), r); return r; };
 
@@ -130,22 +139,37 @@ async function run() {
   const newB = (await sql`SELECT client_phone, client_id FROM bookings WHERE workspace_id = ${wsId} AND date = ${day} AND start_min = 600`).rows[0];
   assert(newB?.client_phone === '+15555550199' && newB.client_id === cl, 'submitted phone kept on the booking row, booking attached to the client');
 
-  // Same number as on file: consent may be recorded.
+  // Same number as on file. A typed email is not the client (anyone can
+  // type it), so consent is recorded only from the client's own signed-in
+  // account.
   r = await call({ method: 'POST', query: { slug: SLUG }, body: {
     serviceId: svc, date: day, startMin: 720, endMin: 780, clientName: 'Quinn Known', clientEmail: em('quinn'),
     clientPhone: '+15555550100', smsConsent: true,
   } });
   row = (await sql`SELECT phone, sms_consent_at FROM clients WHERE id = ${cl}`).rows[0];
-  assert(r.statusCode === 201 && row.phone === '+15555550100' && row.sms_consent_at !== null, 'consent recorded when the phone matches the one on file');
+  assert(r.statusCode === 201 && row.phone === '+15555550100' && row.sms_consent_at === null, 'not signed in: no consent recorded, even with the phone that is on file');
+  r = await call({ method: 'POST', query: { slug: SLUG }, cookie: await signedInAs(em('quinn'), 'Quinn Known'), body: {
+    serviceId: svc, date: day, startMin: 780, endMin: 840, clientName: 'Quinn Known', clientEmail: em('quinn'),
+    clientPhone: '+15555550100', smsConsent: true,
+  } });
+  row = (await sql`SELECT phone, sms_consent_at FROM clients WHERE id = ${cl}`).rows[0];
+  assert(r.statusCode === 201 && row.phone === '+15555550100' && row.sms_consent_at !== null, 'signed in as the client: consent recorded when the phone matches the one on file');
 
-  // A client with no phone yet: the booking fills it.
+  // A client with no phone yet: the booking fills it, from their own
+  // signed-in account only.
   const bare = (await sql`INSERT INTO clients (workspace_id, name, email, stage) VALUES (${wsId}, 'Ria Bare', ${em('ria')}, 'lead') RETURNING id`).rows[0].id;
   r = await call({ method: 'POST', query: { slug: SLUG }, body: {
     serviceId: svc, date: day, startMin: 840, endMin: 900, clientName: 'Ria Bare', clientEmail: em('ria'),
+    clientPhone: '+15555550166', smsConsent: true,
+  } });
+  row = (await sql`SELECT phone, sms_consent_at FROM clients WHERE id = ${bare}`).rows[0];
+  assert(r.statusCode === 201 && row.phone === null && row.sms_consent_at === null, 'not signed in: an empty phone is NOT filled with whatever number was typed');
+  r = await call({ method: 'POST', query: { slug: SLUG }, cookie: await signedInAs(em('ria'), 'Ria Bare'), body: {
+    serviceId: svc, date: day, startMin: 900, endMin: 960, clientName: 'Ria Bare', clientEmail: em('ria'),
     clientPhone: '+15555550177', smsConsent: true,
   } });
   row = (await sql`SELECT phone, sms_consent_at FROM clients WHERE id = ${bare}`).rows[0];
-  assert(r.statusCode === 201 && row.phone === '+15555550177' && row.sms_consent_at !== null, 'empty phone + consent filled from the booking');
+  assert(r.statusCode === 201 && row.phone === '+15555550177' && row.sms_consent_at !== null, 'signed in as the client: empty phone + consent filled from the booking');
 
   // A client who texted STOP is never opted back in by the public form,
   // even with the same number and the box ticked.
@@ -164,6 +188,7 @@ async function cleanup() {
   try {
     if (wsId) await sql`DELETE FROM workspaces WHERE id = ${wsId}`;
     if (userId) await sql`DELETE FROM users WHERE id = ${userId}`;
+    for (const id of users) await sql`DELETE FROM users WHERE id = ${id}`;
   } catch (e) { console.error('cleanup:', e.message); }
 }
 
