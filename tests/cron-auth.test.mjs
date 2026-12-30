@@ -48,8 +48,11 @@ async function main() {
   // to be accepted on any request, and for anyone labelled super_admin.)
   const post = (headers) => ({ ...req({ origin: 'http://localhost:3000', ...headers }), method: 'POST' });
   const saCookie = { cookie: `ivy_session=${signSession(sa.id)}` };
-  assert(await cronAuthorized(post(saCookie)) === false, 'the super_admin label alone → false');
+  // Once the list names anyone, the label alone opens nothing. (With no
+  // list configured at all the label still counts: sec-admin-allowlist.)
   const savedList = process.env.SUPER_ADMIN_EMAIL;
+  process.env.SUPER_ADMIN_EMAIL = `cron-someone-else-${S}@example.com`;
+  assert(await cronAuthorized(post(saCookie)) === false, 'the super_admin label alone, not on the list → false');
   process.env.SUPER_ADMIN_EMAIL = `cron-sa-${S}@example.com`;
   assert(await cronAuthorized(post(saCookie)) === true, 'super-admin session, POST from this site → true');
   assert(await cronAuthorized(req(saCookie)) === false, 'the same session on a GET (a link) → false');
