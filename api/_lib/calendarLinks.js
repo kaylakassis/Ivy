@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import { sql } from './db.js';
 import { buildBookingInvite, buildGoogleCalendarUrl, buildOutlookCalendarUrl } from './ical.js';
 import { appUrl } from './tokens.js';
+import { publicContactEmail } from './calendar.js';
 
 // A signed link is only as private as its secret. On the live site a
 // missing secret is an error, never a silent switch to a value that is
@@ -52,13 +53,10 @@ export async function loadBookingForInvite({ bookingId, workspaceId = null }) {
            b.date, b.start_min, b.end_min, b.cancelled_at,
            b.video_room_url, b.location_address, b.created_at, b.updated_at,
            s.name AS service_name, s.location_type, s.location_label,
-           cs.biz_name, cs.timezone,
-           u.email AS owner_email
+           cs.biz_name, cs.timezone, cs.biz_contact
       FROM bookings b
       LEFT JOIN services s ON s.id = b.service_id AND s.workspace_id = b.workspace_id
       LEFT JOIN calendar_settings cs ON cs.workspace_id = b.workspace_id
-      LEFT JOIN workspaces w ON w.id = b.workspace_id
-      LEFT JOIN users u ON u.id = w.owner_id
      WHERE b.id = ${bookingId}
        AND (${workspaceId}::uuid IS NULL OR b.workspace_id = ${workspaceId}::uuid)
      LIMIT 1
@@ -98,7 +96,10 @@ export function inviteFieldsFor(row) {
       ? `Booked with ${businessName} via Ivy. Join: ${videoUrl}`
       : `Booked with ${businessName} via Ivy.`,
     sequence,
-    organizerEmail: row.owner_email || null,
+    // The address the business publishes in its contact details, never
+    // the owner's sign-in address (the invite falls back to a no-reply
+    // mailbox when there is none).
+    organizerEmail: publicContactEmail(row.biz_contact),
     attendeeEmail: row.client_email || null,
     attendeeName: row.client_name || null,
     status: row.cancelled_at ? 'CANCELLED' : 'CONFIRMED',

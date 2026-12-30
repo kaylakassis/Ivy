@@ -157,6 +157,16 @@ export function publicContactPhone(contact) {
   return na ? na[0].trim() : null;
 }
 
+// An email address the business chose to show clients, from the same
+// free-text contact block. The first address in it, or null. This, not the
+// owner's sign-in address, is what a calendar invite names as organizer:
+// the invite is a file that gets forwarded, shared and synced.
+export function publicContactEmail(contact) {
+  if (typeof contact !== 'string' || !contact) return null;
+  const m = contact.slice(0, 600).match(/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,4}/);
+  return m ? m[0] : null;
+}
+
 // Categories for Discover. Owners pick one (or none). The set MUST stay
 // in sync with src/lib/categories.js on the client - the server-side
 // list gates which values can be saved on a workspace.

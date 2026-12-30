@@ -35,13 +35,44 @@ function fold(line) {
   return out.map((c, idx) => (idx === 0 ? c : ' ' + c)).join('\r\n');
 }
 
+// Characters that must never reach a calendar file as they are. A lone
+// carriage return, a vertical tab, a form feed, "next line" (U+0085) and
+// the Unicode line and paragraph separators are read as the END OF A LINE
+// by some calendar apps. Only \r\n and \n used to be handled, so a name
+// or a note holding one of the others could start a line of its own in
+// the file: a second attendee, another link, a different organizer.
+const LINE_BREAKS = /\r\n?|[\n\u000B\u000C\u0085\u2028\u2029]/g;
+// Every other control character (tab is turned into a space first).
+const CONTROLS = /[\u0000-\u0008\u000E-\u001F\u007F-\u009F]/g;
+
 // Escape per RFC 5545 §3.3.11. ICAL TEXT escapes \, ;, , and newlines.
+// Every kind of line break becomes the escaped \n; other control
+// characters are dropped.
 function escText(s) {
   return String(s || '')
+    .replace(LINE_BREAKS, '\n')
+    .replace(/\t/g, ' ')
+    .replace(CONTROLS, '')
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
-    .replace(/\r?\n/g, '\\n');
+    .replace(/\n/g, '\\n');
+}
+
+// A parameter value (the CN= display name on ORGANIZER / ATTENDEE). The
+// rules differ from TEXT (RFC 5545 §3.2): no backslash escapes, no double
+// quote at all, and a value holding : ; or , must sit inside double
+// quotes. Without that, a name such as "A:mailto:x@y.z" ended the
+// parameter early and its tail was read as the address. One line only.
+function escParam(s) {
+  const v = String(s || '')
+    .replace(LINE_BREAKS, ' ')
+    .replace(/\t/g, ' ')
+    .replace(CONTROLS, '')
+    .replace(/"/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+  return /[:;,]/.test(v) ? `"${v}"` : v;
 }
 
 function pad(n) { return String(n).padStart(2, '0'); }
@@ -111,7 +142,9 @@ export function bookingStamp(dateStr, mins, tz) {
 // Mailbox-safe fragment of an address for ORGANIZER/ATTENDEE mailto: values.
 function mailto(addr) {
   const a = String(addr || '').trim();
-  if (!a || !/^[^\s@]+@[^\s@]+$/.test(a)) return null;
+  // Plain address characters only: nothing that could end the line or the
+  // property (control characters, quotes, : ; , < >).
+  if (!a || a.length > 254 || !/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(a)) return null;
   return a;
 }
 
@@ -157,13 +190,14 @@ export function buildBookingInvite({
     'TRANSP:OPAQUE',
   ];
   // ORGANIZER is the business. A mailto: value is mandatory per RFC 5545,
-  // so we fall back to a no-reply mailbox when the workspace has no
-  // reply-to address; the CN is what calendar apps actually display.
+  // so we fall back to a no-reply mailbox when the business has not
+  // published a contact address (the caller passes that one, never the
+  // owner's sign-in address); the CN is what calendar apps actually display.
   const orgMail = mailto(organizerEmail) || 'no-reply@joinivy.ai';
-  lines.push(fold(`ORGANIZER;CN=${escText(bizName || 'Ivy')}:mailto:${orgMail}`));
+  lines.push(fold(`ORGANIZER;CN=${escParam(bizName) || 'Ivy'}:mailto:${orgMail}`));
   const attMail = mailto(attendeeEmail);
   if (attMail) {
-    lines.push(fold(`ATTENDEE;CN=${escText(attendeeName || attMail)};ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE:mailto:${attMail}`));
+    lines.push(fold(`ATTENDEE;CN=${escParam(attendeeName) || attMail};ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE:mailto:${attMail}`));
   }
   if (locationAddress) lines.push(fold(`LOCATION:${escText(locationAddress)}`));
   if (url) lines.push(fold(`URL:${escText(url)}`));

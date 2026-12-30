@@ -75,7 +75,7 @@ export async function selectDueReviewRequests({ now = null } = {}) {
            w.subscription_status, w.trial_ends_at, w.subscription_period_end, w.comp_until, w.risk_hold_at,
            (SELECT MAX(k::date)
               FROM jsonb_object_keys(b.completion_log) AS k, ref
-             WHERE (k::date::timestamp + make_interval(mins => b.end_min)) AT TIME ZONE COALESCE(cs.timezone, 'UTC')
+             WHERE (k::date::timestamp + make_interval(mins => b.end_min)) AT TIME ZONE COALESCE(z.name, 'UTC')
                    BETWEEN ref.now - make_interval(hours => ${MAX_HOURS_AFTER})
                        AND ref.now - make_interval(hours => ${MIN_HOURS_AFTER})
            ) AS completed_date
@@ -83,6 +83,9 @@ export async function selectDueReviewRequests({ now = null } = {}) {
       JOIN workspaces w ON w.id = b.workspace_id
       LEFT JOIN services s ON s.id = b.service_id AND s.workspace_id = b.workspace_id
       LEFT JOIN calendar_settings cs ON cs.workspace_id = b.workspace_id
+      -- z.name, never cs.timezone itself: a stored zone this database does not
+      -- know would fail the query for every business. That one counts as UTC.
+      LEFT JOIN pg_timezone_names z ON z.name = cs.timezone
       LEFT JOIN clients c ON c.id = b.client_id AND c.workspace_id = b.workspace_id
       LEFT JOIN invoices ci ON ci.id = b.collect_invoice_id AND ci.workspace_id = b.workspace_id
      WHERE b.cancelled_at IS NULL
@@ -106,7 +109,7 @@ export async function selectDueReviewRequests({ now = null } = {}) {
        -- the session is over: at least MIN_HOURS_AFTER ago, at most MAX_HOURS_AFTER
        AND EXISTS (
              SELECT 1 FROM jsonb_object_keys(b.completion_log) AS k, ref
-              WHERE (k::date::timestamp + make_interval(mins => b.end_min)) AT TIME ZONE COALESCE(cs.timezone, 'UTC')
+              WHERE (k::date::timestamp + make_interval(mins => b.end_min)) AT TIME ZONE COALESCE(z.name, 'UTC')
                     BETWEEN ref.now - make_interval(hours => ${MAX_HOURS_AFTER})
                         AND ref.now - make_interval(hours => ${MIN_HOURS_AFTER})
            )

@@ -4,7 +4,8 @@
 //
 // New schema fields surfaced here:
 //   • pages       - array of page objects (multi-page sites)
-//   • customCss   - owner-supplied CSS injected into the rendered site
+//   • customCss   - CSS from the old code editor; read-only now, an owner
+//                   can only clear it (see the PUT below)
 //   • fontPair    - preset id overriding the template's font choice
 //
 // `sections` (legacy single-page) and `pages` (multi-page) coexist for
@@ -21,6 +22,7 @@ import { removeProjectDomain } from '../_lib/vercelDomains.js';
 import { checkCustomDomainForWorkspace, isReservedDomain, normalizeCustomDomain } from '../_lib/customDomains.js';
 import { sanitizeSiteLinks } from '../_lib/siteLinkSafety.js';
 import { serializeWebsite as serialize } from '../_lib/websiteSerialize.js';
+import { internalRedirectTarget } from '../_lib/publicSite.js';
 import { addressNameRefusal } from '../_lib/ivyAddress.js';
 
 // Normalize a domain for change-detection: lowercase, strip scheme,
@@ -178,10 +180,14 @@ export default async function handler(req, res) {
           patch.fontPair = body.fontPair;
         }
       }
-      if ('customCss' in body) {
-        const css = body.customCss == null ? null : String(body.customCss).slice(0, 32000);
-        patch.customCss = css;
-      }
+      // Custom CSS can no longer be saved, only cleared (an empty value).
+      // The editor stopped offering it, but this endpoint still took it,
+      // and CSS can restyle a form on Ivy's own domain into something it
+      // is not. Anything else sent here is ignored, not refused: the
+      // editor (and older app builds) send the whole site on every save,
+      // including the styling they loaded. What old sites already have is
+      // still served in a reduced form (api/_lib/siteCss.js).
+      if ('customCss' in body && body.customCss === '') patch.customCss = '';
       if ('sections' in body) {
         if (!Array.isArray(body.sections)) return badRequest(res, 'sections must be an array');
         patch.sections = sanitizeSiteLinks(body.sections);
@@ -231,9 +237,12 @@ export default async function handler(req, res) {
       if ('redirects' in body) {
         if (!Array.isArray(body.redirects)) return badRequest(res, 'redirects must be an array');
         if (body.redirects.length > 100) return badRequest(res, 'Up to 100 redirects per site');
+        // A rule sends a visitor to a page of this same site and nowhere
+        // else (internalRedirectTarget); one that names another website is
+        // not kept.
         patch.redirects = body.redirects
-          .filter((r) => r && typeof r === 'object' && r.from && r.to)
-          .map((r) => ({ from: String(r.from).slice(0, 200), to: String(r.to).slice(0, 500) }));
+          .filter((r) => r && typeof r === 'object' && r.from && internalRedirectTarget(String(r.to || '')))
+          .map((r) => ({ from: String(r.from).slice(0, 200), to: internalRedirectTarget(String(r.to)) }));
       }
       if ('formDestinations' in body) {
         if (!Array.isArray(body.formDestinations)) return badRequest(res, 'formDestinations must be an array');

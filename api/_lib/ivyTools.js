@@ -18,7 +18,7 @@ import { sql } from './db.js';
 import { workspaceTimeZone, VALID_HANDLE, invalidateCalendarSettings } from './calendar.js';
 import { workspaceToday } from './businessDay.js';
 import { invalidateOwnerWorkspace } from './clientPortal.js';
-import { validateAvailability, availabilityFromPreset, validateBookingRules, validateBusinessBasics, AVAILABILITY_PRESETS } from './settingsValidation.js';
+import { validateAvailability, availabilityFromPreset, validateBookingRules, validateBusinessBasics, validateTimezone, AVAILABILITY_PRESETS } from './settingsValidation.js';
 import { emailShell } from './email.js';
 import { WEBSITE_TOOLS, WEBSITE_HANDLERS, WEBSITE_SENSITIVE, describeWebsiteAction, refuseWebsiteAction, websiteCardSwatches } from './ivyWebsiteTools.js';
 import { workspaceStanding } from './workspaceGate.js';
@@ -29,7 +29,7 @@ import {
 } from './ivyAppTools.js';
 import { appUrl, generateRawToken } from './tokens.js';
 import { notifyClientSafe } from './push.js';
-import { addMemory, listMemories, forgetMemoryMatching } from './ivyMemory.js';
+import { addMemory, listMemories, forgetMemoryMatching, memoriesMatching } from './ivyMemory.js';
 import { fireClientCreatedWorkflows, validateWorkflowShape, DEFAULT_CTA_TEXT } from './workflows.js';
 import { findClientForBulk, findServiceForBulk } from './bookingImport.js';
 import { prepareClientImport, insertPreparedClients, CLIENT_IMPORT_MAX_ROWS } from './clientImport.js';
@@ -100,7 +100,7 @@ export const IVY_TOOLS = [
   },
   {
     name: 'forget',
-    description: "Remove durable notes matching a phrase - use when the owner asks you to forget something or a saved fact is no longer true.",
+    description: "APPROVAL-GATED. Remove durable notes matching a phrase - use when the owner asks you to forget something or a saved fact is no longer true. The owner sees the notes that would go on a card and taps Approve.",
     input_schema: {
       type: 'object',
       properties: { about: { type: 'string', description: 'A phrase identifying what to forget (matched against saved notes).' } },
@@ -289,7 +289,7 @@ export const IVY_TOOLS = [
   // ── Creates ─────────────────────────────────────────────────────────
   {
     name: 'create_service',
-    description: 'Create a new service the owner can take bookings for. Confirm price + duration with the owner before calling.',
+    description: 'APPROVAL-GATED. Create a new service the owner can take bookings for; it is public on the booking page as soon as it exists. Confirm price + duration with the owner before calling. The server holds the call for the owner to approve with one tap in the chat; it never runs directly.',
     input_schema: {
       type: 'object',
       properties: {
@@ -502,7 +502,7 @@ export const IVY_TOOLS = [
   },
   {
     name: 'complete_task',
-    description: 'Mark a task as done.',
+    description: 'APPROVAL-GATED. Mark a task as done. The owner approves with one tap in the chat.',
     input_schema: {
       type: 'object',
       properties: { task_id: { type: 'string' } },
@@ -597,7 +597,7 @@ export const IVY_TOOLS = [
   },
   {
     name: 'create_product',
-    description: 'Create a product for sale (retail / goods).',
+    description: 'APPROVAL-GATED. Create a product for sale (retail / goods). The owner approves with one tap in the chat.',
     input_schema: {
       type: 'object',
       properties: {
@@ -686,7 +686,7 @@ export const IVY_TOOLS = [
   },
   {
     name: 'create_package',
-    description: 'Create a prepaid session package / bundle (e.g. "10 sessions for $500").',
+    description: 'APPROVAL-GATED. Create a prepaid session package / bundle (e.g. "10 sessions for $500"); clients can buy it as soon as it exists. The owner approves with one tap in the chat.',
     input_schema: {
       type: 'object',
       properties: {
@@ -964,6 +964,15 @@ export const SENSITIVE_TOOLS = new Set([
   // hidden in client data would follow the owner around. The owner approves
   // each note before it is kept.
   'remember',
+  // New things clients can see and buy at once (a service or package is
+  // public the moment it exists, a product is for sale), dropping saved
+  // notes, and closing a task. Text planted in a booking note or a file
+  // could otherwise have these run on its say-so.
+  'create_service',
+  'create_package',
+  'create_product',
+  'forget',
+  'complete_task',
 ]);
 
 // Workflow action types that send OUTBOUND to clients. A create_workflow that
@@ -1135,6 +1144,16 @@ async function bookingLabel(ctx, id) {
 // Async so gated actions can resolve real context for the approval card
 // (names, numbers, amounts). Scoped
 // to the workspace via ctx; never trusts caller-supplied workspace ids.
+// For the approval cards of the create tools and forget / complete_task.
+const cardName = (v) => `"${String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)}"`;
+const cardPrice = (v) => (Number(v) > 0 ? `$${Number(v).toFixed(2)}` : 'free');
+async function taskTitle(ctx, taskId) {
+  const id = String(taskId || '');
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !ctx?.workspaceId) return null;
+  const r = await sql`SELECT title FROM tasks WHERE id = ${id} AND workspace_id = ${ctx.workspaceId} LIMIT 1`;
+  return r.rows[0] ? r.rows[0].title : null;
+}
+
 async function describeSensitiveAction(name, a, ctx = {}) {
   const web = await describeWebsiteAction(name, a || {}, ctx);
   if (web) return web;
@@ -1181,6 +1200,24 @@ async function describeSensitiveAction(name, a, ctx = {}) {
       return `Refund ${await invoiceLabel(ctx, a.invoice_id)}${a.amount != null ? ` ($${Number(a.amount).toFixed(2)})` : ' (full remaining balance)'} - real money out${a.reason ? `, reason: ${String(a.reason).replace(/_/g, ' ')}` : ''}`;
     case 'remember':
       return `Save to Ivy's memory: "${String(a.fact || '').replace(/\s+/g, ' ').trim().slice(0, 300)}"`;
+    case 'forget': {
+      const notes = await memoriesMatching(ctx?.workspaceId, a.about);
+      const shown = notes.slice(0, 5).map((n) => `"${n.replace(/\s+/g, ' ').trim().slice(0, 160)}"`).join('\n');
+      return `Remove ${notes.length === 1 ? 'this note' : `these ${notes.length} notes`} from Ivy's memory:\n${shown}${notes.length > 5 ? `\nand ${notes.length - 5} more` : ''}`;
+    }
+    case 'create_service': {
+      const mins = clampInt(a.duration_minutes, 60, 15, 480);
+      return `Add the service ${cardName(a.name)}: ${mins} minutes, ${cardPrice(a.price ?? 0)}. Clients can see and book it on your booking page right away.`;
+    }
+    case 'create_package': {
+      const n = Math.floor(Number(a.session_count));
+      const days = Number.isFinite(Number(a.expiry_days)) ? Math.max(1, Math.min(3650, Math.floor(Number(a.expiry_days)))) : null;
+      return `Add the package ${cardName(a.name)}: ${n} ${n === 1 ? 'session' : 'sessions'} for ${cardPrice(a.price)}${days ? `, to use within ${days} days of buying` : ''}. Clients can see and buy it right away.`;
+    }
+    case 'create_product':
+      return `Add the product ${cardName(a.name)} for sale at ${cardPrice(a.price)}.`;
+    case 'complete_task':
+      return `Mark the task ${cardName(await taskTitle(ctx, a.task_id))} as done`;
     case 'update_client': {
       const change = await clientContactChange(a, ctx);
       if (!change) return `Update client ${await clientLabel(ctx, a.client_id)}`;
@@ -1544,6 +1581,25 @@ async function refuseBeforeApproval(name, a, ctx) {
   }
   if (name === 'create_booking') {
     try { await checkBookingArgs(ctx?.workspaceId, a); } catch (err) { return `${String(err?.message || err).replace(/\.$/, '')}. Nothing was changed.`; }
+  }
+  // The create tools, forget and complete_task: a call that cannot run
+  // gets its reason now, not a card the owner approves for nothing.
+  if (name === 'create_service' || name === 'create_package' || name === 'create_product') {
+    if (!String(a?.name || '').trim()) return 'name is required. Nothing was changed.';
+    const price = Number(name === 'create_service' ? (a?.price ?? 0) : a?.price);
+    if (!Number.isFinite(price) || price < 0) return 'price must be a non-negative number. Nothing was changed.';
+    if (name === 'create_package') {
+      const n = Math.floor(Number(a?.session_count));
+      if (!Number.isFinite(n) || n < 1) return 'session_count must be >= 1. Nothing was changed.';
+    }
+  }
+  if (name === 'forget') {
+    if (!String(a?.about || '').trim()) return 'Say what to forget. Nothing was changed.';
+    if ((await memoriesMatching(ctx?.workspaceId, a.about)).length === 0) return 'No saved note mentions that, so there is nothing to forget. Nothing was changed.';
+  }
+  if (name === 'complete_task') {
+    if (!a?.task_id) return 'task_id is required. Nothing was changed.';
+    if ((await taskTitle(ctx, a.task_id)) === null) return 'Task not found. Nothing was changed.';
   }
   return null;
 }
@@ -3537,6 +3593,12 @@ async function update_settings({ workspaceId, args }) {
   if (typeof args.category === 'string') basics.category = args.category;
   const b = validateBusinessBasics(basics);
   if (b.error) throw new Error(b.error);
+  // The database has to know the zone as well (validateTimezone): the
+  // reminder and invoice jobs use the stored name inside their queries.
+  if (b.patch.timezone) {
+    const tz = await validateTimezone(b.patch.timezone);
+    if (tz.error) throw new Error(tz.error);
+  }
   Object.assign(patch, b.patch);
 
   // Slug — canonical VALID_HANDLE + uniqueness (the old inline regex drifted).

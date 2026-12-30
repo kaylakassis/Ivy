@@ -43,20 +43,30 @@ async function handler(req, res) {
     // anywhere, leaving the Finance overdue KPI, the Overdue filter, and
     // Ivy's overdue-invoice queries permanently empty. Idempotent; runs
     // before the reminder loop so reminders and status agree.
+    // Each business's zone is read through pg_timezone_names (z.name),
+    // never straight from calendar_settings: a stored name this database
+    // does not know would make AT TIME ZONE throw and stop the job for
+    // every business. One like that counts as UTC.
     await sql`
       UPDATE invoices i SET status = 'overdue', updated_at = NOW()
-       WHERE i.status = 'sent'
+        FROM invoices i2
+        LEFT JOIN calendar_settings cs ON cs.workspace_id = i2.workspace_id
+        LEFT JOIN pg_timezone_names z ON z.name = cs.timezone
+       WHERE i2.id = i.id
+         AND i2.status = 'sent'
+         AND i.status = 'sent'
          AND i.due_date IS NOT NULL
-         AND i.due_date < (NOW() AT TIME ZONE COALESCE(
-               (SELECT cs.timezone FROM calendar_settings cs WHERE cs.workspace_id = i.workspace_id),
-               'UTC'))::date
+         AND i.due_date < (NOW() AT TIME ZONE COALESCE(z.name, 'UTC'))::date
     `;
     await sql`
       UPDATE invoices i SET status = 'sent', updated_at = NOW()
-       WHERE i.status = 'overdue'
-         AND (i.due_date IS NULL OR i.due_date >= (NOW() AT TIME ZONE COALESCE(
-               (SELECT cs.timezone FROM calendar_settings cs WHERE cs.workspace_id = i.workspace_id),
-               'UTC'))::date)
+        FROM invoices i2
+        LEFT JOIN calendar_settings cs ON cs.workspace_id = i2.workspace_id
+        LEFT JOIN pg_timezone_names z ON z.name = cs.timezone
+       WHERE i2.id = i.id
+         AND i2.status = 'overdue'
+         AND i.status = 'overdue'
+         AND (i.due_date IS NULL OR i.due_date >= (NOW() AT TIME ZONE COALESCE(z.name, 'UTC'))::date)
     `;
 
     const { shard, shards } = shardFromReq(req);
@@ -73,11 +83,12 @@ async function handler(req, res) {
              EXTRACT(DAY FROM NOW() - i.due_date::timestamp)::int AS days_overdue
            FROM invoices i
            LEFT JOIN calendar_settings cs ON cs.workspace_id = i.workspace_id
+           LEFT JOIN pg_timezone_names z ON z.name = cs.timezone
            WHERE i.status IN ('sent', 'overdue')
              AND i.payment_processing_at IS NULL
              AND i.archived_at IS NULL
              AND i.due_date IS NOT NULL
-             AND i.due_date < (NOW() AT TIME ZONE COALESCE(cs.timezone, 'UTC'))::date
+             AND i.due_date < (NOW() AT TIME ZONE COALESCE(z.name, 'UTC'))::date
              AND i.client_email IS NOT NULL
              AND (
                i.last_overdue_reminder_at IS NULL

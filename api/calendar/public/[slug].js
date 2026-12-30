@@ -59,6 +59,7 @@ import {
 import {
   badRequest, created, methodNotAllowed, notFound, ok, serverError,
 } from '../../_lib/json.js';
+import { hostShowsWorkspace } from '../../_lib/customDomains.js';
 
 export default async function handler(req, res) {
   if (!requireSameOrigin(req, res)) return;
@@ -107,6 +108,9 @@ async function getCalendar(req, res) {
     if (await guardVisit(req, res, settings.rows[0]?.workspace_id || missKey(slug))) return;
     if (settings.rows.length === 0) return notFound(res, 'No booking page for that handle');
     const s = settings.rows[0];
+    // On a business's own connected domain, only that business's booking
+    // page opens (api/_lib/customDomains.js).
+    if (!(await hostShowsWorkspace(req, s.workspace_id))) return notFound(res, 'No booking page for that handle');
 
     // Subscription lapsed: the page is archived. 200 with the archived
     // marker and nothing else - no services, slots or bookings leak.

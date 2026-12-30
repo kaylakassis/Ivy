@@ -370,7 +370,10 @@ async function run() {
   assert(/\/api\/documents\/file\?t=/.test(link) && r.body.document.finalPdfSha256 === done.final_pdf_sha256, 'owner sees a signed link and the file fingerprint');
   const t = new URL(link).searchParams.get('t');
   r = await call(fileHandler, { method: 'GET', query: { t } });
-  assert(r.statusCode === 302 && r.headers.location === done.final_pdf_url && /no-store/.test(r.headers['cache-control']), 'file link redirects to the copy, no-store');
+  // The file used to be reached with a redirect to its permanent storage
+  // address; the bytes now come through the link itself
+  // (tests/sec-doc-file-stream.test.mjs).
+  assert(r.statusCode === 200 && !r.headers.location && Buffer.from(r.body).equals(finalBytes) && /no-store/.test(r.headers['cache-control']), 'file link serves the copy itself, no-store, no storage address');
   r = await call(fileHandler, { method: 'GET', query: { t: t.slice(0, -3) + 'abc' } });
   assert(r.statusCode === 404, 'tampered file link refused');
   const expired = (await import('jsonwebtoken')).default.sign({ typ: 'docfile', d: doc.id, k: 'final' }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: -10 });

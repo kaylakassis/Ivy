@@ -11,6 +11,7 @@
 //               Used when a request arrives at the custom domain itself.
 
 import { sql } from './db.js';
+import { safeLegacyCss } from './siteCss.js';
 import { publicPolicy } from './cancellationPolicy.js';
 import { loadWorkspaceAccess } from './businessAccess.js';
 
@@ -22,6 +23,20 @@ function hostVariants(host) {
   if (!h) return [];
   const bare = h.replace(/^www\./, '');
   return Array.from(new Set([h, bare, `www.${bare}`]));
+}
+
+// Where an owner's "old page" rule may send a visitor: a page of the same
+// site, written as a path ("/" or "/pricing"). A rule used to accept any
+// web address, which made every site name on Ivy's own domain a link that
+// could land on a stranger's website. Returns the path, or null for
+// anything else (another site, "//host", a backslash, spaces).
+export function internalRedirectTarget(to) {
+  if (typeof to !== 'string') return null;
+  const t = to.trim();
+  if (!t || t.length > 500) return null;
+  if (!/^\/(?![/\\])[^\s\\]*$/.test(t)) return null;
+  if (/[\u0000-\u001f\u007f]/.test(t)) return null;
+  return t;
 }
 
 // Result shape:
@@ -138,7 +153,8 @@ export async function loadPublicSite({ handle, slug, host }) {
       handle:       r.handle,
       businessName: r.business_name,
       template:     r.template,
-      customCss:    r.custom_css || '',
+      // Old code-era styling, minus what could mislead a visitor (siteCss.js).
+      customCss:    safeLegacyCss(r.custom_css),
       fontPair:     r.font_pair || null,
       publishedAt:  r.published_at,
       seoTitle:        r.seo_title || null,

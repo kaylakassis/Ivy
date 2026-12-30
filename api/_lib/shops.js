@@ -351,12 +351,29 @@ export async function slugTaken(slug, exceptShopId = null) {
   return rows.length > 0;
 }
 
+// An invite addressed to an email belongs to whoever reads that inbox. An
+// account can be opened on any address without confirming it, so matching
+// on the address alone let a stranger see, accept or decline an invite
+// meant for another business. The address counts only once this business's
+// owner has confirmed it. Returns the normalised address, or null.
+export async function confirmedOwnerEmail(workspaceId, ownerEmail) {
+  const email = ownerEmail ? normalizeAccountEmail(ownerEmail) : null;
+  if (!email || !workspaceId) return null;
+  const { rows } = await sql`
+    SELECT u.email FROM workspaces w JOIN users u ON u.id = w.owner_id
+     WHERE w.id = ${workspaceId} AND u.email_verified_at IS NOT NULL AND u.deleted_at IS NULL
+     LIMIT 1`;
+  return rows[0] && normalizeAccountEmail(rows[0].email) === email ? email : null;
+}
+
 // Everything the Shops screen needs for one workspace: shops it owns,
 // shops it is listed on, and invites waiting for it (by workspace or by
 // the owner's email).
 export async function shopsForWorkspace(workspaceId, ownerEmail = null) {
   const owned = await sql`SELECT * FROM shops WHERE owner_workspace_id = ${workspaceId} ORDER BY created_at ASC`;
-  const email = ownerEmail ? normalizeAccountEmail(ownerEmail) : null;
+  // An invite sent to an email address is only shown to the owner who has
+  // confirmed that address (confirmedOwnerEmail below).
+  const email = await confirmedOwnerEmail(workspaceId, ownerEmail);
   const { rows: memberRows } = await sql.query(
     `${MEMBER_SELECT}
       WHERE (sm.workspace_id = $1 OR (sm.workspace_id IS NULL AND sm.status = 'invited' AND $2::text IS NOT NULL AND LOWER(sm.invite_email) = $2))
@@ -501,8 +518,10 @@ export async function inviteMember({ shop, email, inviterUser }) {
   if ((active.rows[0]?.n || 0) >= MAX_SHOP_MEMBERS) throw new ShopError(400, `A shop page lists up to ${MAX_SHOP_MEMBERS} businesses`);
 
   // Does this email already own an Ivy business? Then the invite is bound
-  // to that workspace right away (and they get a push).
-  const user = (await sql`SELECT id, name FROM users WHERE LOWER(email) = ${addr} AND deleted_at IS NULL LIMIT 1`).rows[0] || null;
+  // to that workspace right away (and they get a push). Only for an account
+  // that has confirmed the address: anyone can open an account on an
+  // address they do not own, and that must not capture the invite.
+  const user = (await sql`SELECT id, name FROM users WHERE LOWER(email) = ${addr} AND deleted_at IS NULL AND email_verified_at IS NOT NULL LIMIT 1`).rows[0] || null;
   const targetWs = user ? await ownedWorkspaceOf(user.id) : null;
   if (targetWs && targetWs === shop.owner_workspace_id) throw new ShopError(400, 'That is your own business. You are already on your shop page.');
 
@@ -638,6 +657,7 @@ export async function inviteInfo(found) {
 //   no_business      the user owns no Ivy business
 //   plan_required    their plan, trial or comp is not active
 //   wrong_email      an email invite accepted by a different account
+//   email_unconfirmed  the right address, but the account never confirmed it
 //   own_shop         the shop owner cannot accept their own invite
 export async function acceptInvite({ found, user }) {
   const { shop, member, kind } = found;
@@ -650,6 +670,12 @@ export async function acceptInvite({ found, user }) {
     if (member.workspace_id && member.workspace_id !== ws) throw new ShopError(403, 'This invite was sent to a different business.', 'wrong_email');
     if (!member.workspace_id && member.invite_email && normalizeAccountEmail(member.invite_email) !== normalizeAccountEmail(user.email)) {
       throw new ShopError(403, `This invite was sent to ${member.invite_email}. Sign in with that email to accept it.`, 'wrong_email');
+    }
+    // The right account, but its address was never confirmed, so it has
+    // not been shown to be theirs (this also covers an invite tied to a
+    // business before that was checked).
+    if (member.invite_email && !(await confirmedOwnerEmail(ws, user.email))) {
+      throw new ShopError(403, 'Confirm your email address first. Open the link in the confirmation email we sent you (Ivy can send it again from the notice at the top of the app), then open this invite again.', 'email_unconfirmed');
     }
   }
   // Does this workspace already have a row at this shop? (left earlier,
@@ -1160,7 +1186,8 @@ export async function publishedShopSlugs() {
 
 // Accountability partner: invites waiting for this business.
 export async function shopInvitesWaiting(workspaceId, ownerEmail = null) {
-  const email = ownerEmail ? normalizeAccountEmail(ownerEmail) : null;
+  // By address only once the owner has confirmed it (confirmedOwnerEmail).
+  const email = await confirmedOwnerEmail(workspaceId, ownerEmail);
   const { rows } = await sql.query(
     `SELECT sm.id, s.name FROM shop_members sm JOIN shops s ON s.id = sm.shop_id
       WHERE sm.status = 'invited' AND sm.invite_expires_at > NOW()

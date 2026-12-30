@@ -45,7 +45,7 @@ export default async function handler(req, res) {
     if (!title) return badRequest(res, 'Title is required');
     const descBody = body.body ? String(body.body).slice(0, 4000) : null;
     const severity = VALID_SEVERITY.has(body.severity) ? body.severity : 'minor';
-    const url = body.url ? String(body.url).slice(0, 500) : null;
+    const url = reportedPage(body.url);
     const viewport = body.viewport ? String(body.viewport).slice(0, 32) : null;
     const appVersion = body.appVersion ? String(body.appVersion).slice(0, 64) : null;
     const userAgent = req.headers?.['user-agent']?.toString().slice(0, 500) || null;
@@ -85,6 +85,33 @@ export default async function handler(req, res) {
   }
 }
 
+// The "page" a report came from is whatever the sender says it is, and it
+// is put in front of operators as a link (the email below, and the Admin
+// screen). So it is kept only when it is a page of Ivy itself: an https
+// address on Ivy's own domain, or the address the phone app runs on
+// (which is not a web page and is never made a link). Anything else, a
+// stranger's website included, is dropped. Exported for tests.
+const OWN_WEB_HOSTS = new Set(['joinivy.ai', 'www.joinivy.ai']);
+const APP_ORIGINS = new Set(['capacitor://localhost', 'https://localhost', 'http://localhost']);
+function parsePage(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try { return new URL(raw.trim().slice(0, 500)); } catch { return null; }
+}
+export function isOwnWebPage(raw) {
+  const u = parsePage(raw);
+  if (!u || u.protocol !== 'https:' || u.username || u.password) return false;
+  const host = u.hostname.toLowerCase();
+  if (OWN_WEB_HOSTS.has(host)) return true;
+  try { return host === new URL(appUrl()).hostname.toLowerCase() && host !== 'localhost'; } catch { return false; }
+}
+export function reportedPage(raw) {
+  const u = parsePage(raw);
+  if (!u) return null;
+  if (isOwnWebPage(raw)) return u.toString().slice(0, 500);
+  if (!u.username && !u.password && APP_ORIGINS.has(`${u.protocol}//${u.host}`)) return u.toString().slice(0, 500);
+  return null;
+}
+
 // The operators are whoever is on SUPER_ADMIN_EMAIL right now (already
 // lowercased and deduplicated). Accounts labelled user_type='super_admin'
 // used to be added as well; that label outlives being taken off the list
@@ -115,7 +142,9 @@ async function notifyAdminOfBug({ id, severity, title, body, url, reporterEmail,
   const detailRows = [
     ['Severity',    `<span style="color:${sevColor};font-weight:600;">${escapeHtml(sevLabel)}</span>`],
     ['Reporter',    escapeHtml(reporterEmail || '(unknown)')],
-    ['Page',        url ? `<a href="${escapeHtml(url)}" style="color:#5CC98E;text-decoration:underline;">${escapeHtml(url)}</a>` : '(not provided)'],
+    // A link only when it is a page of Ivy itself; the app's own address
+    // (not a web page) is shown as plain text.
+    ['Page',        url ? (isOwnWebPage(url) ? `<a href="${escapeHtml(url)}" style="color:#5CC98E;text-decoration:underline;">${escapeHtml(url)}</a>` : escapeHtml(url)) : '(not provided)'],
     ['Viewport',    escapeHtml(viewport || '(not provided)')],
     ['App version', escapeHtml(appVersion || '(not provided)')],
     ['User agent',  escapeHtml((userAgent || '').slice(0, 200)) || '(not provided)'],

@@ -2,6 +2,7 @@
 // POST /api/website/discard-draft). The iPhone app runs older editor code
 // against this, so fields are only ever added, never renamed or removed.
 import { domainProofRecord } from './customDomains.js';
+import { safeLegacyCss } from './siteCss.js';
 
 export function serializeWebsite(row) {
   if (!row) return null;
@@ -22,7 +23,9 @@ export function serializeWebsite(row) {
     template:      row.template,
     sections:      row.sections || [],
     pages:         Array.isArray(row.pages) ? row.pages : [],
-    customCss:     row.custom_css || '',
+    // What visitors are served of it (siteCss.js), so the editor's preview
+    // and its "extra styling" note match the live site.
+    customCss:     safeLegacyCss(row.custom_css),
     fontPair:      row.font_pair || null,
     customDomain:  row.custom_domain,
     domainStatus:  row.domain_status || null,

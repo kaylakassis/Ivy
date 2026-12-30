@@ -120,7 +120,12 @@ export async function fetchDueBookings(cursor, shardFilter = '') {
   // wall-clock in the workspace's IANA timezone. A null tz falls back
   // to UTC for legacy rows. This matches slotEpochMs() in JS so the
   // SQL prefilter and the per-row math agree.
-  const startTs = `((b.date::timestamp + make_interval(mins => b.start_min)) AT TIME ZONE COALESCE(cs.timezone, 'UTC'))`;
+  // The zone is read through pg_timezone_names (z.name), never straight
+  // from cs.timezone: a stored name this database does not know made
+  // AT TIME ZONE throw and failed the whole batch, every business in it.
+  // Such a row is treated as UTC here, and the same z.name is what the
+  // per-row math below gets, so the two still agree.
+  const startTs = `((b.date::timestamp + make_interval(mins => b.start_min)) AT TIME ZONE COALESCE(z.name, 'UTC'))`;
   const inWindow = (arr) => `EXISTS (
         SELECT 1 FROM unnest(${arr}) AS m
         WHERE m > 0 AND (${startTs} - make_interval(mins => m))
@@ -134,7 +139,7 @@ export async function fetchDueBookings(cursor, shardFilter = '') {
       b.date, b.start_min, b.end_min, b.notes, b.staff_id, b.created_at,
       b.reminders_sent, b.sms_sent, b.push_sent, b.owner_reminders_sent,
       s.name AS service_name, s.prep_instructions,
-      cs.biz_name, cs.timezone, cs.client_reminders, cs.owner_reminders,
+      cs.biz_name, z.name AS timezone, cs.client_reminders, cs.owner_reminders,
       ou.id AS owner_user_id, ou.email AS owner_email,
       hu.id AS helper_user_id,
       rb.client_beats, rb.owner_beats
@@ -143,6 +148,7 @@ export async function fetchDueBookings(cursor, shardFilter = '') {
     LEFT JOIN users ou ON ou.id = w.owner_id AND ou.deleted_at IS NULL
     LEFT JOIN services s ON s.id = b.service_id AND s.workspace_id = b.workspace_id
     LEFT JOIN calendar_settings cs ON cs.workspace_id = b.workspace_id
+    LEFT JOIN pg_timezone_names z ON z.name = cs.timezone
     LEFT JOIN clients c ON c.id = b.client_id AND c.workspace_id = b.workspace_id
     LEFT JOIN staff_members sm ON sm.id = b.staff_id AND sm.workspace_id = b.workspace_id
           AND sm.active = TRUE AND sm.user_id IS NOT NULL AND sm.user_id <> w.owner_id
@@ -153,8 +159,8 @@ export async function fetchDueBookings(cursor, shardFilter = '') {
     WHERE b.cancelled_at IS NULL
       -- A booking request the owner has not approved is not an appointment yet.
       AND (b.requested_at IS NULL OR b.request_decided_at IS NOT NULL)
-      AND b.date BETWEEN (NOW() AT TIME ZONE COALESCE(cs.timezone, 'UTC'))::date - INTERVAL '1 day'
-                     AND (NOW() AT TIME ZONE COALESCE(cs.timezone, 'UTC'))::date + INTERVAL '8 days'
+      AND b.date BETWEEN (NOW() AT TIME ZONE COALESCE(z.name, 'UTC'))::date - INTERVAL '1 day'
+                     AND (NOW() AT TIME ZONE COALESCE(z.name, 'UTC'))::date + INTERVAL '8 days'
       -- The same window as a plain UTC date range (every time zone's
       -- "today" is within one day of UTC's), so idx_bookings_date_active
       -- narrows the scan instead of reading every booking on the

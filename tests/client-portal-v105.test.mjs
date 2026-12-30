@@ -84,7 +84,7 @@ async function mkBusiness(tag, owner) {
     VALUES (${owner.id}, 'active', NOW() + INTERVAL '30 days', NOW()) RETURNING id`;
   const wid = w.rows[0].id;
   await sql`INSERT INTO calendar_settings (workspace_id, biz_name, slug, address_label, brand_logo_url)
-    VALUES (${wid}, ${'Biz ' + tag}, ${`cp105-${tag}-${STAMP}`}, ${'1 Main St, ' + tag}, ${'https://abc.public.blob.vercel-storage.com/ws/' + wid + '/logo.png'})`;
+    VALUES (${wid}, ${'Biz ' + tag}, ${`cp105-${tag}-${STAMP}`}, ${'1 Main St, ' + tag}, ${'https://abc123store.public.blob.vercel-storage.com/ws/' + wid + '/logo.png'})`;
   const s = await sql`INSERT INTO services (workspace_id, name, duration_minutes, price, location_label, cancellation_fee_amount, cancellation_window_hours)
     VALUES (${wid}, ${'Cut ' + tag}, 60, 50, ${'Suite ' + tag}, 15, 24) RETURNING id`;
   return { wid, serviceId: s.rows[0].id };
@@ -205,7 +205,7 @@ async function run() {
   assert(throws(() => assertUserUploadPathname('photo.jpg', me.id)), 'unprefixed refused');
   assert(throws(() => assertUserUploadPathname(`ws/${bizA.wid}/p.jpg`, me.id)), 'workspace folder refused');
   assert(throws(() => assertUploadPathname(`user/${me.id}/p.jpg`, bizA.wid)), 'workspace token can never write into a user folder');
-  assert(blobPathnameForUser(`https://abc.public.blob.vercel-storage.com/user/${me.id}/p.jpg`, me.id) === `user/${me.id}/p.jpg`, 'own blob URL resolves');
+  assert(blobPathnameForUser(`https://abc123store.public.blob.vercel-storage.com/user/${me.id}/p.jpg`, me.id) === `user/${me.id}/p.jpg`, 'own blob URL resolves');
   assert(blobPathnameForUser(`https://evil.example.com/user/${me.id}/p.jpg`, me.id) === null, 'other host is not ours');
 
   console.log('\n[6] /api/me/photo-token');
@@ -226,16 +226,16 @@ async function run() {
   // (tests/portal-profile-sharing.test.mjs); this person shares with both.
   await call(profileHandler, { method: 'PATCH', cookie: me.cookie, body: { shareWith: [myA, myB] } });
   const patch = (photoUrl, who = me) => call(profileHandler, { method: 'PATCH', cookie: who.cookie, body: { photoUrl } });
-  const mineUrl = `https://abc.public.blob.vercel-storage.com/user/${me.id}/photo-x1.jpg`;
+  const mineUrl = `https://abc123store.public.blob.vercel-storage.com/user/${me.id}/photo-x1.jpg`;
   r = await patch(mineUrl);
   assert(r.statusCode === 200 && r.body?.profile?.photoUrl === mineUrl, `own uploaded photo saved (${r.statusCode})`);
   const both = await sql`SELECT photo_url FROM clients WHERE id IN (${myA}, ${myB})`;
   assert(both.rows.every((x) => x.photo_url === mineUrl), 'saved on every business I am a client of');
   const otherRow = await sql`SELECT photo_url FROM clients WHERE id = ${otherA}`;
   assert(otherRow.rows[0].photo_url !== mineUrl, "another client's row untouched");
-  r = await patch(`https://abc.public.blob.vercel-storage.com/user/${other.id}/photo.jpg`);
+  r = await patch(`https://abc123store.public.blob.vercel-storage.com/user/${other.id}/photo.jpg`);
   assert(r.statusCode === 400, `someone else's uploaded file refused (${r.statusCode})`);
-  r = await patch(`https://abc.public.blob.vercel-storage.com/ws/${bizA.wid}/clients/x.jpg`);
+  r = await patch(`https://abc123store.public.blob.vercel-storage.com/ws/${bizA.wid}/clients/x.jpg`);
   assert(r.statusCode === 400, `a business's file refused (${r.statusCode})`);
   r = await patch('javascript:alert(1)');
   assert(r.statusCode === 400, `javascript: refused (${r.statusCode})`);
@@ -244,7 +244,7 @@ async function run() {
   r = await patch('https://images.example.com/me.jpg');
   assert(r.statusCode === 200, `older app's https link still accepted (${r.statusCode})`);
   // A photo the business set for me (in its own folder) re-saves fine.
-  const bizPhoto = `https://abc.public.blob.vercel-storage.com/ws/${bizA.wid}/clients/photo.jpg`;
+  const bizPhoto = `https://abc123store.public.blob.vercel-storage.com/ws/${bizA.wid}/clients/photo.jpg`;
   await sql`UPDATE clients SET photo_url = ${bizPhoto} WHERE id = ${myA}`;
   r = await patch(bizPhoto);
   assert(r.statusCode === 200, `unchanged existing photo re-saves (${r.statusCode})`);

@@ -9,10 +9,11 @@
 
 import { warmupDbOnce } from '../../_lib/db.js';
 import { ensureSchemaApplied } from '../../_lib/ensureSchema.js';
-import { loadPublicSite } from '../../_lib/publicSite.js';
+import { loadPublicSite, internalRedirectTarget } from '../../_lib/publicSite.js';
 import { renderSiteHtml } from '../../_lib/siteHtml.js';
 import { loadWorkspaceAccess, renderArchivedHtml } from '../../_lib/businessAccess.js';
 import { guardVisit, missKey } from '../../_lib/activityWatch.js';
+import { hostShowsWorkspace } from '../../_lib/customDomains.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -32,6 +33,8 @@ export default async function handler(req, res) {
     const result = await loadPublicSite({ handle, slug: '' });
     if (await guardVisit(req, res, result.kind === 'ok' ? result.workspaceId : missKey(handle), { html: true })) return;
     if (result.kind !== 'ok') return notFound(res, handle);
+    // A connected domain shows its own business and no other.
+    if (!(await hostShowsWorkspace(req, result.workspaceId))) return notFound(res, handle);
     const access = await loadWorkspaceAccess(result.workspaceId);
     if (!access.active && !access.everActive) return notFound(res, handle);
     if (!access.active) return archived(res, access);
@@ -73,6 +76,7 @@ function archived(res, access) {
 
 function notFound(res, handle) {
   res.statusCode = 404;
+  res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   return res.end(`<!doctype html><html><head><title>Site not found</title><meta name="robots" content="noindex"/></head><body><h1>Site not found</h1><p>No published site for "${escapeHtml(handle || '')}".</p></body></html>`);
 }
@@ -96,16 +100,17 @@ function matchRedirect(rules, currentSlug) {
   const slug = String(currentSlug || '').toLowerCase();
   for (const r of rules) {
     if (!r || !r.from || !r.to) continue;
-    if (String(r.from).toLowerCase() === slug) return r.to;
+    // Only ever to a page of this same site (older rules could name any
+    // web address; those are no longer followed).
+    const to = internalRedirectTarget(r.to);
+    if (to && String(r.from).toLowerCase() === slug) return to;
   }
   return null;
 }
 
 function redirect(res, target, handle) {
-  // Targets starting with / route within the site; others are external.
-  const url = String(target).startsWith('/')
-    ? `/site/${handle}${target}`
-    : String(target);
+  // matchRedirect only returns a path inside the site.
+  const url = `/site/${handle}${target}`;
   res.statusCode = 301;
   res.setHeader('Location', url);
   return res.end();

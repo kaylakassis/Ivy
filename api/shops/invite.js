@@ -6,14 +6,14 @@
 // Accepting binds the invite to the business the signed-in user OWNS, and
 // only when that business has an active plan, trial or comp. An email
 // invite can only be accepted by that email's account.
-import { requireUser, readSession, normalizeAccountEmail } from '../_lib/auth.js';
+import { requireUser, readSession } from '../_lib/auth.js';
 import { sql } from '../_lib/db.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { readBody } from '../_lib/body.js';
 import { enforce, getClientIp } from '../_lib/rate-limit.js';
 import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
 import { recordWorkspaceAudit } from '../_lib/audit.js';
-import { findInvite, inviteInfo, acceptInvite, declineInvite, ownedWorkspaceOf, serializeShop, isUuid, ShopError } from '../_lib/shops.js';
+import { findInvite, inviteInfo, acceptInvite, declineInvite, ownedWorkspaceOf, confirmedOwnerEmail, serializeShop, isUuid, ShopError } from '../_lib/shops.js';
 import { loadWorkspaceAccess } from '../_lib/businessAccess.js';
 import { badRequest, methodNotAllowed, ok, serverError } from '../_lib/json.js';
 
@@ -22,7 +22,8 @@ const DEAD = 'This invite link is not valid any more. Ask the shop to send a new
 async function findInviteForUser(inviteId, user) {
   if (!isUuid(inviteId) || !user) return null;
   const ws = await ownedWorkspaceOf(user.id);
-  const email = normalizeAccountEmail(user.email);
+  // By address only for an owner who has confirmed that address.
+  const email = await confirmedOwnerEmail(ws, user.email);
   const { rows } = await sql.query(
     `SELECT * FROM shop_members WHERE id = $1 AND status = 'invited' AND invite_expires_at > NOW()
        AND (workspace_id = $2 OR (workspace_id IS NULL AND LOWER(invite_email) = $3)) LIMIT 1`,

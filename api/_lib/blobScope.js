@@ -21,6 +21,52 @@ export const UPLOAD_ROOT = 'ws';
 // <store>.public.blob.vercel-storage.com; the bare host also appears.
 const BLOB_HOST_RE = /^(?:[a-z0-9-]+\.)*blob\.vercel-storage\.com$/i;
 
+// ── This app's own storage ──────────────────────────────────────────────
+// Anyone can open a Blob store of their own, put a file at ws/<their
+// workspace id>/..., and replace it whenever they like. So "it is on Blob
+// storage" proves nothing: a stored address is ours only when it is in
+// OUR store. The store's id is the fourth part of the storage token
+// (vercel_blob_rw_<storeId>_<secret>, the same rule the storage library
+// uses) and is the first label of every address the store serves:
+//   <storeId>.public.blob.vercel-storage.com
+//   <storeId>.private.blob.vercel-storage.com
+// BLOB_EXTRA_STORE_IDS (comma-separated store ids) names any older store
+// whose files are still referenced, should the project ever change stores.
+// Without a token there is no store to compare with: outside production
+// (local runs, tests) any Blob host passes as before; in production
+// nothing does.
+function ownStoreIds() {
+  const ids = [];
+  const fromToken = String(process.env.BLOB_READ_WRITE_TOKEN || '').split('_')[3];
+  if (fromToken) ids.push(fromToken);
+  for (const extra of String(process.env.BLOB_EXTRA_STORE_IDS || '').split(',')) {
+    if (extra.trim()) ids.push(extra.trim());
+  }
+  return ids.map((id) => id.toLowerCase()).filter((id) => /^[a-z0-9][a-z0-9-]*$/.test(id));
+}
+
+// True when `host` serves this app's own Blob store.
+export function isOwnBlobHost(host) {
+  if (typeof host !== 'string' || !BLOB_HOST_RE.test(host)) return false;
+  const ids = ownStoreIds();
+  if (ids.length === 0) {
+    return !(process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production');
+  }
+  const h = host.toLowerCase();
+  return ids.some((id) => h === `${id}.public.blob.vercel-storage.com`
+    || h === `${id}.private.blob.vercel-storage.com`
+    || h === `${id}.blob.vercel-storage.com`);
+}
+
+// True when `url` is a plain https address of a file in this app's own
+// store (no sign-in part, no port). Says nothing about whose file it is:
+// pair it with blobPathnameForWorkspace / blobPathnameForUser for that.
+export function isOwnBlobUrl(url) {
+  let u;
+  try { u = new URL(String(url)); } catch { return false; }
+  return u.protocol === 'https:' && !u.username && !u.password && !u.port && isOwnBlobHost(u.hostname);
+}
+
 export class UploadScopeError extends Error {
   constructor(message = 'Upload path must be inside your workspace') {
     super(message);
@@ -38,15 +84,16 @@ export function uploadPrefix(workspaceId) {
   return `${UPLOAD_ROOT}/${workspaceId}/`;
 }
 
-// True when `host` is a Vercel Blob host (*.blob.vercel-storage.com,
-// *.public.blob.vercel-storage.com or the bare host).
+// True when `host` serves this app's own Blob store (isOwnBlobHost above).
+// It used to accept any Blob host, which let a file kept in someone
+// else's store pass every check below.
 export function isBlobHost(host) {
-  return typeof host === 'string' && BLOB_HOST_RE.test(host);
+  return isOwnBlobHost(host);
 }
 
 // Resolve a stored URL or bare pathname to the Blob pathname IF it
 // belongs to `workspaceId`; null otherwise. Accepts:
-//   • an https URL on a Vercel Blob host whose path starts with the prefix
+//   • an https URL in this app's own Blob store whose path starts with the prefix
 //   • a bare pathname (no scheme) that starts with the prefix
 // Anything else - another host, another workspace's prefix, a legacy
 // unprefixed pathname, path traversal, garbage - is null, and callers

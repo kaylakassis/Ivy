@@ -37,6 +37,19 @@ export function isPlatformHost(host) {
   );
 }
 
+// True when `url` is an https page of Ivy itself (the marketed domain, or
+// the host this page is loaded from). Used before text a user supplied is
+// turned into a link for an operator (Admin > bug reports): reports saved
+// before the server started checking can name any website.
+export function isIvyWebPage(url) {
+  let u;
+  try { u = new URL(String(url || '')); } catch { return false; }
+  if (u.protocol !== 'https:' || u.username || u.password) return false;
+  const h = u.hostname.toLowerCase();
+  if (h === 'joinivy.ai' || h === 'www.joinivy.ai') return true;
+  return typeof window !== 'undefined' && h === String(window.location.hostname || '').toLowerCase();
+}
+
 // The URL a business owner should share for their site:
 //   • their VERIFIED custom domain when connected (https://theirdomain.com)
 //   • otherwise their Ivy address (https://joinivy.ai/<handle>) once the

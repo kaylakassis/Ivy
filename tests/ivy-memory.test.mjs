@@ -44,11 +44,13 @@ async function run() {
 
     console.log('\n[4] forget removes matching notes, scoped to the workspace');
     // wsB tries to forget wsA's fact — must affect nothing in wsA.
-    const fCross = await executeIvyTool('forget', { about: 'rates' }, { workspaceId: wsB });
+    // forget waits for the owner's Approve (tests/sec-ivy-approval-creates
+    // .test.mjs); these are the approved runs.
+    const fCross = await runApprovedTool('forget', { about: 'rates' }, { workspaceId: wsB });
     assert(fCross.forgot === 0, 'cross-workspace forget removes nothing');
     assert((await executeIvyTool('list_memories', {}, { workspaceId: wsA })).memories.length === 2, 'wsA still has 2');
     // wsA forgets its own.
-    const f = await executeIvyTool('forget', { about: 'rates' }, { workspaceId: wsA });
+    const f = await runApprovedTool('forget', { about: 'rates' }, { workspaceId: wsA });
     assert(f.forgot === 1, 'forgot the 1 matching note');
     const lm2 = await executeIvyTool('list_memories', {}, { workspaceId: wsA });
     assert(lm2.memories.length === 1 && /December/.test(lm2.memories[0]), 'only the non-matching note remains');

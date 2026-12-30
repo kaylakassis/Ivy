@@ -67,6 +67,7 @@ async function notifyNewBookingImpl({ workspaceId, bookingId, source = 'public',
         cs.biz_name,
         cs.slug,
         cs.timezone,
+        cs.biz_contact,
         w.owner_id,
         u.email AS owner_email,
         u.name AS owner_name,
@@ -668,7 +669,7 @@ async function notifyBookingRescheduledImpl({ workspaceId, bookingId, oldDateISO
         b.date, b.start_min, b.end_min, b.staff_id,
         b.video_room_url, b.location_address, b.created_at, b.updated_at,
         s.name AS service_name, s.location_type, s.location_label,
-        cs.biz_name, cs.timezone,
+        cs.biz_name, cs.timezone, cs.biz_contact,
         w.owner_id,
         u.email AS owner_email, u.name AS owner_name
       FROM bookings b

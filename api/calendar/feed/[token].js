@@ -82,8 +82,11 @@ export default async function handler(req, res) {
 
     res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
     // Subscribed clients should re-fetch frequently. 15 minutes balances
-    // freshness with load.
-    res.setHeader('Cache-Control', 'public, max-age=900, s-maxage=900');
+    // freshness with load. `private`: only the calendar app that asked may
+    // keep its copy. A shared cache (the CDN in front of this function)
+    // must not, or a link the owner has just replaced would keep answering
+    // from that cache for another 15 minutes.
+    res.setHeader('Cache-Control', 'private, max-age=900');
     res.setHeader('Content-Disposition', 'inline; filename="ivy-bookings.ics"');
     return res.status(200).send(ics);
   } catch (err) {
