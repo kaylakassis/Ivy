@@ -50,6 +50,19 @@ The webhook rows are written from the catch blocks of `/api/webhooks/*`,
 `api/_lib/webhookFailures.js`. Writing a row never changes what the webhook returns to
 the provider. Rows older than 30 days are pruned by `db-prune`.
 
+Only someone who may run a job, or a delivery that looks like the provider's own, leaves
+a record. A request to a cron address without the cron secret, the admin secret or an
+operator's session is answered 401 and writes nothing to `cron_runs`. A webhook request
+that carries no signature at all (no `Stripe-Signature`, no Square or Twilio signature
+header, no PayPal transmission headers, no `Authorization` for RevenueCat) is refused as
+before and writes nothing to `webhook_failures`: the addresses are public, and those are
+strangers and scanners, not a rotated secret. A delivery that is signed in the provider's
+form and fails the check is still recorded and still counts toward `webhook_signature`.
+Someone who imitates the form of a signature can therefore still add rows; without the
+secret that cannot be told from a real delivery with a wrong secret, so when
+`webhook_signature` fires, compare with the provider's own webhook dashboard: if the
+provider shows no failed deliveries, the rows are not from the provider.
+
 ## How often you hear about it
 
 State lives in the `ops_alert_state` table, one row per key.

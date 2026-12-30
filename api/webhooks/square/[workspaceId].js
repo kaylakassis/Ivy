@@ -48,7 +48,7 @@ async function handler(req, res) {
     try {
       event = verifyWebhook({ rawBody, headers: req.headers, notificationUrl });
     } catch (e) {
-      await recordWebhookFailure({ source: 'square', eventType: SIGNATURE_FAILURE, message: e.message });
+      await recordWebhookFailure({ source: 'square', eventType: SIGNATURE_FAILURE, message: e.message, req });
       return res.status(400).json({ error: e.message });
     }
     eventType = event?.type || null;

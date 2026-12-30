@@ -35,7 +35,17 @@ export function requireSameOrigin(req, res) {
   stampRequestId(req, res);
 
   if (SAFE_METHODS.has(req.method)) return true;
+  if (sameOriginRequest(req)) return true;
 
+  res.status(403).json({ error: 'Forbidden: cross-site request blocked' });
+  return false;
+}
+
+// The check itself, for any method, answering nothing: true when the
+// request's Origin/Referer say it came from this site (or from the app).
+// requireSameOrigin above is this plus the 403; api/_lib/cronAuth.js uses
+// it directly, because it has no response to write to.
+export function sameOriginRequest(req) {
   const host = siteHost(req);
   if (!host) return true;
 
@@ -54,9 +64,7 @@ export function requireSameOrigin(req, res) {
   // shown inside a sandboxed frame on a customer's site).
   const rawOrigin = String(req.headers.origin || '').trim();
   if (rawOrigin && !origin) {
-    if (referer && referer === host) return true;
-    res.status(403).json({ error: 'Forbidden: cross-site request blocked' });
-    return false;
+    return !!referer && referer === host;
   }
 
   // If neither header is present, fall back to the SameSite cookie defense.
@@ -79,7 +87,6 @@ export function requireSameOrigin(req, res) {
     return true;
   }
 
-  res.status(403).json({ error: 'Forbidden: cross-site request blocked' });
   return false;
 }
 

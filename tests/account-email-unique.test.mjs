@@ -41,13 +41,16 @@ function makeRes() {
     end(s) { this.body = s; return this; },
   };
 }
+// Sign-up without `confirmFirst` (signed in at once) is only answered that
+// way for the iPhone app builds that predate it, so these requests say they
+// come from the app (api/auth/signup.js).
 function makeReq(body) {
   return {
     method: 'POST', url: '/test', query: {}, body,
     headers: {
       'content-type': 'application/json',
       origin: 'http://localhost:3000', host: 'localhost:3000',
-      'x-forwarded-for': nextIp(),
+      'x-forwarded-for': nextIp(), 'x-client-platform': 'ios',
     },
   };
 }

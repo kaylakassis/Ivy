@@ -53,7 +53,7 @@ async function handler(req, res) {
     const proto = req.headers['x-forwarded-proto'] || 'https';
     const url = `${proto}://${req.headers.host}${req.url || '/api/webhooks/twilio/sms'}`;
     if (!verifyTwilioSignature({ url, params, signature: req.headers['x-twilio-signature'] })) {
-      await recordWebhookFailure({ source: 'twilio', eventType: SIGNATURE_FAILURE, message: 'Invalid signature' });
+      await recordWebhookFailure({ source: 'twilio', eventType: SIGNATURE_FAILURE, message: 'Invalid signature', req });
       res.statusCode = 403;
       return res.end('Invalid signature');
     }

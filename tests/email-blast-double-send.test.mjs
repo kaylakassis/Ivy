@@ -45,6 +45,9 @@ async function mkUser(tag, type) {
   const id = (await sql`INSERT INTO users (email, password_hash, name, email_verified_at, user_type)
     VALUES (${`blast2-${tag}-${S}@example.com`}, 'x', ${tag}, NOW(), ${type}) RETURNING id`).rows[0].id;
   ids.push(id);
+  // An operator is an account on the SUPER_ADMIN_EMAIL allowlist; the
+  // user_type label alone opens nothing (api/_lib/admin.js).
+  if (type === 'super_admin') process.env.SUPER_ADMIN_EMAIL = [process.env.SUPER_ADMIN_EMAIL, `blast2-${tag}-${S}@example.com`].filter(Boolean).join(',');
   return id;
 }
 

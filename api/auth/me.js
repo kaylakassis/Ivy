@@ -1,7 +1,7 @@
 // GET /api/auth/me - returns the current user or 401.
 import { sql } from '../_lib/db.js';
 import { requireUser, readSession, isNativeClient, invalidateUserCache } from '../_lib/auth.js';
-import { emailIsSuperAdmin, ensureSuperAdminPromotion } from '../_lib/admin.js';
+import { isOperatorAccount, ensureSuperAdminPromotion } from '../_lib/admin.js';
 import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION, PRIOR_TERMS_VERSIONS, LEGAL_EFFECTIVE_AT, LEGAL_EFFECTIVE_LABEL, inLegalNoticePeriod, hasAcceptedCurrentTerms, hasAcceptedCurrentPrivacy } from '../_lib/legal.js';
 import { methodNotAllowed, ok, serverError } from '../_lib/json.js';
 
@@ -57,9 +57,9 @@ export default async function handler(req, res) {
       }
     }
 
-    // Auto-promote known super-admin emails to user_type='super_admin'
-    // in the DB so subsequent requireSuperAdmin checks can rely on the
-    // column even if env-var routing drifts. Idempotent + best-effort.
+    // Keep the user_type='super_admin' label in step with the allowlist:
+    // set for a confirmed address that is on it, cleared for an account
+    // that no longer is (api/_lib/admin.js). Idempotent + best-effort.
     await ensureSuperAdminPromotion(user);
 
     // Surface impersonation state to the frontend so it can show a
@@ -85,9 +85,9 @@ export default async function handler(req, res) {
     const canDeferTerms = needsTermsAcceptance && inLegalNoticePeriod() && PRIOR_TERMS_VERSIONS.includes(user.terms_version);
 
     return ok(res, {
-      // Surface isSuperAdmin from either path so the frontend knows
-      // whether to render the Admin tab. Email-match OR db-column.
-      user: { ...user, isSuperAdmin: emailIsSuperAdmin(user.email) || user.user_type === 'super_admin' },
+      // Surface isSuperAdmin so the frontend knows whether to render the
+      // Admin tab: the same rule the admin endpoints apply.
+      user: { ...user, isSuperAdmin: isOperatorAccount(user) },
       impersonating,
       terms: {
         currentVersion: CURRENT_TERMS_VERSION,

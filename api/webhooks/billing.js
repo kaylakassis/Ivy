@@ -62,7 +62,7 @@ async function handler(req, res) {
         secret: webhookSecret,
       });
     } catch (err) {
-      await recordWebhookFailure({ source: 'billing', eventType: SIGNATURE_FAILURE, message: err.message });
+      await recordWebhookFailure({ source: 'billing', eventType: SIGNATURE_FAILURE, message: err.message, req });
       return res.status(400).json({ error: `Webhook verification failed: ${err.message}` });
     }
     eventType = event.type;

@@ -257,7 +257,11 @@ async function main() {
     midRun = (await sql`SELECT finished_at, ok FROM cron_runs WHERE name = ${probeName}`).rows;
     res.status(200).json({ ok: true, sent: 2 });
   });
+  // The scheduler's request. A request with no password is refused by the
+  // job itself and is no longer written down as a run.
   await wrapped({ method: 'GET', headers: {}, query: {} }, mkRes());
+  assert(midRun === null || midRun.length === 0, 'a visit with no password leaves no run behind');
+  await wrapped({ method: 'GET', headers: { authorization: `Bearer ${process.env.CRON_SECRET}` }, query: {} }, mkRes());
   assert(midRun?.length === 1 && midRun[0].finished_at === null, 'a row exists while the run is still going');
   const after = (await sql`SELECT finished_at, ok, metrics FROM cron_runs WHERE name = ${probeName}`).rows;
   assert(after.length === 1 && after[0].finished_at && after[0].ok === true && after[0].metrics?.sent === 2, 'the same row is completed at the end (one row per run)');

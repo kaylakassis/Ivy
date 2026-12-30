@@ -16,6 +16,7 @@ import { Icons } from '../../components/Icons.jsx';
 import { useAuth } from '../../lib/auth.jsx';
 import { useUserContext } from '../../lib/userContext.jsx';
 import Referrals from '../referrals/Referrals.jsx';
+import SignOutEverywhere from './SignOutEverywhere.jsx';
 import TwoFactor from './TwoFactor.jsx';
 import { api, apiFetch, httpError } from '../../lib/api.js';
 import { BlockedCard, ReportsCard, ownerModeration } from '../../components/Moderation.jsx';
@@ -292,6 +293,9 @@ function Row({ label, value }) {
 
 function DeleteAccountModal({ email, onCancel, onConfirmed }) {
   const [confirm, setConfirm] = useState('');
+  // The server asks for the password too: the email alone is no secret to
+  // someone using a session that was left open or copied.
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr]   = useState(null);
   // Optional: why they are leaving. Sent just before the account goes; it
@@ -311,7 +315,7 @@ function DeleteAccountModal({ email, onCancel, onConfirmed }) {
       // api.post, not fetch: it reaches the server from the iPhone app and
       // carries the app's sign-in. A bare fetch failed there, so an account
       // could not be deleted from inside the app.
-      await api.post('/account/delete', { confirmEmail: confirm.trim() });
+      await api.post('/account/delete', { confirmEmail: confirm.trim(), password });
       onConfirmed();
     } catch (ex) {
       setErr(ex.message || 'Could not delete account');
@@ -357,6 +361,18 @@ function DeleteAccountModal({ email, onCancel, onConfirmed }) {
             }}/>
         </label>
 
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
+          <span style={{ fontSize: 12, fontWeight: 550, color: 'var(--fg-2)' }}>Your password</span>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+            required autoComplete="current-password"
+            style={{
+              width: '100%', padding: '10px 12px', borderRadius: 10,
+              border: '1px solid var(--border-strong)',
+              background: 'var(--surface)', outline: 'none',
+              fontSize: 14, color: 'var(--fg)',
+            }}/>
+        </label>
+
         <details data-delete-why style={{ marginBottom: 14 }}>
           <summary style={{ fontSize: 13, fontWeight: 550, color: 'var(--fg-2)', cursor: 'pointer' }}>
             Would you tell us why you are leaving? (optional)
@@ -379,12 +395,12 @@ function DeleteAccountModal({ email, onCancel, onConfirmed }) {
           <button type="button" className="btn btn-outline" onClick={onCancel}
             style={{ flex: 1, justifyContent: 'center' }}>Cancel</button>
           <button type="submit" className="btn btn-primary"
-            disabled={busy || !matches}
+            disabled={busy || !matches || !password}
             style={{
               flex: 2, justifyContent: 'center',
               background: 'var(--danger)', borderColor: 'var(--danger)',
               color: '#fff',
-              opacity: (busy || !matches) ? 0.6 : 1,
+              opacity: (busy || !matches || !password) ? 0.6 : 1,
             }}>
             {busy ? 'Deleting…' : 'Delete forever'}
           </button>
@@ -1754,6 +1770,7 @@ function SecurityCard() {
         </button>
       </div>
       <TwoFactor/>
+      <SignOutEverywhere/>
       {info?.available && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
           <div style={{ flex: 1, minWidth: 0 }}>

@@ -220,7 +220,13 @@ export function AuthProvider({ children }) {
     return r;
   }, []);
 
-  const signOut = useCallback(async () => {
+  // signOut({ everywhere: true }) is "Sign out everywhere" (Account,
+  // Security): the server ends every session this account has, on every
+  // device. That one must really happen, so if the server cannot be
+  // reached it throws and this device stays signed in. The plain sign-out
+  // below still follows it (a second, harmless request).
+  const signOut = useCallback(async (opts) => {
+    const everywhere = opts?.everywhere === true;
     // Release this device's notifications from the account first, while
     // the session is still valid: otherwise the next person to sign in on
     // this phone or browser would keep getting this account's pushes (and
@@ -230,6 +236,7 @@ export function AuthProvider({ children }) {
     // marketing visitor downloads, does not carry it; the signed-in shells
     // already loaded it, so this resolves at once.
     await import('./push.js').then((m) => m.detachPushForSignOut()).catch(() => {});
+    if (everywhere) await api.post('/auth/logout', { everywhere: true });
     // Always clear local auth state even if the network call fails, so the
     // user is never stuck "logged in" with no feedback when offline / on a 5xx.
     try { await api.post('/auth/logout'); }

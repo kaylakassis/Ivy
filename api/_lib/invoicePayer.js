@@ -19,7 +19,7 @@
 //                   fresh link is the proof there.
 // Anything else returns null and the page offers "Pay by card" only.
 import { sql } from './db.js';
-import { readSession } from './auth.js';
+import { readSession, sessionEnded } from './auth.js';
 
 // How long a link made in the portal may use the saved card. Long enough
 // to read the invoice and tap pay; short enough that the link is useless
@@ -45,7 +45,7 @@ export async function savedCardPayerProof(req, inv, tokenHash) {
     const u = rows[0];
     if (!u || u.deleted_at) return null;
     // Same rule as requireUser: a session from before a password change is dead.
-    if (u.password_changed_at && session.iat && session.iat * 1000 < new Date(u.password_changed_at).getTime()) return null;
+    if (sessionEnded(session, u.password_changed_at)) return null;
     if (u.client_user_id) return u.client_user_id === u.id ? 'session' : null;
     // Not linked to any account yet: the portal would link it to this
     // account on their next visit (myClientIds), on the same condition.

@@ -5,7 +5,9 @@ import { sql } from '../api/_lib/db.js';
 await ensureSchemaApplied();
 await sql.query("DELETE FROM users WHERE email LIKE 'runner-%@test.local'");
 
-const HEADERS = { origin: 'http://localhost:3001', host: 'localhost:3001', 'user-agent': 'runner/1.0' };
+// 'x-client-platform': sign-up without confirmFirst is signed in at once only
+// for the iPhone app builds that predate it (api/auth/signup.js).
+const HEADERS = { origin: 'http://localhost:3001', host: 'localhost:3001', 'user-agent': 'runner/1.0', 'x-client-platform': 'ios' };
 let cookie = '';
 function makeRes() {
   return {

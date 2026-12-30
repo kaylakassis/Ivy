@@ -32,12 +32,16 @@ function mockRes() {
   };
 }
 let ipN = 0;
-function req({ method = 'GET', body = {}, query = {}, cookie } = {}) {
+function req({ method = 'GET', body = {}, query = {}, cookie, headers = {} } = {}) {
   ipN++;
   return { method, url: '/test', query, body,
     headers: { 'content-type': 'application/json', origin: 'http://localhost:3000', host: 'localhost:3000',
-      'x-forwarded-for': `198.51.100.${(ipN % 200) + 10}`, ...(cookie ? { cookie } : {}) } };
+      'x-forwarded-for': `198.51.100.${(ipN % 200) + 10}`, ...(cookie ? { cookie } : {}), ...headers } };
 }
+// Sign-up without `confirmFirst` (signed in at once) is only answered that
+// way for the iPhone app builds that predate it, so these requests say they
+// come from the app (api/auth/signup.js).
+const OLD_APP = { 'x-client-platform': 'ios' };
 const STAMP = Date.now();
 const wsRow = async (id) => (await sql`SELECT subscription_status, trial_ends_at, subscription_period_end, comp_until FROM workspaces WHERE id = ${id}`).rows[0];
 
@@ -45,7 +49,9 @@ let adminId, adminCookie, cleanupUserIds = [];
 async function run() {
   try {
     await ensureSchemaApplied();
-    // Super admin (matches requireSuperAdmin's user_type check).
+    // Super admin: on the SUPER_ADMIN_EMAIL allowlist (the user_type label
+    // alone opens nothing, api/_lib/admin.js).
+    process.env.SUPER_ADMIN_EMAIL = [process.env.SUPER_ADMIN_EMAIL, `comp-admin-${STAMP}@example.com`].filter(Boolean).join(',');
     const a = await sql`INSERT INTO users (email, password_hash, name, email_verified_at, user_type)
       VALUES (${`comp-admin-${STAMP}@example.com`}, 'x', 'Admin', NOW(), 'super_admin') RETURNING id`;
     adminId = a.rows[0].id;
@@ -61,7 +67,7 @@ async function run() {
 
     console.log('\n[2] signup with the invited email → comped only once the email is confirmed');
     r = mockRes();
-    await signupHandler(req({ method: 'POST', body: {
+    await signupHandler(req({ method: 'POST', headers: OLD_APP, body: {
       email: `comp-new-${STAMP}@example.com`, name: 'Comped User',
       password: 'sufficiently-long-pass-123',
       acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION,

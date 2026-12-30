@@ -119,7 +119,7 @@ async function main() {
     'that is at least 14 days after the Terms were published on November 29, 2026, as the Terms promise');
 
   console.log('\n[3] an older iPhone app');
-  const signup = (email, terms, extra = {}) => { ipN++; return call(signupHandler, { method: 'POST', body: {
+  const signup = (email, terms, extra = {}) => { ipN++; return call(signupHandler, { method: 'POST', headers: { 'x-client-platform': 'ios', origin: 'capacitor://localhost' }, body: {
     email, password: 'a-good-password-123', name: 'Terms Tester', acceptedTermsVersion: terms, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION,
     accountEmailsConsent: true, formToken: issueFormToken(Date.now() - 5000), ...extra } }); };
   const oldEmail = `terms-old-${S}@example.com`;

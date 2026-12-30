@@ -288,7 +288,8 @@ async function run() {
     // ════════════════════════════════════════════════════════════════
     console.log('\n[8] the screen');
     const ui = readFileSync(new URL('../src/features/account/TwoFactor.jsx', import.meta.url), 'utf8');
-    assert(/if \(anyOn && mode !== 'app-password'\) \{ open\('app-password'\); return; \}/.test(ui) && /api\.post\('\/auth\/totp\/enroll', anyOn \? \{ password \} : \{\}\)/.test(ui), 'with 2-step on, "Set up" asks for the password and sends it');
+    // The password is now asked for the first setup too, not only with 2-step on.
+    assert(/if \(mode !== 'app-password'\) \{ open\('app-password'\); return; \}/.test(ui) && /api\.post\('\/auth\/totp\/enroll', \{ password \}\)/.test(ui), '"Set up" asks for the password and sends it, with 2-step on or off');
     const panel = ui.slice(ui.indexOf("mode === 'app-password' && ("), ui.indexOf("mode === 'app-setup' && setup && ("));
     assert(/Confirm your password to add an authenticator app\./.test(panel) && /label="Continue"/.test(panel) && !/[—–]/.test(panel), 'the prompt says why, in plain words');
 

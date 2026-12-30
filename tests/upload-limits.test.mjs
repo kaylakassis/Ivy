@@ -52,6 +52,9 @@ async function mkOwner(tag, { admin = false } = {}) {
   const u = await sql`INSERT INTO users (email, password_hash, name, email_verified_at, user_type)
     VALUES (${`uploads-${tag}-${S}@example.com`}, 'x', 'Upload Owner', NOW(), ${admin ? 'super_admin' : 'regular'}) RETURNING id`;
   userIds.push(u.rows[0].id);
+  // An operator is an account on the SUPER_ADMIN_EMAIL allowlist; the
+  // user_type label alone opens nothing (api/_lib/admin.js).
+  if (admin) process.env.SUPER_ADMIN_EMAIL = [process.env.SUPER_ADMIN_EMAIL, `uploads-${tag}-${S}@example.com`].filter(Boolean).join(',');
   const w = await sql`INSERT INTO workspaces (owner_id, subscription_status, subscription_period_end, onboarded_at)
     VALUES (${u.rows[0].id}, 'active', NOW() + INTERVAL '30 days', NOW()) RETURNING id`;
   return { userId: u.rows[0].id, workspaceId: w.rows[0].id, cookie: `ivy_session=${signSession(u.rows[0].id)}`, prefix: uploadPrefix(w.rows[0].id) };

@@ -13,7 +13,7 @@ import {
   verifyMfaToken, readMfaCookie, clearMfaCookie,
   signSession, setSessionCookieClearingMfa, isNativeClient,
 } from '../../_lib/auth.js';
-import { emailIsSuperAdmin } from '../../_lib/admin.js';
+import { isOperatorAccount } from '../../_lib/admin.js';
 import { readBody } from '../../_lib/body.js';
 import { decrypt } from '../../_lib/secrets.js';
 import { base32Decode, matchTotpStep, totpSecretKey, hashBackupCode } from '../../_lib/totp.js';
@@ -192,7 +192,7 @@ export default async function handler(req, res) {
         id: user.id, email: user.email, name: user.name,
         created_at: user.created_at, email_verified_at: user.email_verified_at,
         user_type: user.user_type,
-        isSuperAdmin: emailIsSuperAdmin(user.email) || user.user_type === 'super_admin',
+        isSuperAdmin: isOperatorAccount(user),
       },
     };
     if (isNativeClient(req)) payload.token = token;

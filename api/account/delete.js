@@ -6,6 +6,13 @@
 //     (server-side check), so a malicious tab can't trigger deletion just
 //     by sliding past CSRF.
 //   • Requires the same-origin check + authenticated session.
+//   • Requires proof that the person asking is the owner and not someone
+//     holding a copied or left-open session (the email is no secret to
+//     them): { password }, checked against the account. An iPhone app from
+//     before this has no password field, so a request without one is
+//     accepted only from a session that signed in within the last 10
+//     minutes; otherwise the answer tells them to sign out, sign in again
+//     and delete within 10 minutes. Deleting stays possible in every build.
 //
 // Cascade strategy: workspaces.owner_id has ON DELETE CASCADE → deleting
 // the user row drops the workspace, which cascades to every workspace-
@@ -14,7 +21,11 @@
 //
 // After delete we clear the session cookie so the browser is signed out.
 import { sql } from '../_lib/db.js';
-import { requireUser, clearSessionCookie, invalidateUserCache, refuseImpersonated } from '../_lib/auth.js';
+import {
+  requireUser, clearSessionCookie, invalidateUserCache, refuseImpersonated,
+  verifyPassword, signedInWithin,
+} from '../_lib/auth.js';
+import { enforce } from '../_lib/rate-limit.js';
 import { invalidateOwnerWorkspace } from '../_lib/clientPortal.js';
 import { invalidateHelperCache } from '../_lib/helpers.js';
 import { readBody } from '../_lib/body.js';
@@ -46,6 +57,25 @@ export default async function handler(req, res) {
     }
     if (confirmEmail !== (user.email || '').toLowerCase()) {
       return badRequest(res, "Email doesn't match the account we're about to delete");
+    }
+
+    // The password, or a sign-in in the last 10 minutes (see the top of
+    // this file). 403, not 401: the app reads a 401 here as "signed out".
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (password) {
+      // Five tries per 15 minutes per account, so this cannot be used to
+      // guess the password with a borrowed session.
+      if (await enforce(req, res, [{ key: `account:delete:${user.id}`, max: 5, windowSeconds: 15 * 60 }])) return;
+      const { rows: pwRows } = await sql`SELECT password_hash FROM users WHERE id = ${user.id}`;
+      if (!pwRows[0]?.password_hash || !(await verifyPassword(password, pwRows[0].password_hash))) {
+        recordAudit(req, { actor: user, targetUserId: user.id, action: 'account.delete.failed', meta: { reason: 'wrong_password' } });
+        return res.status(403).json({ error: 'Wrong password.', code: 'wrong_password' });
+      }
+    } else if (!signedInWithin(req)) {
+      return res.status(403).json({
+        error: 'To delete your account, confirm your password. If there is nowhere to type it, sign out, sign in again, and delete your account within 10 minutes.',
+        code: 'password_required',
+      });
     }
 
     // Snapshot identity for the confirmation email before the DELETE

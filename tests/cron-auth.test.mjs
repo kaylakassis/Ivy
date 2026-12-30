@@ -43,9 +43,23 @@ async function main() {
   console.log('\n[3] super-admin session');
   const sa = (await sql`INSERT INTO users (email, password_hash, name, email_verified_at, user_type) VALUES (${`cron-sa-${S}@example.com`}, 'x', 'SA', NOW(), 'super_admin') RETURNING id`).rows[0];
   const plain = (await sql`INSERT INTO users (email, password_hash, name, email_verified_at) VALUES (${`cron-plain-${S}@example.com`}, 'x', 'P', NOW()) RETURNING id`).rows[0];
-  assert(await cronAuthorized(req({ cookie: `ivy_session=${signSession(sa.id)}` })) === true, 'super-admin session → true');
-  assert(await cronAuthorized(req({ cookie: `ivy_session=${signSession(plain.id)}` })) === false, 'ordinary session → false');
-  assert(await cronAuthorized(req({ cookie: 'ivy_session=garbage' })) === false, 'garbage cookie → false');
+  // An admin session runs a job only from the admin screen: a POST from
+  // this site, by an account on the SUPER_ADMIN_EMAIL allowlist. (It used
+  // to be accepted on any request, and for anyone labelled super_admin.)
+  const post = (headers) => ({ ...req({ origin: 'http://localhost:3000', ...headers }), method: 'POST' });
+  const saCookie = { cookie: `ivy_session=${signSession(sa.id)}` };
+  // Once the list names anyone, the label alone opens nothing. (With no
+  // list configured at all the label still counts: sec-admin-allowlist.)
+  const savedList = process.env.SUPER_ADMIN_EMAIL;
+  process.env.SUPER_ADMIN_EMAIL = `cron-someone-else-${S}@example.com`;
+  assert(await cronAuthorized(post(saCookie)) === false, 'the super_admin label alone, not on the list → false');
+  process.env.SUPER_ADMIN_EMAIL = `cron-sa-${S}@example.com`;
+  assert(await cronAuthorized(post(saCookie)) === true, 'super-admin session, POST from this site → true');
+  assert(await cronAuthorized(req(saCookie)) === false, 'the same session on a GET (a link) → false');
+  assert(await cronAuthorized(post({ ...saCookie, origin: 'https://evil.example' })) === false, 'the same session posted from another site → false');
+  assert(await cronAuthorized(post({ cookie: `ivy_session=${signSession(plain.id)}` })) === false, 'ordinary session → false');
+  assert(await cronAuthorized(post({ cookie: 'ivy_session=garbage' })) === false, 'garbage cookie → false');
+  if (savedList === undefined) delete process.env.SUPER_ADMIN_EMAIL; else process.env.SUPER_ADMIN_EMAIL = savedList;
 
   console.log('\n[4] a cron handler uses it');
   let res = mockRes();

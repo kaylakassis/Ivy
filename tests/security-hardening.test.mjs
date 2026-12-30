@@ -131,7 +131,8 @@ async function run() {
     const owner = await mkOwner('owner');
     const victimEmail = `sec-victim-${S}@example.com`;
     const victimClient = (await sql`INSERT INTO clients (workspace_id, name, email, stage) VALUES (${owner.workspaceId}, 'Victim', ${victimEmail}, 'active') RETURNING id`).rows[0];
-    r = await call(signupHandler, { body: { mode: 'client', email: victimEmail, password: 'attacker-pass-1234', name: 'Mallory', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION } });
+    // The older iPhone app's sign-up: the only one still signed in before confirming.
+    r = await call(signupHandler, { headers: { 'x-client-platform': 'ios' }, body: { mode: 'client', email: victimEmail, password: 'attacker-pass-1234', name: 'Mallory', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION } });
     assert(r.statusCode === 200 || r.statusCode === 201, `client signup accepted (${r.statusCode})`);
     const attackerId = r.body?.user?.id;
     if (attackerId) userIds.push(attackerId);

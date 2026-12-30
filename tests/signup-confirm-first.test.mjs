@@ -190,7 +190,8 @@ async function main() {
 
   console.log('\n[6] iPhone apps from before this');
   const legacy = addr('legacy');
-  const lg = await call(signupHandler, form(legacy, PW));
+  const OLD_APP = { headers: { 'x-client-platform': 'ios' } };
+  const lg = await call(signupHandler, form(legacy, PW), OLD_APP);
   const lu = await userOf(legacy);
   assert(lg.statusCode === 201 && lg.body.user?.email === legacy && hasSession(lg) && lu.confirm_required === false, 'an older app (no flag) still gets an account and is signed in at once');
   li = await call(loginHandler, { email: legacy, password: PW });
@@ -200,7 +201,7 @@ async function main() {
   const codes = [];
   for (let i = 0; i < 7; i++) {
     await sql`DELETE FROM rate_limits WHERE key = ${`signup:ip:${oneIp}`}`;   // isolate the cap under test from the general sign-up cap
-    codes.push((await call(signupHandler, form(taken, PW), { ip: oneIp })).statusCode);
+    codes.push((await call(signupHandler, form(taken, PW), { ip: oneIp, ...OLD_APP })).statusCode);
   }
   assert(codes.slice(0, 5).every((c) => c === 400) && codes.slice(5).every((c) => c === 429), `the old "already has an account" answer is capped at five an hour per network (${codes.join(',')})`);
 

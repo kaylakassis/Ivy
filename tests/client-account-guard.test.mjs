@@ -50,8 +50,11 @@ async function call(handler, { method = 'GET', body, userId, query = {}, native 
   await handler(req, res);
   return res;
 }
+// Sign-up without `confirmFirst` (signed in at once) is only answered that
+// way for the iPhone app builds that predate it, so these requests say they
+// come from the app (api/auth/signup.js).
 const signup = (email, extra = {}) => call(signupHandler, {
-  method: 'POST',
+  method: 'POST', native: true,
   body: { email, name: 'Casey Test', password: 'sufficiently-long-pass-123', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION, ...extra },
 });
 const userByEmail = async (email) => (await sql`SELECT id, signup_role, user_type FROM users WHERE LOWER(email) = ${email.toLowerCase()}`).rows[0];

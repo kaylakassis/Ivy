@@ -8,6 +8,7 @@
 // mask the cron's own success/failure status to the caller. The
 // metrics insert itself is wrapped in try/catch.
 import { sql } from './db.js';
+import { cronAuthorized } from './cronAuth.js';
 
 // Wrap a cron handler. The wrapper:
 //   1. Runs the handler.
@@ -21,6 +22,12 @@ import { sql } from './db.js';
 //   export default trackCron('booking-reminders', async (req, res) => { ... });
 export function trackCron(name, handler) {
   return async function trackedCronHandler(req, res) {
+    // Only a caller who may run the job leaves a record. A stranger opening
+    // a cron address used to be recorded as a failed run (the handler's 401
+    // counted as "not ok"), so anyone could make every job look broken and
+    // bury a real failure. The handler still makes its own check and gives
+    // its own answer; this only decides whether the run is written down.
+    if (!(await cronAuthorized(req))) return handler(req, res);
     const startedAt = new Date();
     const t0 = Date.now();
     // Record the run as it STARTS, then complete the row at the end. A run

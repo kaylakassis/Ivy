@@ -87,7 +87,11 @@ async function main() {
   console.log('\n[3] isSuperAdminBySession revocation rules');
   const sa = await user(`sa-plain-${S}@example.com`, { type: 'super_admin' });
   const saTok = signSession(sa.id);
-  assert((await isSuperAdminBySession(sessReq(saTok))) === true, 'DB super_admin → true');
+  // Was: "DB super_admin → true". The label alone no longer counts; the
+  // allowlist is checked on every request.
+  assert((await isSuperAdminBySession(sessReq(saTok))) === false, 'the super_admin label alone → false');
+  process.env.SUPER_ADMIN_EMAIL += `,sa-plain-${S}@example.com`;
+  assert((await isSuperAdminBySession(sessReq(saTok))) === true, 'on the allowlist and confirmed → true');
   await sql`UPDATE users SET password_changed_at = NOW() + INTERVAL '2 minutes' WHERE id = ${sa.id}`;
   assert((await isSuperAdminBySession(sessReq(saTok))) === false, 'session older than password_changed_at → false');
   await sql`UPDATE users SET password_changed_at = NULL, deleted_at = NOW() WHERE id = ${sa.id}`;
@@ -99,7 +103,7 @@ async function main() {
   const vTok = signSession(victim.id);
   res = mockRes();
   assert(!!(await requireUser(sessReq(vTok), res)), 'session valid before the change');
-  await sleep(1100); // iat is whole seconds; the stamp is NOW() - 1s
+  await sleep(5); // the stamp is NOW(); the session was signed a moment before
   res = mockRes();
   await adminUserPatch(adminReq({ method: 'PATCH', query: { id: victim.id }, body: { password: 'Brand-new-pass-1!' } }), res);
   assert(res.statusCode === 200, `PATCH password → 200 (${res.statusCode})`);

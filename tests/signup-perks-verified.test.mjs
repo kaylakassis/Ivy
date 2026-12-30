@@ -48,19 +48,23 @@ function mockRes() {
   };
 }
 let ipN = 0;
-function req({ method = 'GET', body = {}, query = {}, cookie } = {}) {
+function req({ method = 'GET', body = {}, query = {}, cookie, headers = {} } = {}) {
   ipN++;
   return { method, url: '/test', query, body,
     headers: { 'content-type': 'application/json', origin: 'http://localhost:3000', host: 'localhost:3000',
-      'x-forwarded-for': `203.0.113.${(ipN % 200) + 20}`, ...(cookie ? { cookie } : {}) } };
+      'x-forwarded-for': `203.0.113.${(ipN % 200) + 20}`, ...(cookie ? { cookie } : {}), ...headers } };
 }
+// Sign-up without `confirmFirst` (signed in at once) is only answered that
+// way for the iPhone app builds that predate it, so these requests say they
+// come from the app (api/auth/signup.js).
+const OLD_APP = { 'x-client-platform': 'ios' };
 const STAMP = `${Date.now()}${Math.floor(Math.random() * 1e4)}`;
 const em = (t) => `perk-${t}-${STAMP}@example.com`;
 const cleanupUsers = [];
 
 async function signup(email) {
   const r = mockRes();
-  await signupHandler(req({ method: 'POST', body: {
+  await signupHandler(req({ method: 'POST', headers: OLD_APP, body: {
     email, name: 'Perk Person', password: 'sufficiently-long-pass-123',
     acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION,
   } }), r);
@@ -90,6 +94,9 @@ async function run() {
     await ensureSchemaApplied();
     priorMode = await getLaunchMode();
     if (priorMode !== 'open') await setLaunchMode('open');
+    // An operator is an account on the SUPER_ADMIN_EMAIL allowlist; the
+    // user_type label alone opens nothing (api/_lib/admin.js).
+    process.env.SUPER_ADMIN_EMAIL = [process.env.SUPER_ADMIN_EMAIL, em('admin')].filter(Boolean).join(',');
     const a = await sql`INSERT INTO users (email, password_hash, name, email_verified_at, user_type)
       VALUES (${em('admin')}, 'x', 'Admin', NOW(), 'super_admin') RETURNING id`;
     cleanupUsers.push(a.rows[0].id);
@@ -116,7 +123,7 @@ async function run() {
     ctx = await me(other.id);
     assert(ctx.pendingCompInvite === false, 'an owner with no invite gets pendingCompInvite=false');
     // The sign-up response itself reveals nothing about invites.
-    assert(!('pendingCompInvite' in (await (async () => { const r = mockRes(); await signupHandler(req({ method: 'POST', body: { email: em('probe'), name: 'P', password: 'sufficiently-long-pass-123', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION } }), r); if (r.body?.user?.id) cleanupUsers.push(r.body.user.id); return r.body || {}; })())), 'sign-up response carries no invite signal');
+    assert(!('pendingCompInvite' in (await (async () => { const r = mockRes(); await signupHandler(req({ method: 'POST', headers: OLD_APP, body: { email: em('probe'), name: 'P', password: 'sufficiently-long-pass-123', acceptedTermsVersion: CURRENT_TERMS_VERSION, acceptedPrivacyVersion: CURRENT_PRIVACY_VERSION } }), r); if (r.body?.user?.id) cleanupUsers.push(r.body.user.id); return r.body || {}; })())), 'sign-up response carries no invite signal');
 
     console.log('\n[2] confirming the email grants both, exactly once');
     const { r: v1, tok } = await verify(s1.id);

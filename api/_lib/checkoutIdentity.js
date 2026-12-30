@@ -16,7 +16,7 @@
 // client id carried in the checkout's own metadata, never by the Stripe
 // customer.
 import { sql } from './db.js';
-import { readSession } from './auth.js';
+import { readSession, sessionEnded } from './auth.js';
 
 export async function buyerIsSignedInAs(req, email) {
   const want = String(email || '').trim().toLowerCase();
@@ -30,7 +30,7 @@ export async function buyerIsSignedInAs(req, email) {
     const u = rows[0];
     if (!u || u.deleted_at || !u.email_verified_at) return false;
     // Same rule as requireUser: a session from before a password change is dead.
-    if (u.password_changed_at && session.iat && session.iat * 1000 < new Date(u.password_changed_at).getTime()) return false;
+    if (sessionEnded(session, u.password_changed_at)) return false;
     return String(u.email || '').trim().toLowerCase() === want;
   } catch {
     return false;   // any doubt: treat as a stranger
