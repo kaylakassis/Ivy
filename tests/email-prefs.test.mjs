@@ -13,6 +13,7 @@
 
 import { ensureSchemaApplied } from '../api/_lib/ensureSchema.js';
 import { sql } from '../api/_lib/db.js';
+import { outbound } from './_lib/outbound.mjs';
 import {
   userAllowsEmail, clientAllowsEmail, clientAllowsEmailByAddress,
   EMAIL_NOTIFY_TYPES, CRITICAL_EMAIL_TYPES,
@@ -155,18 +156,35 @@ async function testSendWrappers(clientEmail) {
     'opted-out client (by email) marketing → muted');
 
   console.log('\n[9] Critical bypass: empty type sends regardless');
-  // Reset prefs so 'bookings' is allowed, then send with no type - should
-  // attempt Resend (and fail because we have a fake key, but the path
-  // gets through the prefs gate).
+  // Reset prefs so 'bookings' is allowed, then send with no type: it has
+  // to get through the prefs gate and reach the provider (answered in
+  // tests/_lib/outbound.mjs, which keeps what was sent).
   await sql`UPDATE users SET notification_prefs = '{}'::jsonb WHERE id = ${ownerId}`;
+  const before = outbound.emails.length;
   const result = await sendEmailToUser({
     userId: ownerId, type: undefined,
     to: 'noop@example.com', subject: 'critical-no-type', html: '<p>x</p>',
   });
-  // RESEND_API_KEY is '__test__' so Resend will reject; sent=false but
-  // reason should NOT be 'muted' - it should be a Resend-shaped error.
-  assert(result.sent === false && result.reason !== 'muted',
-    'no-type send hits transport (reason ≠ muted)');
+  const handed = outbound.emails.slice(before);
+  assert(result.ok === true && result.sent === true,
+    `no-type send goes out (sent=${result.sent}, reason=${result.reason})`);
+  assert(handed.length === 1 && handed[0].subject === 'critical-no-type' && handed[0].to.includes('noop@example.com'),
+    'the provider was handed exactly that email');
+
+  // And when the provider refuses it: reported as a failed send with the
+  // provider's own reason, never as "muted" and never as a throw.
+  outbound.refuseEmail = true;
+  try {
+    const refused = await sendEmailToUser({
+      userId: ownerId, type: undefined,
+      to: 'noop@example.com', subject: 'critical-no-type-refused', html: '<p>x</p>',
+    });
+    assert(refused.ok === false && refused.sent === false && /^Resend 401/.test(refused.reason || ''),
+      `a refused send says so (reason: ${refused.reason})`);
+    assert(!outbound.emails.some((m) => m.subject === 'critical-no-type-refused'), 'and nothing was sent');
+  } finally {
+    outbound.refuseEmail = false;
+  }
 }
 
 // ─── Section 10: serialization + visibility-on-portal ──────────────

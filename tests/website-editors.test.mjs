@@ -16,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 import esbuild from 'esbuild';
 import { ensureSchemaApplied } from '../api/_lib/ensureSchema.js';
 import { sql } from '../api/_lib/db.js';
+import { outbound } from './_lib/outbound.mjs';
 import { signSession } from '../api/_lib/auth.js';
 import websiteHandler from '../api/website/index.js';
 import { renderSiteHtml } from '../api/_lib/siteHtml.js';
@@ -278,8 +279,24 @@ async function run() {
     assert(/Say which list with list_field: tiers, rows/.test(r.error || ''), 'two lists: Ivy is asked which one');
     r = await executeIvyTool('edit_website_section', { action: 'add', page_slug: '', type: 'countdown', data: { endDate: 'someday' } }, ctx);
     assert(/endDate must be a date and time/.test(r.error || ''), 'bad countdown date refused');
+    // The address lookup service is answered here: found the first time,
+    // down the second. The pin is a nicety, never a condition of saving.
+    const mapSections = async () => (await sql`SELECT pages FROM websites WHERE workspace_id = ${A.workspaceId}`).rows[0].pages
+      .flatMap((p) => p.sections || []).filter((x) => x.type === 'map');
+    let lookedUp = null;
+    outbound.answer('nominatim.openstreetmap.org', (url) => { lookedUp = url.searchParams.get('q'); return { body: [{ lat: '38.8976763', lon: '-77.0365298' }] }; });
     r = await runApprovedTool('edit_website_section', { action: 'add', page_slug: '', type: 'map', data: { address: '1600 Pennsylvania Ave NW, Washington, DC', showMap: true } }, ctx);
     assert(r.ok && r.added.address && !('__geocode' in r.added), 'map section saved from an address (pin looked up when possible, never required)');
+    assert(lookedUp === '1600 Pennsylvania Ave NW, Washington, DC', 'the address typed is the address looked up');
+    let maps = await mapSections();
+    const pinned = maps.find((x) => x.id === r.added.id);
+    assert(pinned && pinned.data.lat === 38.8976763 && pinned.data.lng === -77.0365298, `the pin found is saved with the section (${pinned?.data.lat}, ${pinned?.data.lng})`);
+    outbound.answer('nominatim.openstreetmap.org', () => ({ status: 503, body: {} }));
+    r = await runApprovedTool('edit_website_section', { action: 'add', page_slug: '', type: 'map', data: { address: '10 Downing Street, London', showMap: true } }, ctx);
+    maps = await mapSections();
+    const unpinned = maps.find((x) => x.id === r.added?.id);
+    assert(r.ok && unpinned && unpinned.data.address === '10 Downing Street, London' && unpinned.data.lat == null && unpinned.data.lng == null,
+      'lookup service down: the section still saves, address only, no pin');
     const saved = (await sql`SELECT pages FROM websites WHERE workspace_id = ${A.workspaceId}`).rows[0].pages;
     assert(!JSON.stringify(saved).includes('__geocode'), 'no lookup marker is stored');
   }

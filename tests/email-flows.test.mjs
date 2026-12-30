@@ -10,6 +10,7 @@
 
 import { ensureSchemaApplied } from '../api/_lib/ensureSchema.js';
 import { sql } from '../api/_lib/db.js';
+import { outbound } from './_lib/outbound.mjs';
 import { notifyBookingCancellation, notifyBookingRescheduled } from '../api/_lib/bookingNotify.js';
 import { notifyInvoicePaid, notifyInvoiceOverdue } from '../api/_lib/invoiceNotify.js';
 import {
@@ -100,10 +101,11 @@ async function teardown() {
 }
 
 // Each section invokes a notify function; assertion is that it returns
-// without throwing. The notify functions wrap their internal Resend
-// call in try/catch and call reportError on failure, so a Resend
-// rejection (which we expect, since RESEND_API_KEY is fake) is the
-// correct path through the code.
+// without throwing. The email provider is answered in tests/_lib/
+// outbound.mjs, so these run the path where the send works. The notify
+// functions also wrap their send in try/catch and report a failure
+// instead of throwing; testProviderRefuses() runs them all again with the
+// provider refusing every send to hold them to that.
 async function testCancellation() {
   console.log('\n[1] notifyBookingCancellation - owner direction');
   await notifyBookingCancellation({ workspaceId, bookingId, source: 'owner' });
@@ -169,6 +171,33 @@ async function testSubscription() {
   assert(true, 'returns without throwing');
 }
 
+async function testProviderRefuses() {
+  console.log('\n[9b] the same notices when the provider refuses every send');
+  const sentSoFar = outbound.emails.length;
+  assert(sentSoFar > 0, `sections 1 to 9 handed real emails to the provider (${sentSoFar})`);
+  outbound.refuseEmail = true;
+  let threw = null;
+  try {
+    await notifyBookingCancellation({ workspaceId, bookingId, source: 'owner' });
+    await notifyBookingCancellation({ workspaceId, bookingId, source: 'client' });
+    await notifyBookingRescheduled({ workspaceId, bookingId, oldDateISO: yesterday, oldStartMin: 540, oldEndMin: 600, source: 'client' });
+    await notifyInvoicePaid({ workspaceId, invoiceId, totalAmount: 100, method: 'card' });
+    await notifyInvoiceOverdue({ workspaceId, invoiceId, daysOverdue: 3, viewUrl: 'http://localhost/invoice/x' });
+    await notifySubscriptionStarted({ workspaceId, periodEnd: new Date(Date.now() + 30 * 24 * 3600 * 1000), amountCents: 2900, currency: 'usd' });
+    await notifyUpcomingRenewal({ workspaceId, periodEnd: new Date(Date.now() + 3 * 24 * 3600 * 1000), amountCents: 2900, currency: 'usd' });
+    await notifyPaymentFailed({ workspaceId, amountCents: 2900, currency: 'usd', nextAttemptAt: new Date(Date.now() + 3 * 24 * 3600 * 1000) });
+    await notifySubscriptionCancelled({ workspaceId, endsAt: new Date(Date.now() + 30 * 24 * 3600 * 1000) });
+  } catch (e) {
+    threw = e;
+  } finally {
+    outbound.refuseEmail = false;
+  }
+  assert(threw === null, `none of the nine throws when its email is refused${threw ? ` (${threw.message})` : ''}`);
+  const tried = outbound.calls.filter((c) => c.host === 'api.resend.com').length;
+  assert(tried > sentSoFar, `the refused sends did reach the provider (${tried - sentSoFar} attempts)`);
+  assert(outbound.emails.length === sentSoFar, 'and none of them counted as sent');
+}
+
 async function testCronOverdue() {
   console.log('\n[10] /api/cron/invoice-overdue picks up the overdue invoice');
   // Reset the reminder timestamp so the cron picks it up.
@@ -225,6 +254,7 @@ async function main() {
     await testReschedule();
     await testInvoices();
     await testSubscription();
+    await testProviderRefuses();
     await testCronOverdue();
     await testCancellationRespectsClientPrefs();
   } finally {
