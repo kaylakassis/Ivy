@@ -16,6 +16,7 @@ import { serializeInvoicePublic, fetchEnabledManualMethods, fetchFinanceSettings
 import { recordPaymentClaim } from '../_lib/paymentClaims.js';
 import { reconcileStripeInvoice } from '../_lib/invoicePayments.js';
 import { savedCardRowForInvoice, describeSavedCard } from '../_lib/savedCards.js';
+import { savedCardPayerProof } from '../_lib/invoicePayer.js';
 import { methodNotAllowed, notFound, ok, serverError } from '../_lib/json.js';
 import { ensureSchemaApplied } from '../_lib/ensureSchema.js';
 import crypto from 'node:crypto';
@@ -132,11 +133,14 @@ async function getInvoice(req, res) {
       await sql`UPDATE invoices SET activity = ${JSON.stringify(next)}::jsonb WHERE id = ${inv.id}`;
     }
 
-    const [business, paymentEnabled, manualMethods, savedCardMeta] = await Promise.all([
+    const [business, paymentEnabled, manualMethods, savedCardMeta, payerProof] = await Promise.all([
       loadBusinessMeta(inv.workspace_id),
       isPaymentReady(inv.workspace_id),
       fetchEnabledManualMethods(inv.workspace_id),
       savedCardMetaFor(inv),
+      // The saved card is shown only to the client it belongs to, not to
+      // everyone holding the link (api/_lib/invoicePayer.js).
+      savedCardPayerProof(req, inv, hashToken(token)),
     ]);
     // Re-read the processing stamp: the self-heal above may have just set it
     // for an ACH session that completed while the client was away.
@@ -146,7 +150,7 @@ async function getInvoice(req, res) {
       invoice: serializeInvoicePublic(invWithState, {
         business, manualMethods,
         paymentEnabled: paymentEnabled && !invWithState.payment_processing_at,
-        savedCard: paymentEnabled ? savedCardMeta.savedCard : null,
+        savedCard: paymentEnabled && payerProof ? savedCardMeta.savedCard : null,
         canSaveCard: paymentEnabled && savedCardMeta.canSaveCard,
       }),
     });

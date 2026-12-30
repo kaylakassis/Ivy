@@ -23,6 +23,7 @@ import { grantEnrollment, expiryFor } from './programs.js';
 import { releaseProgramHolds, keepProgramHolds } from './programHolds.js';
 import { reportError } from './monitoring.js';
 import { notifyPurchaseRefunded, clientContact } from './purchaseRefundNotify.js';
+import { tryConsumeQuota, dailyCapsFor } from './usageCounters.js';
 
 function fmtMoney(n) {
   return '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -35,7 +36,17 @@ function escapeHtml(s) {
 // Issue a gift card from a completed checkout session with
 // metadata.purpose='gift_card'. Idempotent on the payment intent.
 // Returns a small result object for the webhook's response body.
-export async function issueGiftCardFromSession({ workspaceId, session }) {
+//
+// countEmail: the gift card email goes to an address the BUYER typed, with
+// the buyer's own message in it, and is sent directly (it is the thing they
+// bought, so no email preference applies). On the webhook a business runs
+// on its own Stripe keys, that business can produce real paid checkouts at
+// will, so there the email is counted against the business's daily email
+// allowance like every other email it causes. Over the allowance nothing
+// is issued and this throws EMAIL_LIMIT_CODE: the event is sent again
+// later and the card goes out once the allowance resets.
+export const EMAIL_LIMIT_CODE = 'email_limit_reached';
+export async function issueGiftCardFromSession({ workspaceId, session, countEmail = false }) {
   const paymentIntentId = typeof session.payment_intent === 'string'
     ? session.payment_intent : session.payment_intent?.id || null;
   if (paymentIntentId) {
@@ -56,6 +67,13 @@ export async function issueGiftCardFromSession({ workspaceId, session }) {
   const amountCents = Number(session.metadata?.amount_cents || 0)
     || Number(session.amount_total || 0);
   if (amountCents <= 0) return { ignored: 'gift card amount missing' };
+  if (countEmail) {
+    const q = await tryConsumeQuota(workspaceId, 'email', (await dailyCapsFor(workspaceId)).email);
+    if (!q.ok) {
+      console.warn(`[fulfillment] workspace ${workspaceId} hit the daily email cap; gift card not issued yet`);
+      throw Object.assign(new Error('Daily email limit reached; the gift card will be issued when it resets'), { code: EMAIL_LIMIT_CODE });
+    }
+  }
   const senderName  = session.metadata?.sender_name || null;
   const senderEmail = session.metadata?.sender_email || null;
   const recipName   = session.metadata?.recipient_name || null;
@@ -780,7 +798,7 @@ async function sendPackagePurchaseEmail({ workspaceId, clientId, pkg, credits, p
 // Every branch is idempotent, so the paired delivery (completed with
 // payment_status 'paid' plus a later async event, or a Stripe retry) is a
 // no-op the second time.
-export async function fulfillCheckoutSession({ workspaceId, session, creds = null, settledAsync = false }) {
+export async function fulfillCheckoutSession({ workspaceId, session, creds = null, settledAsync = false, countGiftCardEmail = false }) {
   if (!session || session.mode !== 'payment') return { ignored: `mode=${session?.mode || 'unknown'}` };
   const purpose = session.metadata?.purpose || null;
   const invoiceId = session.metadata?.invoice_id || null;
@@ -803,7 +821,7 @@ export async function fulfillCheckoutSession({ workspaceId, session, creds = nul
     return { ignored: `payment_status=${session.payment_status || 'unknown'} - awaiting settlement` };
   }
 
-  if (purpose === 'gift_card') return issueGiftCardFromSession({ workspaceId, session });
+  if (purpose === 'gift_card') return issueGiftCardFromSession({ workspaceId, session, countEmail: countGiftCardEmail });
   if (purpose === 'program')   return fulfillProgramSession({ workspaceId, session });
   if (purpose === 'package')   return fulfillPackageSession({ workspaceId, session });
   if (isDeposit) {

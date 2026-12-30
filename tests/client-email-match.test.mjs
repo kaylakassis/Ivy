@@ -40,6 +40,7 @@ import ownerBookings from '../api/calendar/bookings.js';
 import clientsHandler from '../api/clients/index.js';
 import shopCheckout from '../api/site/[handle]/checkout.js';
 import legacyWebhook from '../api/webhooks/stripe/[workspaceId].js';
+import { stripeHas, stripeHeld } from './_lib/stripeHas.mjs';
 import membershipCheckout from '../api/memberships/checkout.js';
 import packageCheckout from '../api/packages/checkout.js';
 import programCheckout from '../api/programs/checkout.js';
@@ -59,6 +60,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 let seq = 0;
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url); const method = (init.method || 'GET').toUpperCase();
+  { const held = stripeHeld(u, method); if (held) return json(held); }
   if (!/api\.stripe\.com/.test(u)) return json({ id: `x_${++seq}` });
   const body = init.body ? Object.fromEntries(new URLSearchParams(String(init.body))) : {};
   let m;
@@ -96,6 +98,9 @@ function sign(payload, secret) {
 }
 let evtN = 0;
 async function fireLegacy(type, object, workspaceId, secret) {
+  // The per-business webhook reads the session back from Stripe before it
+  // acts (tests/_lib/stripeHas.mjs): this is what Stripe holds.
+  if (type.startsWith('checkout.session.')) stripeHas(object);
   const payload = JSON.stringify({ id: `evt_cem_${S}_${++evtN}`, type, data: { object } });
   const res = mkRes();
   await legacyWebhook({ method: 'POST', url: `/api/webhooks/stripe/${workspaceId}`, query: { workspaceId }, body: payload, headers: { 'stripe-signature': sign(payload, secret), 'content-type': 'application/json' } }, res);

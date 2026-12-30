@@ -19,13 +19,14 @@ import { applyProgramSubscription, revokeProgramPurchaseForRefund } from '../../
 import { releaseProgramHolds } from '../../_lib/programHolds.js';
 import {
   fulfillCheckoutSession, fulfillInvoicePaymentIntent, failInvoiceAsyncPayment,
-  syncRefundToPurchases,
+  syncRefundToPurchases, EMAIL_LIMIT_CODE,
 } from '../../_lib/checkoutFulfillment.js';
 import { markProcessed, releaseProcessed, withEventClaims } from '../../_lib/webhookDedup.js';
 import { applyStripeChargeRefundToInvoice } from '../../_lib/invoiceRefundSync.js';
 import { fetchWithTimeout } from '../../_lib/fetchTimeout.js';
 import { methodNotAllowed, ok, serverError } from '../../_lib/json.js';
 import { recordWebhookFailure, SIGNATURE_FAILURE, CARD_NOT_HIDDEN } from '../../_lib/webhookFailures.js';
+import { stripeCopyOfEventObject } from '../../_lib/stripeEventCheck.js';
 
 export const config = { api: { bodyParser: false } };
 
@@ -62,8 +63,18 @@ async function handler(req, res) {
     // nor completed Account-Links onboarding, the save-card branches
     // below skip gracefully.
     let workspaceCreds = null;
+    let credsError = null;
     try { workspaceCreds = await loadStripeCreds(workspaceId); }
-    catch { /* no_stripe_connection - non-fatal here */ }
+    catch (e) { if (e?.code !== 'no_stripe_connection') credsError = e; }
+    // A payment event is confirmed with Stripe before it is acted on
+    // (api/_lib/stripeEventCheck.js). When the stored key could not be
+    // read just now (a database or decryption fault, not "no connection"),
+    // that is a fault on our side: fail the request so the event is sent
+    // again, never answer "ignored" for a payment that may be real.
+    const confirmWithStripe = (kind) => {
+      if (credsError) throw credsError;
+      return stripeCopyOfEventObject({ creds: workspaceCreds, event, kind });
+    };
 
     const rawBody = await readRawBody(req);
     let event;
@@ -150,7 +161,12 @@ async function handler(req, res) {
     // idempotent so the duplicate from the pair is a no-op. Booking
     // deposits (invoice_id 'bookdep_…') skip - they ride session.completed.
     if (event.type === 'payment_intent.succeeded') {
-      const pi = event.data?.object || {};
+      // The business holds this webhook's signing secret, so the event is
+      // only a hint: the payment is read back from Stripe and that copy is
+      // what gets fulfilled (api/_lib/stripeEventCheck.js).
+      const checked = await confirmWithStripe('payment_intent');
+      if (checked.refused) return notConfirmed(res, workspaceId, event, checked.refused);
+      const pi = checked.object;
       const invoiceId = pi.metadata?.invoice_id;
       const eventWorkspaceId = pi.metadata?.workspace_id;
       // Storefront orders carry order_id, not invoice_id. Shared with the
@@ -181,15 +197,21 @@ async function handler(req, res) {
     // idempotent fulfilment as a paid completion / a failure that leaves the
     // invoice open and tells both sides.
     if (event.type === 'checkout.session.async_payment_succeeded') {
-      const session = event.data?.object || {};
+      const checked = await confirmWithStripe('session');
+      if (checked.refused) return notConfirmed(res, workspaceId, event, checked.refused);
+      const session = checked.object;
       if (session.metadata?.workspace_id && session.metadata.workspace_id !== workspaceId) {
         return res.status(400).json({ error: 'workspace mismatch' });
       }
-      const result = await fulfillCheckoutSession({ workspaceId, session, creds: workspaceCreds, settledAsync: true });
+      const result = await fulfillCheckoutSession({ workspaceId, session, creds: workspaceCreds, settledAsync: true, countGiftCardEmail: true });
       return ok(res, { received: true, ...result });
     }
     if (event.type === 'checkout.session.async_payment_failed') {
-      const session = event.data?.object || {};
+      const checked = await confirmWithStripe('session');
+      if (checked.refused) return notConfirmed(res, workspaceId, event, checked.refused);
+      const session = checked.object;
+      // Stripe says it was paid after all: there is no failure to record.
+      if (session.payment_status === 'paid') return ok(res, { received: true, ignored: 'session is paid' });
       if (session.metadata?.workspace_id && session.metadata.workspace_id !== workspaceId) {
         return res.status(400).json({ error: 'workspace mismatch' });
       }
@@ -233,7 +255,12 @@ async function handler(req, res) {
       return ok(res, { received: true, ignored: event.type });
     }
 
-    const session = event.data?.object || {};
+    // Same as above: fulfil from Stripe's own copy of the session, never
+    // from the event's. A made-up "paid" event names a session Stripe does
+    // not have, and nothing happens.
+    const checked = await confirmWithStripe('session');
+    if (checked.refused) return notConfirmed(res, workspaceId, event, checked.refused);
+    const session = checked.object;
     const sessionId = session.id;
     const invoiceId = session.metadata?.invoice_id;
     const eventWorkspaceId = session.metadata?.workspace_id;
@@ -449,15 +476,31 @@ async function handler(req, res) {
         return ok(res, { received: true, ignored: 'session id mismatch' });
       }
     }
-    const result = await fulfillCheckoutSession({ workspaceId, session, creds: workspaceCreds });
+    const result = await fulfillCheckoutSession({ workspaceId, session, creds: workspaceCreds, countGiftCardEmail: true });
     return ok(res, { received: true, ...result });
   } catch (err) {
+    // Today's email allowance is used up, so a gift card code cannot be
+    // sent. Not a fault: answer "later" so the provider sends the event
+    // again, and the card goes out once the allowance resets.
+    if (err?.code === EMAIL_LIMIT_CODE) {
+      if (claimedEventId) await releaseProcessed('stripe', claimedEventId);
+      return res.status(503).json({ error: 'Daily email limit reached. Send this event again later.' });
+    }
     // Processing threw after we claimed the event - release the claim so
     // Stripe's retry re-runs the handler rather than getting deduped.
     if (claimedEventId) await releaseProcessed('stripe', claimedEventId);
     await recordWebhookFailure({ source: 'stripe', eventType: eventType || 'processing', message: err.message });
     return serverError(res, err);
   }
+}
+
+// A signed event Stripe itself does not back (api/_lib/stripeEventCheck.js).
+// Answered 200 so nothing retries it, and logged, not counted as a webhook
+// failure: whoever holds the signing secret could otherwise raise the
+// operator's alert whenever they liked.
+function notConfirmed(res, workspaceId, event, reason) {
+  console.warn(`[stripe webhook] ${workspaceId} ${event?.type} ${event?.id}: not acted on (${reason})`);
+  return ok(res, { received: true, ignored: 'not confirmed by Stripe' });
 }
 
 // Mirrors a Stripe subscription's lifecycle into client_memberships.

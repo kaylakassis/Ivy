@@ -92,6 +92,7 @@ const PUBLIC = {
   'api/invoice-pay/claim.js': ['limit', 'token'],
   'api/invoice-pay/gift-card.js': ['limit', 'token'],
   'api/invoice-view/[token].js': ['limit', 'token'],
+  'api/membership-change/[token].js': ['limit', 'token'],
   'api/memberships/checkout.js': ['limit', 'token'],
   'api/packages/checkout.js': ['limit', 'token'],
   'api/programs/checkout.js': ['limit', 'token'],

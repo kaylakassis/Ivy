@@ -214,6 +214,38 @@ async function handler(req, res) {
       return ok(res, { received: true, ignored: 'unbound app_user_id' });
     }
 
+    // Which purchase is this event about? Identifying the workspace from
+    // the app only says "this owner uses the iPhone app"; it does not say
+    // every Apple purchase filed under that workspace id is theirs. The id
+    // is not a secret, and anyone can attach a purchase of their own to it
+    // through the RevenueCat SDK. So once a workspace holds an Apple
+    // purchase that is still running, events about a DIFFERENT purchase are
+    // ignored: before this, a stranger's purchase lapsing (or being
+    // refunded) cancelled the owner's own paid plan, and a stranger's
+    // purchase could take the place of the owner's and collect their free
+    // referral weeks. A different purchase is taken up only when it GRANTS
+    // access and the stored one is no longer running: the owner bought
+    // again with another Apple ID, or restored a purchase onto this
+    // workspace. Events that carry no purchase id are judged as before.
+    const storedTxn = prev.apple_original_transaction_id ? String(prev.apple_original_transaction_id) : null;
+    if (storedTxn && eventTxn && storedTxn !== eventTxn) {
+      const periodEndMs = prev.subscription_period_end ? new Date(prev.subscription_period_end).getTime() : null;
+      // past_due counts as running: Apple is still retrying the card on
+      // the stored purchase, and its own RENEWAL or EXPIRATION settles it.
+      const storedRunning = prev.subscription_source === 'apple'
+        && (prev.subscription_status === 'past_due'
+          || (prev.subscription_status === 'active' && !!periodEndMs && periodEndMs > nowMs));
+      const grants = nextStatus === 'active'
+        && ['INITIAL_PURCHASE', 'RENEWAL', 'PRODUCT_CHANGE', 'UNCANCELLATION'].includes(event.type);
+      if (storedRunning || !grants) {
+        await recordWebhookFailure({
+          source: 'revenuecat', eventType: 'other_purchase',
+          message: `${event.type} ${event.id} for app_user_id ${workspaceId} ignored: it is about a different Apple purchase than the one this workspace holds`,
+        });
+        return ok(res, { received: true, ignored: 'different purchase' });
+      }
+    }
+
     // A workspace that pays through Stripe on the web must never be knocked
     // out by Apple. Someone can start an Apple trial, let it lapse, then
     // subscribe on the web; the Apple EXPIRATION that arrives later would
@@ -224,6 +256,14 @@ async function handler(req, res) {
       && ['active', 'trialing', 'past_due'].includes(prev.subscription_status);
     if (stripeBilled && nextStatus !== 'active') {
       return ok(res, { received: true, ignored: event.type, reason: 'stripe-billed' });
+    }
+    // Nor may a test purchase move it over to Apple: no money changes hands
+    // in the sandbox, and once the workspace reads as Apple-billed the test
+    // purchase lapsing (minutes later) would close a plan that is paid for
+    // on the web. The app never sells to a web payer in the first place
+    // (api/billing/iap-identify.js), so App Review is not affected.
+    if (stripeBilled && isSandbox) {
+      return ok(res, { received: true, ignored: 'sandbox', reason: 'stripe-billed' });
     }
 
     // Apple just took (or renewed) a payment for a workspace that still has

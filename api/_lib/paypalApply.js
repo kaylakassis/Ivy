@@ -45,6 +45,13 @@ export async function applyPaymentToInvoice({ workspaceId, parsed }) {
   const invoiceId = parsed.metadata?.invoice_id;
   if (invoiceId && String(invoiceId).startsWith('bookdep_')) {
     const bookingId = String(invoiceId).slice('bookdep_'.length);
+    // The capture must cover the deposit, in the business's currency (1¢
+    // tolerance for rounding), as the Square path already requires. The
+    // order Ivy opens is for the right amount; this is for a capture that
+    // is not that order's (or a deposit raised after the link was sent),
+    // which used to mark the whole deposit paid whatever it was for.
+    const paidCents = Math.round(Number(parsed.amountCents || 0));
+    const currency = parsed.currency ? String(parsed.currency).toUpperCase() : null;
     const dep = await sql`
       UPDATE bookings SET
         deposit_paid = deposit_required,
@@ -53,9 +60,18 @@ export async function applyPaymentToInvoice({ workspaceId, parsed }) {
         updated_at = NOW()
       WHERE id = ${bookingId} AND workspace_id = ${workspaceId}
         AND deposit_paid_at IS NULL
+        AND ${paidCents} >= ROUND(deposit_required * 100) - 1
+        AND (${currency}::text IS NULL OR ${currency} = UPPER(COALESCE(
+          (SELECT fs.currency FROM finance_settings fs WHERE fs.workspace_id = ${workspaceId}), 'USD')))
       RETURNING id
     `;
-    return dep.rows.length > 0 ? 'deposit-paid' : 'deposit-already-paid';
+    if (dep.rows.length > 0) return 'deposit-paid';
+    const open = await sql`
+      SELECT 1 FROM bookings WHERE id = ${bookingId} AND workspace_id = ${workspaceId} AND deposit_paid_at IS NULL
+    `;
+    if (open.rows.length === 0) return 'deposit-already-paid';
+    console.warn('[paypal] capture', parsed.paymentId, `for ${paidCents} ${currency || ''} does not cover the deposit on booking`, bookingId, '- not recorded as the deposit');
+    return 'deposit-short';
   }
   if (!invoiceId) return 'no-invoice';
 

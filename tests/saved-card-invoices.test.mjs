@@ -84,14 +84,18 @@ function signedWebhook(event) {
   const sig = crypto.createHmac('sha256', process.env.STRIPE_WEBHOOK_SECRET).update(`${ts}.${payload}`).digest('hex');
   return { method: 'POST', url: '/api/webhooks/stripe-platform', body: payload, headers: { 'stripe-signature': `t=${ts},v1=${sig}`, 'content-type': 'application/json' } };
 }
+// The client is signed in to their own Ivy account throughout: the saved
+// card is shown and charged only for them, never for the link alone
+// (tests/invoice-saved-card-proof.test.mjs covers who is refused).
+let clientCookie = {};
 async function pay(token, body) {
   const res = mkRes();
-  await payHandler({ method: 'POST', headers: hdrs({ 'content-type': 'application/json' }), query: { token }, body }, res);
+  await payHandler({ method: 'POST', headers: hdrs({ 'content-type': 'application/json', ...clientCookie }), query: { token }, body }, res);
   return res;
 }
 async function view(token) {
   const res = mkRes();
-  await viewHandler({ method: 'GET', headers: hdrs(), query: { token } }, res);
+  await viewHandler({ method: 'GET', headers: hdrs(clientCookie), query: { token } }, res);
   return res;
 }
 
@@ -111,6 +115,7 @@ async function run() {
     VALUES (${clientEmail}, 'x', 'Casey Client', NOW(), '2026-05-05', NOW()) RETURNING id`).rows[0].id;
   const clientA = (await sql`INSERT INTO clients (workspace_id, name, email, stage, user_id)
     VALUES (${widA}, 'Casey Client', ${clientEmail}, 'active', ${clientUser}) RETURNING id`).rows[0].id;
+  clientCookie = { cookie: `ivy_session=${signSession(clientUser)}` };
 
   const mkInvoice = async (wid, cid, number, amount) => {
     const raw = crypto.randomBytes(24).toString('hex');

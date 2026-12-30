@@ -40,6 +40,7 @@ import { checkWebhookFailures } from '../api/cron/ops-alerts.js';
 import { cardOnFileCheckout } from '../api/_lib/bookingFees.js';
 import platformWebhook from '../api/webhooks/stripe-platform.js';
 import legacyWebhook from '../api/webhooks/stripe/[workspaceId].js';
+import { stripeHas, stripeHeld } from './_lib/stripeHas.mjs';
 
 let pass = 0, fail = 0;
 const assert = (c, l) => { if (c) { pass++; console.log('  ✓', l); } else { fail++; console.log('  ✗', l); } };
@@ -59,6 +60,7 @@ const pmObj = (id) => { const c = cards.get(id); return { id, object: 'payment_m
 let seq = 0;
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url); const method = (init.method || 'GET').toUpperCase();
+  { const held = stripeHeld(u, method); if (held) return json(held); }
   if (!/api\.stripe\.com/.test(u)) return json({ id: `x_${++seq}` });
   const body = init.body ? Object.fromEntries(new URLSearchParams(String(init.body))) : {};
   calls.push({ url: u, method, body, headers: init.headers || {} });
@@ -115,6 +117,9 @@ async function fire(type, object, acct) {
   return res;
 }
 async function fireLegacy(type, object, workspaceId, secret) {
+  // The per-business webhook reads the session back from Stripe before it
+  // acts (tests/_lib/stripeHas.mjs): this is what Stripe holds.
+  if (type.startsWith('checkout.session.')) stripeHas(object);
   const payload = JSON.stringify({ id: `evt_rdl_${STAMP}_${++evtN}`, type, data: { object } });
   const res = mkRes();
   await legacyWebhook({ method: 'POST', url: `/api/webhooks/stripe/${workspaceId}`, query: { workspaceId }, body: payload, headers: { 'stripe-signature': sign(payload, secret), 'content-type': 'application/json' } }, res);

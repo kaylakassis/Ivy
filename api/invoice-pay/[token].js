@@ -18,6 +18,8 @@ import { getProvider } from '../_lib/payments/index.js';
 import { reconcileStripeInvoice, settleOrCloseOpenCheckout, expireStripeCheckout } from '../_lib/invoicePayments.js';
 import { loadStripeCreds } from '../_lib/stripeCreds.js';
 import { savedCardRowForInvoice, ensureStripeCustomer, chargeInvoiceWithSavedCard } from '../_lib/savedCards.js';
+import { savedCardPayerProof } from '../_lib/invoicePayer.js';
+import { requireSameOrigin } from '../_lib/security.js';
 import { fulfillInvoicePaymentIntent, markInvoiceProcessing } from '../_lib/checkoutFulfillment.js';
 import { appUrl } from '../_lib/tokens.js';
 import { isOnRiskHold } from '../_lib/riskHold.js';
@@ -148,6 +150,18 @@ export default async function handler(req, res) {
       // (requires_action) falls back to the normal Checkout below; a
       // decline tells the client to pay another way.
       if (useSavedCard) {
+        // The link alone is not the client: it may have been forwarded. The
+        // saved card is charged only for the client's own signed-in account,
+        // or a link just made from their portal (api/_lib/invoicePayer.js).
+        // A card typed in at checkout stays open to anyone with the link.
+        const proof = await savedCardPayerProof(req, inv, tokenHash);
+        if (!proof) {
+          return res.status(403).json({
+            error: 'To use your saved card, open this invoice from your Ivy account. You can still pay by card below.',
+            code: 'saved_card_sign_in',
+          });
+        }
+        if (proof === 'session' && !requireSameOrigin(req, res)) return undefined;
         if (name !== 'stripe' || !savedClient?.payment_method_id) {
           return badRequest(res, 'There is no saved card for this business. Pay by card below.');
         }

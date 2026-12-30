@@ -157,6 +157,7 @@ const ConnectedPage = lazyRoute(() => import('./features/finance/ConnectedPage.j
 const AppReturnPage = lazyRoute(() => import('./features/billing/AppReturnPage.jsx'));
 const PublicInvoice = lazyRoute(() => import('./features/finance/PublicInvoice.jsx'));
 const PublicQuote   = lazyRoute(() => import('./features/finance/PublicQuote.jsx'));
+const PublicPlanChange = lazyRoute(() => import('./features/finance/PublicPlanChange.jsx'));
 const ReviewPage    = lazyRoute(() => import('./features/reviews/ReviewPage.jsx'));
 const ExitPage      = lazyRoute(() => import('./features/exit/ExitPage.jsx'));
 const WelcomePage   = lazyRoute(() => import('./features/auth/WelcomePage.jsx'));
@@ -468,6 +469,9 @@ export default function App() {
         <Route path="/connected"       element={<ConnectedPage />} />
         <Route path="/app-return"      element={<AppReturnPage />} />
         <Route path="/invoice/:token"  element={<PublicInvoice />} />
+        {/* A member agrees to (or turns down) a dearer plan their business
+            asked for. Under /invoice/ so it is a public, client-facing path. */}
+        <Route path="/invoice/plan-change/:token" element={<PublicPlanChange />} />
         <Route path="/quote/:token"    element={<PublicQuote />} />
         <Route path="/review/:token"   element={<ReviewPage />} />
         {/* "Tell us why you cancelled" link from the cancellation emails. */}

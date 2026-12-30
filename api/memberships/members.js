@@ -25,9 +25,12 @@ export default async function handler(req, res) {
              cm.current_period_end, cm.cancel_at_period_end,
              cm.started_at, cm.cancelled_at, cm.provider,
              cm.stripe_subscription_id IS NOT NULL AS has_stripe,
+             cm.pending_change_at, pt.name AS pending_name,
              c.name AS client_name, c.email AS client_email
         FROM client_memberships cm
         JOIN clients c ON c.id = cm.client_id AND c.workspace_id = cm.workspace_id
+        LEFT JOIN memberships pt ON pt.id = cm.pending_membership_id AND pt.workspace_id = cm.workspace_id
+          AND cm.pending_change_token_hash IS NOT NULL
        WHERE cm.workspace_id = ${workspaceId}
        ORDER BY (cm.status = 'active') DESC, cm.started_at DESC
        LIMIT 1000
@@ -49,6 +52,9 @@ export default async function handler(req, res) {
         cancelledAt:       r.cancelled_at,
         provider:          r.provider || 'stripe',
         hasStripe:         !!r.has_stripe,
+        // A dearer plan the business asked for, waiting for the member to
+        // agree (api/_lib/membershipChange.js).
+        pendingChange:     r.pending_name ? { name: r.pending_name, requestedAt: r.pending_change_at } : null,
       })),
     });
   } catch (err) {

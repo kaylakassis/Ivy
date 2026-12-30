@@ -28,6 +28,7 @@ import { signSession } from '../api/_lib/auth.js';
 import { encrypt } from '../api/_lib/secrets.js';
 import platformWebhook from '../api/webhooks/stripe-platform.js';
 import legacyWebhook from '../api/webhooks/stripe/[workspaceId].js';
+import { stripeHas, stripeHeld } from './_lib/stripeHas.mjs';
 import programsIndex from '../api/programs/index.js';
 import programById from '../api/programs/[id].js';
 import programPublic from '../api/programs/public/[id].js';
@@ -46,6 +47,7 @@ let failNextSession = null; // { status, error } for the next checkout session
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url); const method = (init.method || 'GET').toUpperCase();
+  { const held = stripeHeld(u, method); if (held) return json(held); }
   if (/api\.resend\.com/.test(u)) return json({ id: 'em' });
   const body = init.body ? Object.fromEntries(new URLSearchParams(String(init.body))) : {};
   calls.push({ url: u, method, body });
@@ -89,6 +91,9 @@ async function fire(type, object, acct) {
   return res;
 }
 async function fireLegacy(wid, type, object) {
+  // The per-business webhook reads the session back from Stripe before it
+  // acts (tests/_lib/stripeHas.mjs): this is what Stripe holds.
+  if (type.startsWith('checkout.session.')) stripeHas(object);
   const payload = JSON.stringify({ id: `evt_holdl_${Date.now()}_${++evtN}`, type, data: { object } });
   const ts = Math.floor(Date.now() / 1000);
   const sig = crypto.createHmac('sha256', 'whsec_legacy_holds').update(`${ts}.${payload}`).digest('hex');

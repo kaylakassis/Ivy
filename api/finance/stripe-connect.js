@@ -10,6 +10,7 @@ import { readBody } from '../_lib/body.js';
 import { requireSameOrigin } from '../_lib/security.js';
 import { encrypt } from '../_lib/secrets.js';
 import { fetchAccountSummary } from '../_lib/stripe.js';
+import { isStripeTestKey, stripeTestModeAllowed } from '../_lib/stripeEventCheck.js';
 import { badRequest, methodNotAllowed, ok, serverError } from '../_lib/json.js';
 
 export default async function handler(req, res) {
@@ -35,6 +36,13 @@ export default async function handler(req, res) {
     }
     if (webhookSecret && !webhookSecret.startsWith('whsec_')) {
       return badRequest(res, 'Webhook secret must start with whsec_');
+    }
+    // A test key takes no real money, and a "paid" test checkout is free to
+    // make. On a live deployment its payments are not acted on either
+    // (api/_lib/stripeEventCheck.js), so say so here instead of connecting
+    // an account that would then appear not to work.
+    if (isStripeTestKey(secretKey) && !stripeTestModeAllowed()) {
+      return badRequest(res, 'That is a Stripe test key. Paste your live key (it starts with sk_live_ or rk_live_) to take real payments.');
     }
 
     // Validate by asking Stripe who this key belongs to. If the key is bogus
