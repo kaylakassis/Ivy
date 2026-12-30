@@ -1,7 +1,7 @@
 // Two caps on opening business accounts:
 //   [1] one inbox, many spellings: what counts as the same inbox
 //   [2] at most 3 business accounts per inbox in 30 days
-//   [3] at most 10 business accounts a day from one network address
+//   [3] at most 10 business sign-ups a day from one network address
 //   [4] Admin > New sign-ups shows both
 //
 // Run: node --import ./tests/bootstrap.mjs ./tests/signup-caps.test.mjs
@@ -15,7 +15,7 @@ const { ensureSchemaApplied } = await import('../api/_lib/ensureSchema.js');
 const { sql } = await import('../api/_lib/db.js');
 const { signSession, OLDER_APP_CHECK_EMAIL_MESSAGE } = await import('../api/_lib/auth.js');
 const { canonicalInbox, CANONICAL_INBOX_SQL } = await import('../api/_lib/emailCanonical.js');
-const { ipDailyMax, inboxMax, IP_DAILY_MESSAGE, inboxAccountsLately, noteBusinessCreated } = await import('../api/_lib/signupCaps.js');
+const { ipDailyMax, inboxMax, IP_DAILY_MESSAGE, inboxAccountsLately } = await import('../api/_lib/signupCaps.js');
 const { countRecent, recordAttempt } = await import('../api/_lib/rate-limit.js');
 const { newSignups, flushSignupRefusals } = await import('../api/_lib/signupLog.js');
 const { CURRENT_TERMS_VERSION: TV, CURRENT_PRIVACY_VERSION: PV } = await import('../api/_lib/legal.js');
@@ -128,15 +128,15 @@ async function main() {
   await signup(redo); await signup(redo); await signup(redo); const fourthTry = await signup(redo);
   assert(made(fourthTry) && (await inboxAccountsLately(redo)).count === 1, 'someone who restarts their own unfinished sign-up several times is one account, not several');
 
-  console.log('\n[3] at most 10 business accounts a day from one network address');
+  console.log('\n[3] at most 10 business sign-ups a day from one network address');
   const ip = '198.19.44.7';
   const dayKey = `signup:ip:day:${ip}`;
   const d1 = await signup(g(`capsday1${S}`), { ip });
-  assert(made(d1) && (await countRecent(dayKey, 86400)).count === 1, 'each business account made is counted against its network address');
+  assert(made(d1) && (await countRecent(dayKey, 86400)).count === 1, 'each business sign-up is counted against its network address');
   await signup(g(`capsday1b${S}`, 'mailinator.com'), { ip });
   await signup('not-an-email', { ip });
   await signup(g(`capsdayc${S}`), { ip, mode: 'client' });
-  assert((await countRecent(dayKey, 86400)).count === 1, 'refused attempts, mistakes and client sign-ups are not counted: only accounts really made');
+  assert((await countRecent(dayKey, 86400)).count === 1, 'refused attempts, mistakes and client sign-ups are not counted: only sign-ups that get as far as "check your email"');
   await signup(g(`capsday1${S}`), { ip });
   assert((await countRecent(dayKey, 86400)).count === 1, 'restarting the same unfinished sign-up is not counted twice');
   for (let i = 0; i < 8; i++) await recordAttempt(dayKey); // eight more made earlier today
@@ -159,7 +159,7 @@ async function main() {
   // The setting.
   process.env.SIGNUP_IP_DAILY_MAX = '2';
   const ip2 = '198.19.44.8';
-  await noteBusinessCreated(ip2); await noteBusinessCreated(ip2);
+  await recordAttempt(`signup:ip:day:${ip2}`); await recordAttempt(`signup:ip:day:${ip2}`);
   const capped = await signup(g(`capsset${S}`), { ip: ip2 });
   process.env.SIGNUP_IP_DAILY_MAX = '0';
   const uncapped = await signup(g(`capsset${S}`), { ip: ip2 });
@@ -173,7 +173,7 @@ async function main() {
   const byOps = await signup(g(`capsops${S}`), { ip: ip3, cookie: `ivy_session=${signSession(ops.id)}` });
   assert(made(byOps), 'the operator, signed in, is not held to the caps');
   const src = read('api/auth/signup.js');
-  assert(src.indexOf('await ipDailyCapReached(ip)') > src.indexOf('const blocked = await enforce(') && src.indexOf('await ipDailyCapReached(ip)') < src.indexOf('const existing = await sql`SELECT id, email, name, deleted_at'), 'the daily cap is checked before Ivy looks at whether the address has an account, so it tells nobody anything about an address');
+  assert(src.indexOf('await takeDailySignupPlace(ip, emailKey') > src.indexOf('const blocked = await enforce(') && src.indexOf('await takeDailySignupPlace(ip, emailKey') < src.indexOf('const existing = await sql`SELECT id, email, name, deleted_at') && !/noteBusinessCreated|ipDailyCapReached/.test(src), 'the daily cap is checked, and the place taken, before Ivy looks at whether the address has an account, so it tells nobody anything about an address (tests/sec-signup-cap-oracle.test.mjs)');
 
   console.log('\n[4] Admin > New sign-ups');
   await flushSignupRefusals();

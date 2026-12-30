@@ -26,7 +26,7 @@ import { isDisposableEmail, DISPOSABLE_EMAIL_MESSAGE } from '../_lib/disposableE
 import { checkMailDomain, UNDELIVERABLE_EMAIL_MESSAGE } from '../_lib/mailDomain.js';
 import { noteSignupRefusal } from '../_lib/signupLog.js';
 import { canonicalInbox } from '../_lib/emailCanonical.js';
-import { ipDailyCapReached, noteBusinessCreated, inboxCapReached, IP_DAILY_MESSAGE } from '../_lib/signupCaps.js';
+import { takeDailySignupPlace, inboxCapReached, IP_DAILY_MESSAGE } from '../_lib/signupCaps.js';
 
 // Two-letter country of the request, from the hosting network's header
 // (Vercel sets x-vercel-ip-country; Cloudflare cf-ipcountry). null when
@@ -197,12 +197,20 @@ export default async function handler(req, res) {
     }
     if (mail.verdict === 'unknown') await noteSignupRefusal('check_unknown');
 
-    // The day's cap for one network address (api/_lib/signupCaps.js). It
-    // counts business accounts actually made today, not attempts.
-    if (role === 'owner' && !(await isAdminBypass(req)) && await ipDailyCapReached(ip)) {
-      await noteSignupRefusal('too_many');
-      res.setHeader('Retry-After', String(12 * 60 * 60));
-      return res.status(429).json({ error: IP_DAILY_MESSAGE, code: 'signup_daily_cap' });
+    // The day's cap for one network address (api/_lib/signupCaps.js). Every
+    // business sign-up that gets this far takes a place, once per email
+    // address, BEFORE anything looks at whether the address has an account:
+    // from here on the answer is "check your email" whatever is found, and
+    // the cap must not say more than that answer does. (It used to count
+    // only accounts really made, so one below the cap the next request
+    // showed whether the address just tried was new.)
+    if (role === 'owner') {
+      const day = await takeDailySignupPlace(ip, emailKey, { enforce: !(await isAdminBypass(req)) });
+      if (day.reached) {
+        await noteSignupRefusal('too_many');
+        res.setHeader('Retry-After', String(12 * 60 * 60));
+        return res.status(429).json({ error: IP_DAILY_MESSAGE, code: 'signup_daily_cap' });
+      }
     }
 
     // Case-insensitive: an older row stored as "Irene@x.com" still owns
@@ -262,9 +270,6 @@ export default async function handler(req, res) {
       if (!quota.allowed) return checkEmail(makeDecoyTicket());
       await sql`DELETE FROM users WHERE id = ${live.id} AND confirm_required = TRUE AND email_verified_at IS NULL`;
     }
-    // The same person finishing a sign-up they had started: not a new account
-    // as far as the day's cap goes.
-    const redoOfUnfinished = !!live;
     for (const row of existing.rows) {
       // Self-heal: a soft-deleted row squatting on an unmangled email
       // (deletion paths mangle the address to free it, but a legacy or
@@ -429,11 +434,6 @@ export default async function handler(req, res) {
     } catch (setupErr) {
       await sql`DELETE FROM users WHERE id = ${user.id}`.catch(() => {});
       throw setupErr;
-    }
-    // A business account now exists: count it toward this network address's
-    // cap for the day.
-    if (role === 'owner' && !redoOfUnfinished) {
-      await noteBusinessCreated(ip).catch((e) => console.warn('[signup] could not count toward the daily cap:', e?.message));
     }
 
     // Attribution. Both run best-effort - never fail signup over them.
