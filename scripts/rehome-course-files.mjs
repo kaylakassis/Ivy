@@ -20,11 +20,12 @@
 //   node scripts/rehome-course-files.mjs --verbose         # one line per lesson
 //
 // Needs the production environment: DATABASE_URL and BLOB_READ_WRITE_TOKEN,
-// the same variables the app runs with. Run it after the release that gives
+// the same variables the app runs with. Where those cannot be read out of
+// the hosting settings, run it from Admin > Readiness instead: the same
+// code (api/_lib/opsJobs.js) behind two buttons. Run it after the release that gives
 // members expiring links is live (before that, the app would hand the new
 // addresses out again).
-import { copy, head } from '@vercel/blob';
-import { rehomeCourseFiles } from '../api/_lib/courseFileMove.js';
+import { moveCourseFiles, courseFilesSummary, blobCopier } from '../api/_lib/opsJobs.js';
 
 const args = process.argv.slice(2);
 const apply = args.includes('--apply');
@@ -41,28 +42,15 @@ if (!process.env.DATABASE_URL || !token) {
   process.exit(2);
 }
 
-// The copy is made by storage itself: no file passes through this machine.
-async function copyFile(fromUrl, toPathname) {
-  const info = await head(fromUrl, { token });
-  const made = await copy(fromUrl, toPathname, { access: 'public', token, addRandomSuffix: false, contentType: info.contentType });
-  return made.url;
-}
-
 async function main() {
   console.log(apply
     ? 'APPLY: course lesson files are being moved to new storage addresses.'
     : 'DRY RUN: nothing is changed. Add --apply to move the files.');
-  const t = await rehomeCourseFiles({ apply, workspaceId: onlyWorkspace, copyFile, log: verbose || apply ? (line) => console.log(line) : () => {} });
-  console.log(`\nLessons read: ${t.lessons}`);
-  console.log(`Lessons with files to move: ${t.lessonsToMove} (${t.files} files)`);
-  console.log(`Files already moved: ${t.alreadyMoved}`);
-  if (t.foreign) console.log(`Files left alone (not this business's own file in Ivy's storage): ${t.foreign}`);
-  if (apply) {
-    console.log(`Files copied: ${t.copied}`);
-    console.log(`Lessons now on new addresses: ${t.lessonsMoved}`);
-    if (t.changedMeanwhile) console.log(`Lessons edited while this ran (run again for these): ${t.changedMeanwhile}`);
-    if (t.failed) console.log(`Lessons that FAILED and were left as they are: ${t.failed}`);
-  }
-  process.exit(apply && (t.failed || t.changedMeanwhile) ? 1 : 0);
+  // No deadline from the command line: one piece does everything.
+  const { total } = await moveCourseFiles({ apply, onlyWorkspace, copyFile: blobCopier(token), log: verbose || apply ? (line) => console.log(line) : () => {} });
+  const { lines, clean } = courseFilesSummary(total, apply);
+  console.log('');
+  for (const line of lines) console.log(line);
+  process.exit(clean ? 0 : 1);
 }
 main().catch((err) => { console.error(err); process.exit(1); });

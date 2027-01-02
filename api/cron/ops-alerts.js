@@ -185,7 +185,7 @@ export async function checkWebhookFailures() {
       key: 'card_not_hidden', severity: 'warning',
       title: `Saved cards still offered on payment pages: ${unhidden.length} in the last hour`,
       detail: `A card was saved, but Stripe could not be told to keep it off its payment pages (by source: ${countBy(unhidden, 'source')}). The card works as normal. Until it is fixed, a checkout opened for that client could offer it.`,
-      where: 'Run "node scripts/hide-saved-cards-from-checkout.mjs" (it only reports), then again with --apply',
+      where: 'Admin, Readiness, One-time jobs: "Take saved cards off payment pages". Press Check (it only reports), then Apply. The same job as scripts/hide-saved-cards-from-checkout.mjs',
     });
   }
   const deliveries = rows.filter((r) => r.event_type !== CARD_NOT_HIDDEN);

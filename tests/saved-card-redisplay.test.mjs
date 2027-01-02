@@ -218,7 +218,7 @@ async function run() {
   assert((await notHidden(`pm_pat_${STAMP}`)).length === 0, 'a card that was limited leaves no such record');
   const alerts = await checkWebhookFailures();
   const alert = alerts.find((a) => a.key === 'card_not_hidden');
-  assert(!!alert && /Saved cards still offered on payment pages: \d+ in the last hour/.test(alert.title) && /hide-saved-cards-from-checkout\.mjs/.test(alert.where), 'the operator alert says so after ONE such card, and names the script that fixes it');
+  assert(!!alert && /Saved cards still offered on payment pages: \d+ in the last hour/.test(alert.title) && /hide-saved-cards-from-checkout\.mjs/.test(alert.where) && /Admin, Readiness, One-time jobs/.test(alert.where), 'the operator alert says so after ONE such card, and names the script that fixes it');
   assert(!/[–—]/.test(`${alert?.title} ${alert?.detail} ${alert?.where}`), 'alert copy has no long dashes');
   failUpdate.delete(`pm_quinn_${STAMP}`);
 
@@ -387,11 +387,16 @@ async function run() {
   const slug = code('api/calendar/public/[slug].js');
   assert(/keep\?\.newCustomer \? \{ newCustomer: true, saveCard: true \}/.test(slug) && (slug.match(/trusted: await buyerIsSignedInAs\(req, clientEmail\)/g) || []).length === 3,
     'the public booking form keeps a visitor\'s card on a new customer, and asks who is really there on all three card paths');
+  // The script and the Admin button (Readiness > One-time jobs) are one
+  // piece of code, api/_lib/opsJobs.js; tests/admin-one-off-jobs.test.mjs
+  // runs it.
   const script = fs.readFileSync(path.join(root, 'scripts/hide-saved-cards-from-checkout.mjs'), 'utf8');
-  assert(/const apply = args\.includes\('--apply'\)/.test(script) && /hideSavedCardsForWorkspace\(\{\s*workspaceId, creds, apply,/.test(script), 'the one-off script changes nothing unless --apply is given');
-  assert(/r\.customers > 0 && r\.notFound === r\.customers/.test(script) && /\^\(sk\|rk\)_test_/.test(script) && /process\.exit\(total\.failed \|\| blind \? 1 : 0\)/.test(script) && /const blind = total\.blind \+ total\.badKey \+ \(noneReached \? total\.unreachable : 0\)/.test(script),
+  const sweep = fs.readFileSync(path.join(root, 'api/_lib/opsJobs.js'), 'utf8');
+  assert(/const apply = args\.includes\('--apply'\)/.test(script) && /sweepSavedCards\(\{ apply, onlyWorkspace, allowTestKey, verbose,/.test(script) && /hideSavedCardsForWorkspace\(\{\s*workspaceId, creds, apply,/.test(sweep), 'the one-off script changes nothing unless --apply is given');
+  assert(/whole\.customers > 0 && whole\.notFound === whole\.customers/.test(sweep) && /\^\(sk\|rk\)_test_/.test(sweep) && /clean: !\(total\.failed \|\| blind\)/.test(sweep) && /const blind = total\.blind \+ total\.badKey \+ \(noneReached \? total\.unreachable : 0\)/.test(sweep)
+    && /process\.exit\(clean \? 0 : 1\)/.test(script),
     'the script fails the run when a test key is loaded or Stripe has none of a business\'s customers, instead of reporting a clean one');
-  assert(/if \(r\.unreachable\) \{/.test(script) && /r\.unreachable\.status === 401/.test(script) && /const noneReached = total\.unreachable > 0 && total\.businesses === 0/.test(script),
+  assert(/if \(r\.unreachable\) \{/.test(sweep) && /r\.unreachable\.status === 401/.test(sweep) && /const noneReached = total\.unreachable > 0 && total\.businesses === 0/.test(sweep),
     'the script reports an unreachable account once, fails the run for a refused key or when no business could be reached, and not for one disconnected account');
   for (const rel of ['api/webhooks/stripe-platform.js', 'api/webhooks/stripe/[workspaceId].js', 'api/_lib/autopay.js']) {
     const src = code(rel);

@@ -218,14 +218,23 @@ export async function chargeInvoiceWithSavedCard({ creds, inv, client, amountCen
 // there. ALL of them means the wrong key or the wrong mode (a test key
 // answers "not found" for every live customer), so the caller must not read
 // that as "nothing to change".
-export async function hideSavedCardsForWorkspace({ workspaceId, creds, apply = false, onCard = null }) {
-  const out = { customers: 0, notFound: 0, cards: 0, alreadyHidden: 0, toHide: 0, hidden: 0, failed: 0, errors: [], unreachable: null };
+//
+// In pieces (the Admin button, api/_lib/opsJobs.js, which has to answer
+// before a request times out): `deadline` is a clock time in milliseconds.
+// Once it has passed the sweep stops after the customer it is on and says
+// where in `stoppedAfter`; pass that back as `afterCustomerId` to carry on.
+// At least one customer is always done, so a run always moves forward.
+export async function hideSavedCardsForWorkspace({ workspaceId, creds, apply = false, onCard = null, afterCustomerId = null, deadline = null }) {
+  const out = { customers: 0, notFound: 0, cards: 0, alreadyHidden: 0, toHide: 0, hidden: 0, failed: 0, errors: [], unreachable: null, stoppedAfter: null };
   if (!workspaceId || !creds) return out;
+  const after = afterCustomerId ? String(afterCustomerId) : null;
   const { rows } = await sql`
     SELECT DISTINCT stripe_customer_id FROM clients
      WHERE workspace_id = ${workspaceId} AND stripe_customer_id IS NOT NULL
+       AND (${after}::text IS NULL OR stripe_customer_id > ${after}::text)
      ORDER BY stripe_customer_id
   `;
+  const timeUp = (i) => deadline && Date.now() >= deadline && i < rows.length - 1;
   for (let i = 0; i < rows.length; i += 1) {
     const customerId = rows[i].stripe_customer_id;
     let cards;
@@ -244,6 +253,7 @@ export async function hideSavedCardsForWorkspace({ workspaceId, creds, apply = f
       // so a run where none can be found is not mistaken for a clean one.
       if (err.status === 404) out.notFound += 1;
       else { out.failed += 1; out.errors.push(`${customerId}: ${err.message}`); }
+      if (timeUp(i)) { out.stoppedAfter = customerId; return out; }
       continue;
     }
     out.customers += 1;
@@ -256,6 +266,7 @@ export async function hideSavedCardsForWorkspace({ workspaceId, creds, apply = f
       const done = await hideCardFromCheckout({ secretKey: creds.secretKey, stripeAccount: creds.stripeAccount, paymentMethodId: pm.id });
       if (done) out.hidden += 1; else { out.failed += 1; out.errors.push(`${pm.id}: could not be updated`); }
     }
+    if (timeUp(i)) { out.stoppedAfter = customerId; return out; }
   }
   return out;
 }

@@ -3807,6 +3807,105 @@ function ErrorTestCard() {
   );
 }
 
+// Jobs that are run once after an update. They used to be scripts for the
+// operator's own machine, which cannot be given the production keys, so
+// they run on the server (/api/admin/one-off-jobs) a piece at a time: this
+// card keeps asking for the next piece until the server says it is done.
+const ONE_OFF_JOBS = [
+  {
+    id: 'saved_cards',
+    title: 'Take saved cards off payment pages',
+    about: 'A card a client saved before this was fixed can be offered back on a Stripe payment page, as "Pay with the card ending 4242". This turns that off for every saved card. No card is removed and nobody is charged. Automatic payments keep working.',
+    progress: (t) => `${t.businesses + t.skipped + t.unreachable + t.badKey} businesses and ${t.customers} customers looked at so far`,
+    confirm: 'Turn this off for every saved card now?',
+  },
+  {
+    id: 'course_files',
+    title: 'Move lesson files to new addresses',
+    about: 'Members used to be given permanent addresses for lesson videos, audio, images and PDFs. This gives every lesson file a new address. Lessons look and play the same, and the old addresses stop working after the next nightly clean-up.',
+    progress: (t) => `${t.lessons} lessons read so far`,
+    confirm: 'Move every lesson file to a new address now?',
+  },
+];
+
+function OneOffJobRow({ job }) {
+  const [busy, setBusy] = useState(null);      // 'check' | 'apply' | null
+  const [progress, setProgress] = useState(null);
+  const [result, setResult] = useState(null);  // { apply, summary, clean, notes }
+  const [err, setErr] = useState(null);
+  const [checked, setChecked] = useState(false);
+
+  const run = async (apply) => {
+    if (apply && !(await confirmAction({ title: job.confirm, body: 'It is safe to run again if it is interrupted.', confirmLabel: 'Apply' }))) return;
+    setBusy(apply ? 'apply' : 'check'); setErr(null); setResult(null); setProgress(null);
+    try {
+      let state; const notes = [];
+      // One piece per request, until the server says it is done.
+      for (;;) {
+        const r = await api.post('/admin/one-off-jobs', { job: job.id, apply, ...(state ? { state } : {}) });
+        for (const n of r.notes || []) if (notes.length < 200) notes.push(n);
+        if (r.done) { setResult({ apply, summary: r.summary || [], clean: r.clean !== false, notes }); break; }
+        state = r.state;
+        setProgress(job.progress(r.totals));
+      }
+      if (!apply) setChecked(true);
+    } catch (e) {
+      setErr(`${e.message || 'The job stopped'} Nothing is left half done: press the button again and it skips what is finished.`);
+    } finally { setBusy(null); setProgress(null); }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
+      <div style={{ fontSize: 14, fontWeight: 600 }}>{job.title}</div>
+      <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', lineHeight: 1.5, maxWidth: 600 }}>{job.about}</p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <button className="btn btn-outline" onClick={() => run(false)} disabled={!!busy} style={{ padding: '8px 14px', fontSize: 13 }}>
+          {busy === 'check' ? 'Checking…' : 'Check'}
+        </button>
+        <button className="btn btn-outline" onClick={() => run(true)} disabled={!!busy || !checked} style={{ padding: '8px 14px', fontSize: 13 }}>
+          {busy === 'apply' ? 'Working…' : 'Apply'}
+        </button>
+        {!checked && !busy && <span style={{ fontSize: 12, color: 'var(--muted)' }}>Check first. It only looks and reports.</span>}
+      </div>
+      {busy && <div role="status" style={{ fontSize: 13, color: 'var(--muted)' }}>{progress || 'Starting…'} Keep this page open.</div>}
+      {err && <div role="alert" style={{ fontSize: 13, color: 'var(--danger)' }}>{err}</div>}
+      {result && (
+        <div role="status" style={{ fontSize: 13, lineHeight: 1.6 }}>
+          <div style={{ fontWeight: 600, color: result.clean ? 'var(--fg-2)' : 'var(--danger)' }}>
+            {result.apply
+              ? (result.clean ? 'Done.' : 'Finished, but not everything went through. See below, then run it again.')
+              : (result.clean ? 'Checked. Nothing was changed.' : 'Checked, but some of it could not be looked at. See below.')}
+          </div>
+          {result.summary.map((line, i) => <div key={i} style={{ color: 'var(--fg-2)', whiteSpace: 'pre-wrap' }}>{line}</div>)}
+          {result.notes.length > 0 && (
+            <details style={{ marginTop: 6 }}>
+              <summary style={{ cursor: 'pointer', color: 'var(--muted)' }}>Details ({result.notes.length})</summary>
+              <div style={{ marginTop: 6, fontFamily: 'ui-monospace, monospace', fontSize: 12, color: 'var(--muted)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                {result.notes.join('\n')}
+              </div>
+            </details>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OneOffJobsCard() {
+  return (
+    <div className="card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div>
+        <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>One-time jobs</h3>
+        <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--muted)', lineHeight: 1.5, maxWidth: 600 }}>
+          Clean-up jobs to run once after an update. Check only looks and reports. Apply makes the change.
+          Each is safe to run again: a second run finds nothing to do.
+        </p>
+      </div>
+      {ONE_OFF_JOBS.map((job) => <OneOffJobRow key={job.id} job={job}/>)}
+    </div>
+  );
+}
+
 // Production-readiness probe. Polls /api/admin/prod-readiness and
 // renders each env-var/feature check color-coded so the operator can
 // see at a glance what's still missing before flipping the public DNS.
@@ -3887,6 +3986,8 @@ function ReadinessTab() {
       </div>
 
       <ErrorTestCard/>
+
+      <OneOffJobsCard/>
 
       <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
         <strong>BLOCKER</strong> = launch is unsafe until fixed.
