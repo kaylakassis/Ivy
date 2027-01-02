@@ -185,7 +185,7 @@
       "maxDuration": 60
     },
     "api/admin/one-off-jobs.js": {
-      "maxDuration": 120
+      "maxDuration": 300
     },
     "api/sign/[token].js": {
       "maxDuration": 45

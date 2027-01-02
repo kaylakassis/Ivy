@@ -27,8 +27,9 @@ import {
 } from '../_lib/opsJobs.js';
 import { methodNotAllowed, badRequest, ok, serverError } from '../_lib/json.js';
 
-// Well inside the function's limit (vercel.json), so a slow last call to
-// Stripe or storage still has room to finish.
+// Far inside the function's limit (vercel.json, the longest allowed): the
+// time is checked between units of work, and the last unit of a piece can
+// be one lesson's large video being copied inside storage.
 export const PIECE_MS = 25 * 1000;
 const MAX_NOTES = 60;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
