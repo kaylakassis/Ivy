@@ -7,6 +7,7 @@ import { Icons } from '../../components/Icons.jsx';
 import MarketingShell, { SimpleNav, SimpleFooter } from './MarketingShell.jsx';
 import { TRIAL_DAYS } from '../../lib/pricing.js';
 import { usePageMeta, siteUrl } from '../../lib/pageMeta.js';
+import { useSiteMotion } from './site/motion.js';
 
 export default function SecurityPage() {
   usePageMeta({
@@ -14,10 +15,11 @@ export default function SecurityPage() {
     description: 'How Ivy protects your data: Stripe-handled payments, encryption at rest + in transit, exportable data, US-based SOC2 vendors.',
     canonical: siteUrl('/security'),
   });
+  const rootRef = useSiteMotion('[data-rv]');
   return (
     <MarketingShell>
       <SimpleNav/>
-      <main style={{ maxWidth: 820, margin: '0 auto', padding: '48px 24px 64px' }}>
+      <main ref={rootRef} style={{ maxWidth: 820, margin: '0 auto', padding: '48px 24px 64px' }}>
         <header style={{ marginBottom: 36 }}>
           <div className="metric-label">Security & data</div>
           <h1 style={{
@@ -73,7 +75,7 @@ export default function SecurityPage() {
           <p>If you find a vulnerability, please email <a href="mailto:security@joinivy.ai" style={{ color: 'var(--accent)' }}>security@joinivy.ai</a> with details. We respond within one business day and won't pursue legal action against good-faith research.</p>
         </Section>
 
-        <div style={{
+        <div data-rv="" style={{
           marginTop: 36, padding: 22, borderRadius: 14,
           background: 'var(--surface)', border: '1px solid var(--border)',
         }}>
@@ -96,7 +98,7 @@ export default function SecurityPage() {
 
 function Section({ title, children }) {
   return (
-    <section style={{ marginBottom: 32 }}>
+    <section data-rv="" style={{ marginBottom: 32 }}>
       <h2 style={{
         margin: '0 0 10px', fontFamily: 'var(--font-display)',
         fontSize: 22, fontWeight: 500, letterSpacing: '-0.02em',

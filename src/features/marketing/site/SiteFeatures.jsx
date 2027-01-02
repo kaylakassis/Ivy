@@ -7,6 +7,8 @@ import { SiteNav, SiteFooter, StickyCta, usePageMeta, useSiteFonts, BASE_CSS } f
 import { siteUrl } from '../../../lib/pageMeta.js';
 import { SignupCta } from './Chrome.jsx';
 import { TILES_CSS, VerticalGroups } from './LandingKit.jsx';
+import { useSiteMotion } from './motion.js';
+import { PeekCard, PEEK_CSS } from './FeaturePeek.jsx';
 
 const PAGE_CSS = `
 .site-root h1{font-size:clamp(36px,4.6vw,54px);letter-spacing:-.025em;line-height:1.1;margin-bottom:18px}
@@ -53,9 +55,10 @@ export default function SiteFeatures() {
     description: 'Everything Ivy does for solo service businesses: booking with reminders, invoicing with card on file, CRM, e-signature, messaging, website builder and AI.',
     canonical: siteUrl('/features'),
   });
+  const rootRef = useSiteMotion('.split > div, .mini, .lp-group');
   return (
-    <div className="site-root">
-      <style>{BASE_CSS + PAGE_CSS + TILES_CSS}</style>
+    <div className="site-root" ref={rootRef}>
+      <style>{BASE_CSS + PAGE_CSS + TILES_CSS + PEEK_CSS}</style>
       <SiteNav active="/features" />
 
       <header className="page-head">
@@ -188,10 +191,10 @@ export default function SiteFeatures() {
           <span className="eyebrow">And the rest</span>
           <h2>Yes, that's included too.</h2>
           <div className="mini-grid">
-            <div className="mini"><div className="icon">⚡</div><h4>Workflows + automated reminders</h4><p>Trigger-based automations: new lead, quiet client, completed booking - send emails, SMS, tasks, or documents.</p></div>
-            <div className="mini"><div className="icon">📁</div><h4>Folders</h4><p>Any client can become a folder: their bookings, invoices, estimates, and documents in one place.</p></div>
-            <div className="mini"><div className="icon">🎯</div><h4>Goals</h4><p>Revenue, booking, and client goals that track themselves against your real numbers.</p></div>
-            <div className="mini"><div className="icon">📈</div><h4>Analytics</h4><p>Lead conversion, churn, revenue trends, and website traffic - 30/90/365-day views.</p></div>
+            <PeekCard className="mini" kind="workflows" title="Workflows + automated reminders"><div className="icon">⚡</div><h4>Workflows + automated reminders</h4><p>Trigger-based automations: new lead, quiet client, completed booking - send emails, SMS, tasks, or documents.</p></PeekCard>
+            <PeekCard className="mini" kind="folders" title="Folders"><div className="icon">📁</div><h4>Folders</h4><p>Any client can become a folder: their bookings, invoices, estimates, and documents in one place.</p></PeekCard>
+            <PeekCard className="mini" kind="goals" title="Goals"><div className="icon">🎯</div><h4>Goals</h4><p>Revenue, booking, and client goals that track themselves against your real numbers.</p></PeekCard>
+            <PeekCard className="mini" kind="analytics" title="Analytics"><div className="icon">📈</div><h4>Analytics</h4><p>Lead conversion, churn, revenue trends, and website traffic - 30/90/365-day views.</p></PeekCard>
           </div>
         </div>
       </section>

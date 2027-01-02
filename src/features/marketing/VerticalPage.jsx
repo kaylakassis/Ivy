@@ -15,6 +15,7 @@ import {
   LANDING_CSS, Hero, PricingStrip, FinalCta, VerticalTile, VerticalGroups, TRIAL_CTA,
 } from './site/LandingKit.jsx';
 import { VERTICALS, POPULAR_VERTICALS } from './verticalsData.js';
+import { useSiteMotion } from './site/motion.js';
 import { usePageMeta, siteUrl, breadcrumbs } from '../../lib/pageMeta.js';
 
 // Meta description from the page's own copy: headline + sub when that
@@ -42,6 +43,7 @@ export default function VerticalPage() {
     jsonLd: breadcrumbs([['Home', '/'], [`Ivy for ${v.angle}`, `/for/${slug}`]]),
   } : null), [v, slug]);
   usePageMeta(meta);
+  const rootRef = useSiteMotion('.lp-card, .lp-step, .lp-price, .lp-tile');
 
   // Bad slug → bounce to the home page rather than 404; better UX,
   // and the visitor still lands on something useful.
@@ -51,7 +53,7 @@ export default function VerticalPage() {
   const popular = POPULAR_VERTICALS.filter((s) => s !== slug).slice(0, 8);
 
   return (
-    <div className="site-root">
+    <div className="site-root" ref={rootRef}>
       <style>{BASE_CSS + LANDING_CSS}</style>
       <SiteNav active="/features"/>
 

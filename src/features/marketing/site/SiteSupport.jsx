@@ -15,6 +15,7 @@
 import React from 'react';
 import { SiteNav, SiteFooter, StickyCta, usePageMeta, useSiteFonts, BASE_CSS } from './Chrome';
 import { siteUrl } from '../../../lib/pageMeta.js';
+import { useSiteMotion } from './motion.js';
 
 const PAGE_CSS = `
 .site-root .narrow{max-width:760px;margin:0 auto}
@@ -104,9 +105,11 @@ export default function SiteSupport() {
     canonical: siteUrl('/support'),
     jsonLd: FAQ_LD,
   });
+  // The cross-fade between pages.
+  const rootRef = useSiteMotion();
 
   return (
-    <div className="site-root">
+    <div className="site-root" ref={rootRef}>
       <style>{BASE_CSS + PAGE_CSS}</style>
       <SiteNav active="/support" />
 

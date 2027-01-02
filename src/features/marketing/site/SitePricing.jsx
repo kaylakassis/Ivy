@@ -7,6 +7,7 @@ import { SiteNav, SiteFooter, StickyCta, usePageMeta, useSiteFonts, BASE_CSS } f
 import { siteUrl } from '../../../lib/pageMeta.js';
 import { MONTHLY_STACK_SAVINGS, TOOL_STACK, STACK_TOTAL, STACK_PRICES_AS_OF } from '../../../lib/pricing.js';
 import { SignupCta } from './Chrome.jsx';
+import { useSiteMotion } from './motion.js';
 
 const JSON_LD = {
   '@context': 'https://schema.org',
@@ -120,8 +121,10 @@ export default function SitePricing() {
   const total = tools + adminBack * rate + noShows * rate;
   const totalLabel = '$' + total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '/mo';
 
+  const rootRef = useSiteMotion('.price-card, .calc, .math, .trust-card, .faq details');
+
   return (
-    <div className="site-root">
+    <div className="site-root" ref={rootRef}>
       <style>{BASE_CSS + PAGE_CSS}</style>
       <SiteNav active="/pricing" />
 

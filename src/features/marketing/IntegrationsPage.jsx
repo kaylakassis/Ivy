@@ -9,6 +9,7 @@ import { Icons } from '../../components/Icons.jsx';
 import MarketingShell, { SimpleNav, SimpleFooter } from './MarketingShell.jsx';
 import { TRIAL_DAYS } from '../../lib/pricing.js';
 import { usePageMeta, siteUrl } from '../../lib/pageMeta.js';
+import { useSiteMotion } from './site/motion.js';
 
 const LIVE = [
   { name: 'Stripe',           icon: 'Dollar',   sub: 'Clients pay with cards, Apple Pay, Google Pay, Link, Amazon Pay, Cash App Pay, ACH bank debit, and buy now, pay later with Klarna, Affirm and Afterpay, wherever Stripe offers them. Card on file, auto-charged deposits, no-show fees & tips. Your money, your account.' },
@@ -34,10 +35,11 @@ export default function IntegrationsPage() {
     description: 'Ivy connects to Stripe, Twilio SMS and webhooks, with add-to-calendar for Apple, Google and Outlook, a booking widget and your own joinivy.ai address.',
     canonical: siteUrl('/integrations'),
   });
+  const rootRef = useSiteMotion('[data-rv]');
   return (
     <MarketingShell>
       <SimpleNav/>
-      <main style={{ maxWidth: 1000, margin: '0 auto', padding: '48px 24px 64px' }}>
+      <main ref={rootRef} style={{ maxWidth: 1000, margin: '0 auto', padding: '48px 24px 64px' }}>
 
         <header style={{ marginBottom: 36, textAlign: 'center' }}>
           <div className="metric-label">Integrations</div>
@@ -65,7 +67,7 @@ export default function IntegrationsPage() {
             {LIVE.map((it) => {
               const Icon = Icons[it.icon] || Icons.More;
               return (
-                <div key={it.name} style={{
+                <div key={it.name} data-rv="" style={{
                   padding: 18, borderRadius: 12,
                   background: 'var(--surface)', border: '1px solid var(--border)',
                 }}>
@@ -78,7 +80,7 @@ export default function IntegrationsPage() {
           </div>
         </section>
 
-        <section style={{ textAlign: 'center' }}>
+        <section data-rv="" style={{ textAlign: 'center' }}>
           <p style={{ fontSize: 14.5, color: 'var(--fg-2)' }}>
             Need a specific integration? Email <a href="mailto:hello@joinivy.ai" style={{ color: 'var(--accent)' }}>hello@joinivy.ai</a> - we prioritize integrations that owners actually ask for.
           </p>

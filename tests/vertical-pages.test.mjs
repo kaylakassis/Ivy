@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { VERTICALS, VERTICAL_GROUPS, POPULAR_VERTICALS } from '../src/features/marketing/verticalsData.js';
+import { VERTICALS, VERTICAL_GROUPS, POPULAR_VERTICALS, verticalLabel } from '../src/features/marketing/verticalsData.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const failures = [];
@@ -49,6 +49,19 @@ const personas = home.slice(home.indexOf('PERSONA_PAGES = {'), home.indexOf('};'
 const personaSlugs = [...personas.matchAll(/\['([a-z-]+)', '/g)].map((m) => m[1]);
 check(personaSlugs.length >= 5, 'home page persona tabs should link their /for pages');
 for (const s of personaSlugs) check(VERTICALS[s], `home persona links unknown /for/${s}`);
+
+// The moving "Built for" strip on the home page keeps its own slug + label
+// list (so the home page does not load the whole verticals file). It must
+// be the /for directory, nothing more and nothing less, with the same labels.
+const stripSrc = src('src/features/marketing/site/BusinessStrip.jsx');
+const strip = stripSrc.slice(stripSrc.indexOf('STRIP_BUSINESSES = ['), stripSrc.indexOf('];', stripSrc.indexOf('STRIP_BUSINESSES = [')));
+const stripPairs = [...strip.matchAll(/\['([a-z-]+)', '([^']+)'\]/g)].map((m) => [m[1], m[2]]);
+check(stripPairs.length === slugs.length && new Set(stripPairs.map(([s]) => s)).size === slugs.length, `home strip lists ${stripPairs.length} businesses, there are ${slugs.length} /for pages`);
+for (const [s, label] of stripPairs) {
+  check(VERTICALS[s], `home strip links unknown /for/${s}`);
+  check(label === verticalLabel(s), `home strip label for ${s} is "${label}", the page is "${verticalLabel(s)}"`);
+}
+check(/<ul aria-hidden="true">/.test(stripSrc) && /tabIndex=\{-1\}/.test(stripSrc), 'the strip\'s second copy is hidden from screen readers and the tab order');
 
 
 // ── 2. Rendered copy ──
