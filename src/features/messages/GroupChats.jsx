@@ -634,7 +634,9 @@ function renderTextWithMentions(text, mentions) {
 function NewGroupModal({ onClose, onCreated }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [mode, setMode] = useState('open');
+  // Broadcast first: a new group must not show clients to each other
+  // unless the owner chooses that.
+  const [mode, setMode] = useState('broadcast');
   const [clients, setClients] = useState(null);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [search, setSearch] = useState('');
@@ -689,8 +691,8 @@ function NewGroupModal({ onClose, onCreated }) {
         </Field>
         <Field label="Mode">
           <select value={mode} onChange={(e) => setMode(e.target.value)} style={inputStyle}>
-            <option value="open">Open - clients see each other + can reply</option>
             <option value="broadcast">Broadcast - owner posts only</option>
+            <option value="open">Open - clients see each other + can reply</option>
           </select>
         </Field>
         <Field label={`Members (${selectedIds.size} selected)`}>

@@ -33,6 +33,7 @@ import { useOffline, useSnapshot } from '../../lib/useOffline.js';
 import OfflineCalendar from '../../components/offline/OfflineCalendar.jsx';
 import GoogleCopyNotice from './GoogleCopyNotice.jsx';
 import { CALENDAR_SYNC_ENABLED } from '../../lib/calendarSync.js';
+import { confirmAction } from '../../lib/confirm.js';
 
 const VIEW_KEY = 'Ivy:calendar:view';
 
@@ -289,6 +290,21 @@ export default function Calendar() {
     .filter((b) => b && b.date && b.date >= todayISO)
     .sort((a, b) => ((a.date || '') + String(a.startMin || 0).padStart(4, '0'))
       .localeCompare((b.date || '') + String(b.startMin || 0).padStart(4, '0')));
+
+  // Cancelling emails the client, so the list asks first, in the same
+  // words as the booking's details panel (EventDrawer).
+  const cancelFromList = async (b) => {
+    const okToCancel = await confirmAction({
+      title: b.recurrenceRule
+        ? 'Cancel this booking and every future one in the series?'
+        : 'Cancel this booking?',
+      body: `${b.clientName || 'The client'} is told by email that it was cancelled. This can't be undone.`,
+      confirmLabel: 'Cancel booking',
+      cancelLabel: 'Keep it',
+      danger: true,
+    });
+    if (okToCancel) await cancelBooking(b.id);
+  };
 
   const ViewToggle = () => (
     <div style={{
@@ -547,7 +563,7 @@ export default function Calendar() {
                     </div>
                   </div>
                   <button className="btn btn-ghost" style={{ color: 'var(--danger)', fontSize: 12 }}
-                    onClick={() => cancelBooking(b.id)}>
+                    onClick={() => cancelFromList(b)}>
                     Cancel
                   </button>
                 </div>

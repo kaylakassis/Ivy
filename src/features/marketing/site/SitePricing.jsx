@@ -18,7 +18,7 @@ const JSON_LD = {
     { '@type': 'Question', name: 'Does Ivy charge per-client or per-seat fees?', acceptedAnswer: { '@type': 'Answer', text: 'No. Unlimited clients, unlimited bookings, unlimited invoices - one flat subscription. No per-seat math.' } },
     { '@type': 'Question', name: 'Is there a limit on the Ivy AI assistant?', acceptedAnswer: { '@type': 'Answer', text: 'Every subscription includes 600 Ivy assistant messages a month, which resets on the 1st. One message can do a lot: Ivy can draft, send, book, build your website and more in a single request. Everything else in Ivy is unlimited.' } },
     { '@type': 'Question', name: 'Can I cancel Ivy anytime?', acceptedAnswer: { '@type': 'Answer', text: 'Yes. No contracts, no notice period - cancel from your account page in two clicks. Your data stays exportable.' } },
-    { '@type': 'Question', name: 'Does Ivy have a free trial?', acceptedAnswer: { '@type': 'Answer', text: 'Yes - 14 days, the whole product, $0 today. Ivy reminds you before the trial ends, and if you cancel before day 14 you never pay a cent.' } },
+    { '@type': 'Question', name: 'Does Ivy have a free trial?', acceptedAnswer: { '@type': 'Answer', text: 'Yes - 14 days, the whole product, $0 today. You add a card to start the trial, and it is not charged until the trial ends. Ivy reminds you before the trial ends, and if you cancel before day 14 you never pay a cent.' } },
     { '@type': 'Question', name: "What if I'm switching to Ivy from another tool?", acceptedAnswer: { '@type': 'Answer', text: 'Bring your client list over via CSV import in minutes. Your invoices export in QuickBooks- and Xero-compatible formats, so nothing about your books breaks.' } },
     { '@type': 'Question', name: 'Does Ivy store my client data securely?', acceptedAnswer: { '@type': 'Answer', text: "Yes. Every workspace is fully isolated - the AI assistant can only see your data, never anyone else's. Data is encrypted in transit and at rest, all card data is handled by Stripe, and you can export everything as JSON any time." } },
   ],
@@ -134,7 +134,7 @@ export default function SitePricing() {
           <h1>Simple pricing.<br />One plan, no per-seat math.</h1>
           <p className="lede">Replace your full stack - CRM, scheduler, invoicing, contracts, website, email, AI - with one subscription. 14-day free trial, $0 today. Then a simple $8.99/week when you're ready.</p>
           <div className="flow">
-            <div className="stage free"><b>14 days free</b><span>the whole product, $0 today</span></div>
+            <div className="stage free"><b>14 days free</b><span>the whole product, $0 today, card needed to start</span></div>
             <span className="arrow">→</span>
             <div className="stage active"><b>Active</b><span>$8.99/week when subscribed</span></div>
           </div>
@@ -249,7 +249,7 @@ export default function SitePricing() {
             </details>
             <details>
               <summary>Is there a free trial?</summary>
-              <div className="a">Yes - 14 days, the whole product, $0 today. We remind you before the trial ends, and if you cancel before day 14 you never pay a cent.</div>
+              <div className="a">Yes - 14 days, the whole product, $0 today. You add a card to start the trial, and it is not charged until the trial ends. We remind you before the trial ends, and if you cancel before day 14 you never pay a cent.</div>
             </details>
             <details>
               <summary>What if I'm switching from another tool?</summary>

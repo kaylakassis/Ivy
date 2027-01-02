@@ -58,6 +58,9 @@ export default function ServicesDrawer({ initial, onSave, onClose, inline = fals
   const [previewing, setPreviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr]   = useState(null);
+  // Something in the list differs from what is saved. Shown beside the Save
+  // button, because a service that is listed here LOOKS saved.
+  const [dirty, setDirty] = useState(false);
 
   const editing = useMemo(() => items.find((s) => s._key === editId), [items, editId]);
 
@@ -87,20 +90,24 @@ export default function ServicesDrawer({ initial, onSave, onClose, inline = fals
       availability: null,
     };
     setItems((xs) => [...xs, draft]);
+    setDirty(true);
     setEditId(id);
   };
 
-  const update = (key, patch) => setItems((xs) => xs.map((x) => x._key === key ? { ...x, ...patch } : x));
+  const update = (key, patch) => { setDirty(true); setItems((xs) => xs.map((x) => x._key === key ? { ...x, ...patch } : x)); };
   const remove = (key) => {
+    setDirty(true);
     setItems((xs) => xs.filter((x) => x._key !== key));
     if (editId === key) setEditId(null);
   };
 
-  const submit = async () => {
+  // close: false keeps the panel open (the Money page, where closing the
+  // edit form saves straight away).
+  const submit = async ({ close = true } = {}) => {
     setBusy(true);
     setErr(null);
     try {
-      await onSave(items.map((s, i) => ({
+      const saved = await onSave(items.map((s, i) => ({
         // The inline mount on /finance → Services has no concept of
         // "close" (it's a permanent page section, not an overlay), so
         // FinanceServices.jsx renders the drawer WITHOUT onClose. The
@@ -150,7 +157,13 @@ export default function ServicesDrawer({ initial, onSave, onClose, inline = fals
         color: s.color || null,
         availability: s.availability || null,
       })));
-      onClose?.();
+      // Take the saved list back, so a new service now carries its id. Without
+      // this a second save sent it as new again and made a duplicate.
+      if (Array.isArray(saved)) {
+        setItems(saved.map((s) => ({ ...s, _key: s.id || Math.random().toString(36).slice(2) })));
+      }
+      setDirty(false);
+      if (close) onClose?.();
     } catch (e) {
       setErr(e.message || 'Could not save');
     } finally {
@@ -216,11 +229,17 @@ export default function ServicesDrawer({ initial, onSave, onClose, inline = fals
         }}>{err}</div>
       )}
 
+      {dirty && !busy && !previewing && (
+        <div role="status" data-testid="services-unsaved" style={{ marginTop: 14, fontSize: 12.5, color: 'var(--fg-2)' }}>
+          You have changes that are not saved yet. Press Save services to keep them.
+        </div>
+      )}
+
       {/* Save bar */}
       {!previewing && (
         <div style={{ display: 'flex', gap: 10, marginTop: 22, position: 'sticky', bottom: 0 }}>
           <button className="btn btn-outline" onClick={onClose} style={{ flex: 1, justifyContent: 'center' }}>Cancel</button>
-          <button className="btn btn-primary" onClick={submit} disabled={busy}
+          <button className="btn btn-primary" onClick={() => submit()} disabled={busy}
             style={{ flex: 2, justifyContent: 'center', opacity: busy ? 0.6 : 1 }}>
             {busy ? 'Saving…' : 'Save services'}
           </button>
@@ -232,7 +251,12 @@ export default function ServicesDrawer({ initial, onSave, onClose, inline = fals
         <ServiceEditModal
           service={editing}
           onChange={(patch) => update(editing._key, patch)}
-          onClose={() => setEditId(null)}
+          onClose={() => {
+            setEditId(null);
+            // On the Money page the list sits in the page itself, so a
+            // service that appears in it reads as saved. Save it.
+            if (inline && dirty) submit({ close: false });
+          }}
           onRemove={() => remove(editing._key)}
         />
       )}

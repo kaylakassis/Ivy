@@ -656,7 +656,7 @@ export default function SiteHome() {
               <a href="#video" className="btn btn-ghost" onClick={playProductVideo}>▶&nbsp; Watch the video · 0:30</a>
               <a href="/tour" className="hero-tour">or take the tour →</a>
             </div>
-            <p className="trust">$0 today · Cancel anytime · Your money goes straight to your Stripe - we never touch it</p>
+            <p className="trust">$0 today, card needed to start · Cancel anytime · Your money goes straight to your Stripe - we never touch it</p>
             <p className="verticals">Built for <b>massage therapists</b>, <b>coaches</b>, <b>stylists</b>, <b>photographers</b>, <b>personal trainers</b>, <b>contractors</b>, <b>tutors</b> - and every other business of one.</p>
           </div>
           <HeroChat/>
