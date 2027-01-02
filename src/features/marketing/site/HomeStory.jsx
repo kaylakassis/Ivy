@@ -174,9 +174,13 @@ export const STORY_CSS = `
  .site-root .story-pin>.container{width:100%}
  .site-root .story-steps{position:relative;display:block;min-height:430px;padding-left:30px}
  .site-root .story-step{display:block;width:41%}
- .site-root .story-copy{padding:13px 0;opacity:.5;cursor:pointer;transition:opacity .35s ease}
- .site-root .story-copy:hover{opacity:.8}
+ .site-root .story-copy{padding:13px 0;opacity:.82;cursor:pointer;transition:opacity .35s ease}
+ .site-root .story-copy:hover{opacity:.92}
  .site-root .story-step.on .story-copy{opacity:1;cursor:default}
+ /* The step in view is marked by its heading's colour and the rail, not by
+    fading the others until they are hard to read (contrast must hold). */
+ .site-root .story-h h3{transition:color .35s ease}
+ .site-root .story-step:not(.on) .story-h h3{color:var(--muted)}
  .site-root .story-panel{position:absolute;left:47%;right:0;top:50%;opacity:0;transform:translateY(calc(-50% + 18px)) scale(.98);transition:opacity .45s ease,transform .45s ease;pointer-events:none}
  .site-root .story-step.on .story-panel{opacity:1;transform:translateY(-50%)}
  .site-root .story-rail{display:block;position:absolute;left:0;top:13px;bottom:13px;width:2px;border-radius:2px;background:var(--border2);overflow:hidden}
