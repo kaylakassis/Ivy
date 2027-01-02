@@ -9,6 +9,10 @@ import ProductVideo, { playProductVideo } from './ProductVideo.jsx';
 import { SignupCta } from './Chrome.jsx';
 import { APP_STORE_URL } from './AppStoreBadge.jsx';
 import IvyAddressBand, { ADDRESS_CSS } from './IvyAddressBand.jsx';
+import { LIVE, reducedMotion, useSiteMotion } from './motion.js';
+import HomeStory, { STORY_CSS, PIN_MQ } from './HomeStory.jsx';
+import { PeekCard, PEEK_CSS } from './FeaturePeek.jsx';
+import BusinessStrip, { STRIP_CSS } from './BusinessStrip.jsx';
 
 // Prices come from src/lib/pricing.js so the structured data can never
 // disagree with the pricing page or the paywall.
@@ -152,6 +156,19 @@ const TOUR_PROMPTS = [
   ['workflow', '"Remind clients to rebook after 45 days"'],
 ];
 
+// The hero line "Ivy does your ___": the word retypes through these, all
+// taken from the hero paragraph under it.
+const DOING = ['invoicing', 'booking', 'follow-ups', 'contracts'];
+
+// Hero chat replay, in ms from the start of a replay: clear, user message,
+// typing, Ivy's reply, user message, typing, Ivy's reply.
+const CHAT_STEPS = [0, 700, 1400, 2500, 3700, 4400, 5600];
+const CHAT_FIRST_REPLAY = 13000; // after the page's own entrance has played
+const CHAT_HOLD = 14000;         // how long the finished chat stays up
+
+// Tool-stack section: the gap between one tool being struck out and the next.
+const STRIKE_GAP = 260;
+
 const PAGE_CSS = `
 .site-root html{scroll-behavior:smooth}
 .site-root .btn-dark{background:var(--ink);color:var(--lime);border:1px solid var(--border2)}
@@ -168,6 +185,17 @@ const PAGE_CSS = `
 .site-root .hero-ctas{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
 .site-root .hero-tour{font-size:14px;color:var(--muted);text-decoration:none;padding:6px 2px}
 .site-root .hero-tour:hover{color:var(--text)}
+/* HERO: one word retypes. The word is drawn from data-w, so the page's
+   text never changes; the width is reserved so nothing moves. */
+.site-root .hero-doing{position:relative;display:flex;align-items:center;gap:10px;height:26px;margin:-6px 0 18px;font-size:15.5px;font-weight:500;color:var(--muted);white-space:nowrap}
+.site-root .hero-doing::before{content:'';flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:var(--lime);box-shadow:0 0 0 4px rgba(76,186,127,.15)}
+.site-root .hd-word{display:inline-block;min-width:6em;color:var(--lime);font-weight:600}
+.site-root .hd-word::before{content:attr(data-w)}
+.site-root .hd-word::after{content:'';display:inline-block;width:2px;height:1.05em;margin-left:2px;background:var(--lime);vertical-align:-.16em}
+html[data-prerendered] .site-root .hd-word::before{content:"${DOING[0]}"}
+@keyframes hdCaret{50%{opacity:0}}
+@media (prefers-reduced-motion: no-preference){.site-root .hd-word::after{animation:hdCaret 1.1s steps(1) infinite}}
+@media (prefers-reduced-motion: reduce),(scripting: none){.site-root .hd-word::after{display:none}}
 /* CHAT DEMO */
 .site-root .chat{background:var(--panel);border:1px solid var(--border2);border-radius:16px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.5)}
 .site-root .chat-head{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--border);background:var(--panel2)}
@@ -182,6 +210,25 @@ const PAGE_CSS = `
 .site-root .msg.ivy{align-self:flex-start;background:var(--panel2);border:1px solid var(--border);border-bottom-left-radius:4px;color:var(--muted)}
 .site-root .msg.ivy b{color:var(--text);font-weight:600}
 .site-root .msg .action{display:flex;align-items:center;gap:8px;margin-top:10px;padding:9px 12px;background:rgba(76,186,127,.08);border:1px solid rgba(76,186,127,.25);border-radius:8px;font-size:12.5px;color:var(--lime)}
+.site-root .slot{position:relative;align-self:flex-start;max-width:85%}
+.site-root .slot .msg{max-width:100%}
+.site-root .dots{position:absolute;left:0;top:0;display:flex;align-items:center;gap:5px;padding:15px;border-radius:12px;border-bottom-left-radius:4px;background:var(--panel2);border:1px solid var(--border);opacity:0;pointer-events:none;transition:opacity .25s ease}
+.site-root .dots i{width:6px;height:6px;border-radius:50%;background:var(--dim)}
+${LIVE} .site-root .dots.show{opacity:1}
+.site-root .dots.first{animation:dotsOnce .5s both}
+.site-root .dots.show i,.site-root .dots.first i{animation:dotHop 1s ease-in-out infinite}
+.site-root .dots i:nth-child(2){animation-delay:.15s}
+.site-root .dots i:nth-child(3){animation-delay:.3s}
+@keyframes dotsOnce{0%{opacity:0}25%,80%{opacity:1}100%{opacity:0}}
+@keyframes dotHop{0%,60%,100%{transform:none;opacity:.5}30%{transform:translateY(-3px);opacity:1}}
+/* A replay's classes can be in the build snapshot (it is taken some
+   seconds after load), so they only count once React owns the page. */
+${LIVE} .site-root .msg.replay{animation:none;opacity:0;transform:translateY(8px);transition:opacity .35s ease,transform .35s ease}
+${LIVE} .site-root .msg.replay.show{opacity:1;transform:none}
+@media (prefers-reduced-motion: reduce),(scripting: none){
+ .site-root .msg{animation:none;opacity:1;transform:none}
+ .site-root .dots{display:none}
+}
 .site-root .chat-input{display:flex;gap:10px;padding:14px 18px;border-top:1px solid var(--border);background:var(--panel2)}
 .site-root .chat-input .field{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-size:13px;color:var(--dim)}
 .site-root .chat-input .send{width:38px;height:38px;border-radius:8px;background:var(--lime);display:flex;align-items:center;justify-content:center;color:var(--ink);font-weight:700}
@@ -197,13 +244,24 @@ const PAGE_CSS = `
 .site-root .replace-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:48px}
 .site-root .replace-card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:20px;transition:.2s;text-align:left}
 .site-root .replace-card:hover{border-color:var(--border2);transform:translateY(-2px)}
-.site-root .replace-card .tool{font-weight:600;font-size:15px;text-decoration:line-through;text-decoration-color:rgba(248,113,113,.7);text-decoration-thickness:2px}
+.site-root .replace-card .tool{font-weight:600;font-size:15px}
+/* The strike-through is a drawn line (it wraps with the text), so the
+   section can strike the tools out one by one as it scrolls into view. */
+.site-root .strike{background:linear-gradient(rgba(248,113,113,.75),rgba(248,113,113,.75)) no-repeat 0 56%/100% 2px}
+${LIVE} .site-root .stack.ph-armed .strike{background-size:0 2px}
+.site-root .stack.ph-strike .strike{transition:background-size .5s ease var(--d,0s)}
 .site-root .replace-card .price{font-size:13px;color:var(--dim);margin-top:2px}
 .site-root .replace-card .with{font-size:13px;color:var(--lime);margin-top:10px;font-weight:500}
 .site-root .replace-total{margin-top:28px;display:flex;justify-content:center;gap:40px;align-items:baseline;flex-wrap:wrap}
 .site-root .replace-total .old{font-size:20px;color:var(--dim);text-decoration:line-through}
 .site-root .replace-total .new{font-family:var(--head);font-size:34px;font-weight:600;color:var(--lime)}
 .site-root .replace-total .new small{font-size:15px;color:var(--muted);font-weight:400;font-family:Inter,sans-serif}
+.site-root .replace-total .n{display:inline-block;text-align:right;font-variant-numeric:tabular-nums}
+.site-root .replace-total .old{transition:text-decoration-color .4s ease}
+.site-root .replace-total .new,.site-root .replace-total .new small{transition:opacity .4s ease}
+${LIVE} .site-root .stack.ph-armed .replace-total .old,${LIVE} .site-root .stack.ph-strike .replace-total .old{text-decoration-color:transparent}
+${LIVE} .site-root .stack.ph-armed .replace-total .new,${LIVE} .site-root .stack.ph-strike .replace-total .new{opacity:0}
+.site-root .stack.ph-count .replace-total .new small{opacity:0}
 /* FEATURES */
 .site-root .feat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:52px;text-align:left}
 .site-root .feat{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:28px;transition:.25s}
@@ -211,6 +269,9 @@ const PAGE_CSS = `
 .site-root .feat .icon{width:42px;height:42px;border-radius:10px;background:var(--tint);border:1px solid rgba(76,186,127,.25);display:flex;align-items:center;justify-content:center;font-size:19px;margin-bottom:18px}
 .site-root .feat h3{font-size:17px;margin-bottom:8px;font-weight:600}
 .site-root .feat p{font-size:14px;color:var(--muted)}
+.site-root .feat-kicker{margin-top:64px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.site-root .feat-kicker+.feat-grid{margin-top:52px}
+.site-root .feat-more{margin-top:30px;font-size:14px}
 /* IVY SECTION */
 .site-root .ivy-grid{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center;margin-top:12px}
 .site-root .ivy-list{display:flex;flex-direction:column;margin-top:36px}
@@ -292,11 +353,6 @@ const PAGE_CSS = `
 @media(max-width:900px){.site-root .tour-wrap{grid-template-columns:1fr}}
 .site-root .persona-page{min-height:24px;margin-top:26px;font-size:14.5px;font-weight:500}
 .site-root .persona-page a:hover{opacity:.85}
-/* SCROLL REVEAL */
-@media (prefers-reduced-motion: no-preference){
- .site-root .reveal{opacity:0;transform:translateY(18px);transition:opacity .6s ease,transform .6s ease}
- .site-root .reveal.in{opacity:1;transform:none}
-}
 @media(max-width:900px){
  .site-root .hero-inner,.site-root .ivy-grid{grid-template-columns:1fr;gap:44px}
  .site-root .feat-grid,.site-root .steps{grid-template-columns:1fr 1fr}
@@ -304,7 +360,196 @@ const PAGE_CSS = `
  .site-root .stats-inner{grid-template-columns:1fr 1fr;gap:28px}
 }
 @media(max-width:560px){.site-root .feat-grid,.site-root .steps,.site-root .pain-grid{grid-template-columns:1fr}}
-`;
+` + STORY_CSS + PEEK_CSS + STRIP_CSS;
+
+// "Ivy does your invoicing": the last word deletes and retypes. The word
+// shown is the element's data-w attribute, drawn by CSS, so the text of the
+// page (what the build snapshot and screen readers read) never changes;
+// screen readers get the full sentence once, from the sr-only span.
+function HeroDoing() {
+  const wordRef = useRef(null);
+  useEffect(() => {
+    const el = wordRef.current;
+    if (!el || reducedMotion()) return undefined;
+    let timer = 0;
+    let w = 0;
+    let n = DOING[0].length;
+    let typing = false;
+    let visible = true;
+    const io = typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver(([e]) => { visible = e.isIntersecting; })
+      : null;
+    io?.observe(el);
+    const tick = () => {
+      if (!visible || document.hidden) { timer = setTimeout(tick, 700); return; }
+      let wait;
+      if (typing) {
+        n += 1;
+        wait = 75;
+        if (n === DOING[w].length) { typing = false; wait = 2100; }
+      } else {
+        n -= 1;
+        wait = 38;
+        if (n === 0) { typing = true; w = (w + 1) % DOING.length; wait = 260; }
+      }
+      el.dataset.w = DOING[w].slice(0, n);
+      timer = setTimeout(tick, wait);
+    };
+    timer = setTimeout(tick, 2600);
+    return () => { clearTimeout(timer); io?.disconnect(); el.dataset.w = DOING[0]; };
+  }, []);
+  return (
+    <p className="hero-doing">
+      <span className="sr-only">Ivy does your {DOING.slice(0, -1).join(', ')} and {DOING[DOING.length - 1]}.</span>
+      <span aria-hidden="true">Ivy does your <span className="hd-word" ref={wordRef} data-w={DOING[0]}/></span>
+    </p>
+  );
+}
+
+// The hero chat. It plays once on load exactly as before (CSS animation),
+// then every so often, while it is on screen, the same conversation clears
+// and plays again with a typing indicator before each of Ivy's replies.
+// The four messages are always in the page and always take up their space,
+// so a replay moves nothing. (The persona picker has no chat of its own in
+// `P`, so there is one conversation; none are invented per profession.)
+function HeroChat() {
+  const ref = useRef(null);
+  // null: the first play. 0-6: where a replay has got to (see CHAT_STEPS).
+  const [step, setStep] = useState(null);
+  useEffect(() => {
+    if (reducedMotion()) return undefined;
+    let timers = [];
+    let visible = true;
+    const io = typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver(([e]) => { visible = e.isIntersecting; }, { threshold: 0.35 })
+      : null;
+    if (ref.current) io?.observe(ref.current);
+    const later = (ms, fn) => timers.push(setTimeout(fn, ms));
+    const replay = () => {
+      timers = [];
+      if (!visible || document.hidden) { later(2500, replay); return; }
+      CHAT_STEPS.forEach((ms, i) => later(ms, () => setStep(i)));
+      later(CHAT_STEPS[CHAT_STEPS.length - 1] + CHAT_HOLD, replay);
+    };
+    later(CHAT_FIRST_REPLAY, replay);
+    return () => { timers.forEach(clearTimeout); io?.disconnect(); };
+  }, []);
+  const first = step === null;
+  const msg = (who, at, delay) => (first
+    ? { className: `msg ${who}`, style: { animationDelay: delay } }
+    : { className: `msg ${who} replay${step >= at ? ' show' : ''}` });
+  const dots = (at, delay) => (first
+    ? { className: 'dots first', style: { animationDelay: delay } }
+    : { className: `dots${step === at ? ' show' : ''}` });
+  return (
+    <div className="chat" ref={ref}>
+      <div className="chat-head">
+        <div className="avatar"><img src="/icon-512.png" alt="" style={{ width: '100%', height: '100%', display: 'block' }}/></div>
+        <div className="name">Ivy</div>
+        <div className="status">online</div>
+      </div>
+      <div className="chat-body">
+        <div {...msg('user', 1, '.3s')}>Who's gone quiet lately?</div>
+        <div className="slot">
+          <span {...dots(2, '.5s')} aria-hidden="true"><i/><i/><i/></span>
+          <div {...msg('ivy', 3, '1s')}><b>Sarah</b> is 22 days quiet, and <b>Jordan</b> and <b>Maya</b> haven't booked in 30+ days. Want me to send Sarah a check-in?</div>
+        </div>
+        <div {...msg('user', 4, '1.9s')}>Yes - and include my booking link</div>
+        <div className="slot">
+          <span {...dots(5, '2.2s')} aria-hidden="true"><i/><i/><i/></span>
+          <div {...msg('ivy', 6, '2.7s')}>Draft ready for your approval:
+            <div className="action">✓ check-in → Sarah + booking link</div>
+            <div className="action">✓ drafts queued → Jordan, Maya</div>
+          </div>
+        </div>
+      </div>
+      <div className="chat-input">
+        <div className="field">Ask Ivy anything…</div>
+        <div className="send">↑</div>
+      </div>
+    </div>
+  );
+}
+
+// The tool-stack section acts out its point: as it scrolls into view the
+// tools are struck out one after another, then the total counts from the
+// stack total down to Ivy's price. Every number is from src/lib/pricing.js
+// and the finished state is exactly what the page shows with no JavaScript
+// or with reduced motion (phase "static"). While the number counts, its
+// "/week" label is hidden, so a monthly figure is never shown as weekly.
+const IVY_PRICE_TEXT = '$' + IVY_PRICE;
+function ToolStack() {
+  const gridRef = useRef(null);
+  const totalRef = useRef(null);
+  const numRef = useRef(null);
+  const [phase, setPhase] = useState('static'); // static | armed | strike | count | done
+  useEffect(() => {
+    const grid = gridRef.current;
+    const num = numRef.current;
+    if (!grid || !num || reducedMotion() || typeof IntersectionObserver !== 'function') return undefined;
+    // Already on screen when the page loads: leave it finished.
+    if (grid.getBoundingClientRect().top < window.innerHeight * 0.9) return undefined;
+    let raf = 0;
+    const timers = [];
+    setPhase('armed');
+    const count = () => {
+      num.style.minWidth = `${num.offsetWidth}px`;
+      num.textContent = '$' + STACK_TOTAL;
+      setPhase('count');
+      const dur = 1500;
+      const t0 = performance.now();
+      const frame = (t) => {
+        const p = Math.min(1, (t - t0) / dur);
+        const eased = 1 - Math.pow(1 - p, 3);
+        const v = STACK_TOTAL + (IVY_PRICE - STACK_TOTAL) * eased;
+        if (p < 1) {
+          num.textContent = '$' + (v >= 10 ? Math.round(v) : v.toFixed(2));
+          raf = requestAnimationFrame(frame);
+        } else {
+          num.textContent = IVY_PRICE_TEXT;
+          num.style.minWidth = '';
+          setPhase('done');
+        }
+      };
+      timers.push(setTimeout(() => { raf = requestAnimationFrame(frame); }, 450));
+    };
+    // The count waits for the total itself to be on screen (clear of the
+    // phone's sticky button), so nobody misses it.
+    const totalIo = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      totalIo.disconnect();
+      count();
+    }, { threshold: 0.8, rootMargin: '0px 0px -90px 0px' });
+    const io = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      setPhase('strike');
+      timers.push(setTimeout(() => totalIo.observe(totalRef.current), TOOL_STACK.length * STRIKE_GAP + 700));
+    }, { threshold: 0.45 });
+    io.observe(grid);
+    return () => {
+      io.disconnect();
+      totalIo.disconnect();
+      timers.forEach(clearTimeout);
+      cancelAnimationFrame(raf);
+      num.textContent = IVY_PRICE_TEXT;
+      num.style.minWidth = '';
+    };
+  }, []);
+  return (
+    <div className={`stack ph-${phase}`}>
+      <div className="replace-grid" ref={gridRef}>
+        {TOOL_STACK.map((t, i) => (
+          <div key={t.label} className="replace-card"><div className="tool"><span className="strike" style={{ '--d': `${300 + i * STRIKE_GAP}ms` }}>{t.label}</span></div><div className="price">${t.monthly}/mo</div><div className="with">{t.replaces}</div></div>
+        ))}
+      </div>
+      <div className="replace-total" ref={totalRef}>
+        <span className="old">{'$' + STACK_TOTAL}+/mo for a typical stack</span>
+        <span className="new"><span className="n" ref={numRef}>{IVY_PRICE_TEXT}</span><small>/week · everything included</small></span>
+      </div>
+    </div>
+  );
+}
 
 export default function SiteHome() {
   useSiteFonts();
@@ -316,7 +561,11 @@ export default function SiteHome() {
     jsonLd: JSON_LD,
   });
 
-  const rootRef = useRef(null);
+  // Fade-up reveals (shared with every other marketing page) and the
+  // cross-fade between pages. The story's steps only fade up where they are
+  // a stacked list; in the pinned layout they are already on screen.
+  const rootRef = useSiteMotion(() => '.pain, .feat, .step, .replace-card, .ivy-item, .founder'
+    + (window.matchMedia(PIN_MQ).matches ? '' : ', .story-step'));
 
   /* ---- Count-up stats (trigger once, on scroll into view) ---- */
   useEffect(() => {
@@ -346,25 +595,7 @@ export default function SiteHome() {
     }, { threshold: 0.5 });
     statNums.forEach(el => statObs.observe(el));
     return () => statObs.disconnect();
-  }, []);
-
-  /* ---- Scroll reveal for cards (staggered fade-up) ---- */
-  useEffect(() => {
-    const revealEls = rootRef.current.querySelectorAll('.pain, .feat, .step, .replace-card, .ivy-item, .founder');
-    revealEls.forEach(el => el.classList.add('reveal'));
-    const revObs = new IntersectionObserver(entries => {
-      entries.forEach(e => {
-        if (!e.isIntersecting) return;
-        const el = e.target;
-        const siblings = [...el.parentElement.children].filter(c => c.classList.contains('reveal'));
-        el.style.transitionDelay = (siblings.indexOf(el) % 4) * 90 + 'ms';
-        el.classList.add('in');
-        revObs.unobserve(el);
-      });
-    }, { threshold: 0.15, rootMargin: '0px 0px -40px 0px' });
-    revealEls.forEach(el => revObs.observe(el));
-    return () => revObs.disconnect();
-  }, []);
+  }, [rootRef]);
 
   /* ---- Persona picker state ---- */
   const [persona, setPersona] = useState('default');
@@ -418,6 +649,7 @@ export default function SiteHome() {
           <div>
             <span className="eyebrow">All-in-one, for solopreneurs</span>
             <h1>The business platform with an AI that <em className="lime" style={{ fontStyle: 'normal' }}>does</em> the work.</h1>
+            <HeroDoing/>
             <p className="hero-sub">Meet Ivy. She knows your clients, your numbers, and your calendar - and she actually <strong>does your busywork</strong>: invoicing, booking, follow-ups, contracts, and more. One workspace, <strong>one plan</strong>.</p>
             <div className="hero-ctas">
               <SignupCta className="btn btn-primary">Start your 14-day free trial</SignupCta>
@@ -427,26 +659,7 @@ export default function SiteHome() {
             <p className="trust">$0 today, card needed to start · Cancel anytime · Your money goes straight to your Stripe - we never touch it</p>
             <p className="verticals">Built for <b>massage therapists</b>, <b>coaches</b>, <b>stylists</b>, <b>photographers</b>, <b>personal trainers</b>, <b>contractors</b>, <b>tutors</b> - and every other business of one.</p>
           </div>
-          <div className="chat">
-            <div className="chat-head">
-              <div className="avatar"><img src="/icon-512.png" alt="" style={{ width: '100%', height: '100%', display: 'block' }}/></div>
-              <div className="name">Ivy</div>
-              <div className="status">online</div>
-            </div>
-            <div className="chat-body">
-              <div className="msg user" style={{ animationDelay: '.3s' }}>Who's gone quiet lately?</div>
-              <div className="msg ivy" style={{ animationDelay: '1s' }}><b>Sarah</b> is 22 days quiet, and <b>Jordan</b> and <b>Maya</b> haven't booked in 30+ days. Want me to send Sarah a check-in?</div>
-              <div className="msg user" style={{ animationDelay: '1.9s' }}>Yes - and include my booking link</div>
-              <div className="msg ivy" style={{ animationDelay: '2.7s' }}>Draft ready for your approval:
-                <div className="action">✓ check-in → Sarah + booking link</div>
-                <div className="action">✓ drafts queued → Jordan, Maya</div>
-              </div>
-            </div>
-            <div className="chat-input">
-              <div className="field">Ask Ivy anything…</div>
-              <div className="send">↑</div>
-            </div>
-          </div>
+          <HeroChat/>
         </div>
       </header>
 
@@ -458,6 +671,8 @@ export default function SiteHome() {
           <div className="stat"><div className="num" data-start="0" data-end="14" data-suffix=" days" data-final="14 days">14 days</div><div className="lbl">free trial, $0 today</div></div>
         </div>
       </div>
+
+      <BusinessStrip/>
 
       <ProductVideo/>
 
@@ -520,15 +735,7 @@ export default function SiteHome() {
           <span className="eyebrow">One price. Every tool you'd otherwise piece together.</span>
           <h2>A typical tool stack adds up to {'$' + STACK_TOTAL}/month or more.</h2>
           <p className="section-sub">Booking in one app, invoices in another, contracts in a third. Here's what a typical setup of separate tools costs at entry-level prices. Ivy does each of them, then makes them talk to each other, so booking → invoice → message → follow-up is one fluid motion.</p>
-          <div className="replace-grid">
-            {TOOL_STACK.map((t) => (
-              <div key={t.label} className="replace-card"><div className="tool">{t.label}</div><div className="price">${t.monthly}/mo</div><div className="with">{t.replaces}</div></div>
-            ))}
-          </div>
-          <div className="replace-total">
-            <span className="old">{'$' + STACK_TOTAL}+/mo for a typical stack</span>
-            <span className="new">$8.99<small>/week · everything included</small></span>
-          </div>
+          <ToolStack/>
           <p className="stack-note" style={{ marginTop: 14, fontSize: 12.5, color: 'var(--muted, #8a9a93)' }}>Entry-level list prices on monthly billing, as of {STACK_PRICES_AS_OF}.</p>
         </div>
       </section>
@@ -615,21 +822,25 @@ export default function SiteHome() {
       </section>
 
       <section>
-        <div className="container center">
+        <HomeStory>
           <span className="eyebrow">Everything included</span>
           <h2>One login. The whole business.</h2>
           <p className="section-sub">Every feature ships in the one plan. No tiers, no add-ons, no per-seat math.</p>
+        </HomeStory>
+        <div className="container center">
+          <p className="feat-kicker">Everything in the plan</p>
           <div className="feat-grid">
-            <div className="feat"><div className="icon">📅</div><h3>Online booking</h3><p>A public booking page clients use without logging in - services, packages, deposits, and automatic email + SMS reminders.</p></div>
-            <div className="feat"><div className="icon">🧾</div><h3>Branded invoices + recurring billing</h3><p>Invoices, quotes, card on file + auto-charges, and public pay links - straight to your own Stripe account.</p></div>
-            <div className="feat"><div className="icon">👥</div><h3>Unlimited clients + pipeline</h3><p>Every client's bookings, invoices, documents, notes, and messages in one place. Import from CSV in minutes.</p></div>
-            <div className="feat"><div className="icon">✍️</div><h3>Documents + e-signature</h3><p>Waivers, intakes, and agreements - built from templates or your own PDFs, auto-sent on booking, legally binding.</p></div>
-            <div className="feat"><div className="icon">💬</div><h3>Two-way client messaging</h3><p>Direct and group threads with photos, voice memos, and auto-transcription. Replies land in your clients' free portal.</p></div>
-            <div className="feat"><div className="icon">🌐</div><h3>Website builder + your own Ivy address</h3><p>Drag-and-drop pages live at joinivy.ai/yourbusiness, SEO built in. Site forms turn visitors into leads automatically.</p></div>
-            <div className="feat"><div className="icon">⚡</div><h3>Workflows + automated reminders</h3><p>"When a booking completes, wait 2 days, then ask for a review." Describe the rule - Ivy builds the workflow.</p></div>
-            <div className="feat"><div className="icon">💳</div><h3>Memberships, packages & gift cards</h3><p>Recurring revenue built in - plus in-person QR checkout, and reviews + rewards.</p></div>
-            <div className="feat"><div className="icon">📊</div><h3>Goals + finance dashboard</h3><p>Revenue and goals at a glance, and a year-end income export that works with QuickBooks and Xero.</p></div>
+            <PeekCard className="feat" kind="booking" title="Online booking"><div className="icon">📅</div><h3>Online booking</h3><p>A public booking page clients use without logging in - services, packages, deposits, and automatic email + SMS reminders.</p></PeekCard>
+            <PeekCard className="feat" kind="invoice" title="Branded invoices + recurring billing"><div className="icon">🧾</div><h3>Branded invoices + recurring billing</h3><p>Invoices, quotes, card on file + auto-charges, and public pay links - straight to your own Stripe account.</p></PeekCard>
+            <PeekCard className="feat" kind="clients" title="Unlimited clients + pipeline"><div className="icon">👥</div><h3>Unlimited clients + pipeline</h3><p>Every client's bookings, invoices, documents, notes, and messages in one place. Import from CSV in minutes.</p></PeekCard>
+            <PeekCard className="feat" kind="esign" title="Documents + e-signature"><div className="icon">✍️</div><h3>Documents + e-signature</h3><p>Waivers, intakes, and agreements - built from templates or your own PDFs, auto-sent on booking, legally binding.</p></PeekCard>
+            <PeekCard className="feat" kind="messages" title="Two-way client messaging"><div className="icon">💬</div><h3>Two-way client messaging</h3><p>Direct and group threads with photos, voice memos, and auto-transcription. Replies land in your clients' free portal.</p></PeekCard>
+            <PeekCard className="feat" kind="website" title="Website builder + your own Ivy address"><div className="icon">🌐</div><h3>Website builder + your own Ivy address</h3><p>Drag-and-drop pages live at joinivy.ai/yourbusiness, SEO built in. Site forms turn visitors into leads automatically.</p></PeekCard>
+            <PeekCard className="feat" kind="workflows" title="Workflows + automated reminders"><div className="icon">⚡</div><h3>Workflows + automated reminders</h3><p>"When a booking completes, wait 2 days, then ask for a review." Describe the rule - Ivy builds the workflow.</p></PeekCard>
+            <PeekCard className="feat" kind="memberships" title="Memberships, packages & gift cards"><div className="icon">💳</div><h3>Memberships, packages & gift cards</h3><p>Recurring revenue built in - plus in-person QR checkout, and reviews + rewards.</p></PeekCard>
+            <PeekCard className="feat" kind="goals" title="Goals + finance dashboard"><div className="icon">📊</div><h3>Goals + finance dashboard</h3><p>Revenue and goals at a glance, and a year-end income export that works with QuickBooks and Xero.</p></PeekCard>
           </div>
+          <p className="feat-more"><a href="/features" className="lime">See everything Ivy does →</a></p>
         </div>
       </section>
 

@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 import { SiteNav, SiteFooter, usePageMeta, useSiteFonts, BASE_CSS } from './Chrome.jsx';
 import { siteUrl } from '../../../lib/pageMeta.js';
 import { SignupCta } from './Chrome.jsx';
+import { useSiteMotion } from './motion.js';
 
 // ─── The tour ──────────────────────────────────────────────────────────
 const ACTS = [
@@ -543,6 +544,8 @@ export default function SiteTour() {
   // progress bar only shows during the stops.
   const [phase, setPhase] = useState('before');
   const [showAll, setShowAll] = useState(false);
+  // The cross-fade between pages only; this page keeps its own reveals.
+  const rootRef = useSiteMotion();
 
   useEffect(() => {
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -625,7 +628,7 @@ export default function SiteTour() {
   const current = STOPS[active];
 
   return (
-    <div className="site-root">
+    <div className="site-root" ref={rootRef}>
       <style>{BASE_CSS + PAGE_CSS}</style>
       <canvas id="bgCanvas" aria-hidden="true" />
       <SiteNav active="/tour" />

@@ -3,6 +3,7 @@ import React from 'react';
 import { SiteNav, SiteFooter, StickyCta, usePageMeta, useSiteFonts, BASE_CSS } from './Chrome';
 import { siteUrl } from '../../../lib/pageMeta.js';
 import { SignupCta } from './Chrome.jsx';
+import { useSiteMotion } from './motion.js';
 
 const PAGE_CSS = `
 .site-root{scroll-behavior:smooth}
@@ -34,8 +35,9 @@ export default function SiteAbout() {
     description: 'Why Ivy exists: one workspace where booking, invoicing, messaging, documents and AI share the same memory. Isolated workspaces, encrypted data, export anytime.',
     canonical: siteUrl('/about'),
   });
+  const rootRef = useSiteMotion('.block, .sec-card');
   return (
-    <div className="site-root">
+    <div className="site-root" ref={rootRef}>
       <style>{BASE_CSS + PAGE_CSS}</style>
       <SiteNav active="/about" />
 

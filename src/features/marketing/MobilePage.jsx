@@ -9,6 +9,7 @@ import { Icons } from '../../components/Icons.jsx';
 import MarketingShell, { SimpleNav, SimpleFooter } from './MarketingShell.jsx';
 import { TRIAL_DAYS } from '../../lib/pricing.js';
 import { usePageMeta, siteUrl } from '../../lib/pageMeta.js';
+import { useSiteMotion } from './site/motion.js';
 
 export default function MobilePage() {
   usePageMeta({
@@ -16,10 +17,11 @@ export default function MobilePage() {
     description: 'Ivy installs as a phone app in two taps. Add clients between sessions, send invoices on the go, message clients from anywhere.',
     canonical: siteUrl('/mobile'),
   });
+  const rootRef = useSiteMotion('[data-rv]');
   return (
     <MarketingShell>
       <SimpleNav/>
-      <main style={{ maxWidth: 1000, margin: '0 auto', padding: '48px 24px 64px' }}>
+      <main ref={rootRef} style={{ maxWidth: 1000, margin: '0 auto', padding: '48px 24px 64px' }}>
 
         <header style={{ marginBottom: 36, textAlign: 'center' }}>
           <div className="metric-label">On your phone, between sessions</div>
@@ -54,7 +56,7 @@ export default function MobilePage() {
           ].map((b) => {
             const Icon = Icons[b.icon] || Icons.More;
             return (
-              <div key={b.label} style={{
+              <div key={b.label} data-rv="" style={{
                 padding: 18, borderRadius: 12,
                 background: 'var(--surface)', border: '1px solid var(--border)',
               }}>
@@ -66,7 +68,7 @@ export default function MobilePage() {
           })}
         </section>
 
-        <section style={{
+        <section data-rv="" style={{
           padding: '28px 22px', borderRadius: 16,
           background: 'var(--surface-2)', border: '1px solid var(--border)',
           marginBottom: 48,
@@ -86,7 +88,7 @@ export default function MobilePage() {
           </div>
         </section>
 
-        <section style={{ textAlign: 'center', marginTop: 48 }}>
+        <section data-rv="" style={{ textAlign: 'center', marginTop: 48 }}>
           <Link to="/signup" className="btn btn-primary"
             style={{ padding: '14px 26px', fontSize: 15, fontWeight: 600 }}>
             Start your {TRIAL_DAYS}-day free trial <Icons.Arrow size={14} sw={2}/>
