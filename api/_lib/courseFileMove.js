@@ -51,14 +51,21 @@ export function newCoursePathname(url, workspaceId) {
 }
 
 // copyFile(fromUrl, toPathname) -> new url. Returns the totals.
-export async function rehomeCourseFiles({ apply = false, workspaceId = null, copyFile, log = () => {} } = {}) {
+//
+// In pieces (the Admin button, api/_lib/opsJobs.js): `deadline` is a clock
+// time in milliseconds. Once it has passed, the run stops after the lesson
+// it is on and puts that lesson's id in `nextCursor`; pass it back as
+// `afterId` to carry on. `nextCursor` is null when every lesson was read.
+// At least one lesson is always done, so a run always moves forward.
+export async function rehomeCourseFiles({ apply = false, workspaceId = null, copyFile, log = () => {}, afterId = null, deadline = null } = {}) {
   if (apply && typeof copyFile !== 'function') throw new Error('copyFile is required with apply');
-  const total = { lessons: 0, lessonsToMove: 0, files: 0, alreadyMoved: 0, foreign: 0, copied: 0, lessonsMoved: 0, changedMeanwhile: 0, failed: 0 };
+  const total = { lessons: 0, lessonsToMove: 0, files: 0, alreadyMoved: 0, foreign: 0, copied: 0, lessonsMoved: 0, changedMeanwhile: 0, failed: 0, nextCursor: null };
+  const timeUp = () => deadline && Date.now() >= deadline;
   // business + old address -> new address. A file two lessons of one
   // business share is copied once; the same address in two businesses
   // (possible for PDFs from before folders) gets a copy in each one's folder.
   const copies = new Map();
-  let cursor = null;
+  let cursor = afterId || null;
   for (;;) {
     const { rows } = await sql.query(
       `SELECT id, workspace_id, type, file_url, media_url, images, attachments
@@ -70,6 +77,10 @@ export async function rehomeCourseFiles({ apply = false, workspaceId = null, cop
     if (!rows.length) break;
     cursor = rows[rows.length - 1].id;
     for (const row of rows) {
+      // Checked before a lesson, never in the middle of one, and never
+      // before the first: the lesson last finished is where to carry on.
+      if (total.lessons > 0 && timeUp()) return total;
+      total.nextCursor = row.id;
       total.lessons++;
       const wid = String(row.workspace_id);
       const refs = [];
@@ -114,5 +125,6 @@ export async function rehomeCourseFiles({ apply = false, workspaceId = null, cop
       }
     }
   }
+  total.nextCursor = null;
   return total;
 }

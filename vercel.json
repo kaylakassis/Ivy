@@ -184,6 +184,9 @@
     "api/admin/legal-notice.js": {
       "maxDuration": 60
     },
+    "api/admin/one-off-jobs.js": {
+      "maxDuration": 120
+    },
     "api/sign/[token].js": {
       "maxDuration": 45
     },
