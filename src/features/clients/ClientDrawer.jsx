@@ -857,12 +857,18 @@ function SellPackageForm({ templates, busy, onSubmit, onCancel, presetId = null 
         </div>
       )}
 
+      {/* Nothing is charged here, and a newcomer reading "Sell" assumes it is. */}
+      <p data-testid="sell-package-no-charge" style={{ margin: '10px 0 0', fontSize: 12, lineHeight: 1.5, color: 'var(--fg-2)' }}>
+        This adds the sessions to the client's account straight away. It does not take payment
+        or send an invoice: collect the money yourself, or send an invoice from Money.
+      </p>
+
       <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
         <button type="button" onClick={onCancel}
           className="btn btn-outline" style={{ flex: 1, fontSize: 12 }}>Cancel</button>
         <button type="submit" disabled={busy}
           className="btn btn-primary" style={{ flex: 2, fontSize: 12 }}>
-          {busy ? 'Selling…' : 'Sell to client'}
+          {busy ? 'Adding…' : 'Add sessions, no charge'}
         </button>
       </div>
     </form>

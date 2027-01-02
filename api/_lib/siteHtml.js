@@ -154,7 +154,7 @@ function renderBooking(s, handle) {
   return `<section class="ivy-booking">
     ${d.headline ? `<h2>${esc(d.headline)}</h2>` : ''}
     ${d.sub ? `<p>${esc(d.sub)}</p>` : ''}
-    <p><a href="/book/${attr(d.handle || handle || '')}">Open booking calendar</a></p>
+    <p><a href="${attr(d.handle ? `/book/${d.handle}` : (LINK_CTX.bookingHref || `/book/${handle || ''}`))}">Open booking calendar</a></p>
   </section>`;
 }
 
@@ -714,7 +714,7 @@ export function renderSiteHtml({ site, page, nav, handle, currentSlug, host, ord
     }),
   ].filter(Boolean).join('\n');
 
-  LINK_CTX = { anchors: sectionAnchors(visible), pages: Array.isArray(nav) ? nav : [], linkBase: `/site/${handle}`, sections: visible, bookingHref: `/book/${handle}`, cancellationPolicy: site.cancellationPolicy || null };
+  LINK_CTX = { anchors: sectionAnchors(visible), pages: Array.isArray(nav) ? nav : [], linkBase: `/site/${handle}`, sections: visible, bookingHref: `/book/${site.bookingSlug || handle}`, cancellationPolicy: site.cancellationPolicy || null };
   const navHtml = renderNav({ handle, nav, currentSlug, businessName: site.businessName });
   const sectionsHtml = visible.map((s, i) => renderSection(s, handle, i)).join('\n');
   // No inline scripts here: the site's CSP (vercel.json script-src) has no

@@ -72,6 +72,26 @@ export default function AuthPage({ mode = 'signin' }) {
   const isSignUp = mode === 'signup';
   // Start the person check's clock when the sign-up form appears.
   useEffect(() => { if (isSignUp) primeFormToken(); }, [isSignUp]);
+  // Sign-in and sign-up are one component, so moving between them keeps
+  // its state: pick up ?mode=client when the address changes, not only on
+  // first load.
+  const modeParam = params.get('mode');
+  useEffect(() => { if (modeParam === 'client') setRole('client'); }, [modeParam]);
+
+  // The "Sign in" / "Create an account" link under the form keeps where the
+  // person was headed. A client who came from a booking page's "Manage or
+  // cancel" (?next=/me/bookings) used to land on the business sign-up, with
+  // its free trial, and no way back to their booking.
+  const switchTo = (path) => {
+    const q = new URLSearchParams();
+    if (nextTarget) q.set('next', nextTarget);
+    const clientBound = params.get('mode') === 'client' || /^\/me(\/|$|\?)/.test(nextTarget || '');
+    if (clientBound) q.set('mode', 'client');
+    if (refCode) q.set('ref', refCode);
+    const qs = q.toString();
+    return qs ? `${path}?${qs}` : path;
+  };
+
   const canSubmit = !busy
     && (!isSignUp
       || (name.trim().length > 0 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && password.length >= 8 && acceptedTerms && acceptedEmails && (role !== 'owner' || notHipaa)));
@@ -352,7 +372,7 @@ export default function AuthPage({ mode = 'signin' }) {
         )}
         {!emailWarn && isSignUp && !canSubmit && !busy && (
           <div style={{ fontSize: 12, color: 'var(--muted)', textAlign: 'center', marginTop: -4 }}>
-            Fill in your name, email and password, and check the two required boxes above.
+            Fill in your name, email and password, and check the {role === 'owner' ? 'three' : 'two'} required boxes above.
           </div>
         )}
 
@@ -362,15 +382,15 @@ export default function AuthPage({ mode = 'signin' }) {
             fontSize: 12, color: 'var(--muted)',
           }}>
             <Icons.Check size={12} sw={2.4} stroke="var(--ok)"/>
-            $0 today · 14-day free trial · Cancel anytime
+            $0 today · 14-day free trial · Card needed to start · Cancel anytime
           </div>
         )}
 
         <div style={{ fontSize: 13, color: 'var(--muted)', textAlign: 'center' }}>
           {isSignUp ? (
-            <>Already have an account? <Link to="/signin" style={{ color: 'var(--accent)' }}>Sign in</Link></>
+            <>Already have an account? <Link to={switchTo('/signin')} style={{ color: 'var(--accent)' }}>Sign in</Link></>
           ) : (
-            <>New here? <Link to="/signup" style={{ color: 'var(--accent)' }}>Create an account</Link></>
+            <>New here? <Link to={switchTo('/signup')} style={{ color: 'var(--accent)' }}>Create an account</Link></>
           )}
         </div>
 

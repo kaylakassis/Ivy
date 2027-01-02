@@ -127,6 +127,18 @@ export async function loadPublicSite({ handle, slug, host }) {
     .filter((p) => p.inNav !== false)
     .map((p) => ({ slug: p.slug, title: p.title }));
 
+  // The business's booking page has its own name (calendar_settings.slug),
+  // which need not be the website's handle: the site suggests a handle from
+  // the business name, while the booking page was named at sign-up. Every
+  // "book" link on the site goes to this name, never to /book/<handle>.
+  let bookingSlug = null;
+  try {
+    const cs = await sql`SELECT slug FROM calendar_settings WHERE workspace_id = ${r.workspace_id} LIMIT 1`;
+    bookingSlug = cs.rows[0]?.slug || null;
+  } catch (err) {
+    console.error('[publicSite] booking page name skipped:', err.message);
+  }
+
   // The owner's cancellation policy, always the latest version, for the
   // "Cancellation policy" section and the optional footer link. Plain
   // text; every renderer escapes it.
@@ -134,11 +146,10 @@ export async function loadPublicSite({ handle, slug, host }) {
   try {
     const pol = await publicPolicy(r.workspace_id);
     if (pol) {
-      const cs = await sql`SELECT slug FROM calendar_settings WHERE workspace_id = ${r.workspace_id} LIMIT 1`;
       cancellationPolicy = {
         text: pol.text, version: pol.version, updatedAt: pol.updatedAt,
         showInSiteFooter: !!pol.showInSiteFooter,
-        policyUrl: cs.rows[0]?.slug ? `/book/${cs.rows[0].slug}/policy` : null,
+        policyUrl: bookingSlug ? `/book/${bookingSlug}/policy` : null,
       };
     }
   } catch (err) {
@@ -151,6 +162,7 @@ export async function loadPublicSite({ handle, slug, host }) {
     workspaceId: r.workspace_id,
     site: {
       handle:       r.handle,
+      bookingSlug,
       businessName: r.business_name,
       template:     r.template,
       // Old code-era styling, minus what could mislead a visitor (siteCss.js).

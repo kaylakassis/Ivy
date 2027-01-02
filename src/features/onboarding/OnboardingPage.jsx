@@ -1715,7 +1715,7 @@ function TrialTimeline({ trialEndsAt }) {
 
   const rows = [
     { when: `Today, ${fmt(today)}`, icon: 'Spark',
-      text: 'Full access to everything - clients, calendar, invoices, messaging, your booking site. $0 charged today.' },
+      text: 'Full access to everything - clients, calendar, invoices, messaging, your booking site. $0 charged today. To start the trial you add a payment method next. It is not charged until the trial ends.' },
     { when: fmt(remind), icon: 'Bell',
       text: "We'll email you a friendly heads-up that your trial is ending - no surprises." },
     { when: fmt(ends), icon: 'Clock',

@@ -449,8 +449,13 @@ function About({ data, editable, onUpdate }) {
 }
 
 // ---------- Booking ----------
+// Where the button goes: the page the owner typed for this section, else
+// the business's own booking page (its name can differ from the site's
+// handle, so /book/<handle> is only the last resort).
 function Booking({ data, handle }) {
-  const effective = data.handle || handle;
+  const { bookingHref } = useContext(SiteLinkContext);
+  const href = data.handle ? `/book/${data.handle}` : (bookingHref || (handle ? `/book/${handle}` : ''));
+  const effective = !!href;
   return (
     <section id="book" style={{ background: 'var(--site-bg)', color: 'var(--site-fg)' }}>
       <div style={container}>
@@ -475,7 +480,7 @@ function Booking({ data, handle }) {
             Live booking widget - opens your available times from your calendar.
           </div>
           <a
-            href={effective ? `/book/${effective}` : '#'}
+            href={href || '#'}
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 8,
               padding: '12px 22px', marginTop: 20,
