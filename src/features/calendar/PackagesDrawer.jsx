@@ -80,7 +80,7 @@ export default function PackagesDrawer({ services, settings = null, onPatchSetti
 
   return (
     <Drawer title="Packages"
-      subtitle="Bundle multiple sessions into one upfront purchase. Sell to clients from the client drawer."
+      subtitle="Bundle multiple sessions into one upfront purchase. To give one to a client, open the client and press Sell package."
       onClose={onClose} inline={inline}>
       {err && (
         <div style={{

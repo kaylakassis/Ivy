@@ -223,9 +223,10 @@ export default function AddBookingModal({ services, onSubmit, onClose, defaultDa
               </Field>
             </div>
 
-            <Field label="Notes (optional)">
+            <Field label="Note to the client (optional)"
+              hint="The client sees this in their confirmation email.">
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2}
-                placeholder="Anything to remember about this booking"
+                placeholder="For example: parking is behind the building"
                 style={{ ...inputSty, resize: 'vertical', fontFamily: 'inherit' }}/>
             </Field>
 

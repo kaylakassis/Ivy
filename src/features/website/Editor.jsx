@@ -24,6 +24,7 @@ import { useViewport } from '../../lib/viewport.js';
 import { hapticTap, hapticSuccess } from '../../lib/haptics.js';
 import { useRatingWin } from '../../lib/ratingPrompt.js';
 import { confirmAction } from '../../lib/confirm.js';
+import { findSampleContent } from './sampleContent.js';
 import { useUserContext } from '../../lib/userContext.jsx';
 
 export default function Editor({
@@ -175,6 +176,18 @@ export default function Editor({
 
   const ratingWin = useRatingWin();
   const handlePublish = async () => {
+    // Example reviews and prices must not go live by accident.
+    const sample = findSampleContent(site);
+    if (sample.length > 0) {
+      const goAhead = await confirmAction({
+        title: 'Your site still has example text',
+        body: `${sample.map((x) => `- ${x.text}`).join('\n')}\n\nVisitors would see these as real. Change or remove them first, or hide the section.`,
+        confirmLabel: 'Publish anyway',
+        cancelLabel: 'Go back and edit',
+        danger: true,
+      });
+      if (!goAhead) return;
+    }
     setPublishing(true);
     setPublishErr(null);
     hapticTap();
